@@ -1,9 +1,8 @@
 /**
- * ZALVRYX PLUS v6.0.0 — PULSE X ENGINE
+ * ZALVRYX PLUS v7.0 — PULSE X ENGINE
  * Unified, ultra-fast background desktop automation engine:
- * - Persistent `session` state across calls
- * - Fluent `desktop` & `desktop.window(titleOrHwnd)` SDK (launch, close, compact snapshot+diff, readText, waitFor, click, type, hotkey, scroll, capture)
- * - 100% background (zero physical mouse move, zero focus steal) + Esc kill-switch
+ * - Native C# Burst Pipelines (`steps`) with short-circuit, latencies_ms, screenshot_on_fail, hud & automatic `snapshot_diff`
+ * - Fluent `desktop` & `desktop.window(titleOrHwnd)` SDK for JS `code` scripts
  */
 
 import vm from "node:vm";
@@ -22,10 +21,9 @@ export function createDesktopSdk(callPulseX) {
     return {
       selector: base,
       snapshot: (opts = {}) => callPulseX("/snapshot", { compact: true, ...base, ...opts }),
-      inspect: (opts = {}) => callPulseX("/ui_inspect", { ...base, ...opts }),
       readText: () => callPulseX("/read_text", base),
       capture: (opts = {}) => callPulseX("/capture", { ...base, ...opts }),
-      perceive: (opts = {}) => callPulseX("/perceive", { ...base, ...opts }),
+      find: (query, opts = {}) => callPulseX("/find", { ...base, query, ...opts }),
       close: (opts = {}) => callPulseX("/close", { ...base, ...opts }),
       waitFor: (queryOrOpts, opts = {}) => {
         const payload =
@@ -60,6 +58,15 @@ export function createDesktopSdk(callPulseX) {
         }
         return callPulseX("/click", { ...base, ...(target || {}), button: "right", ...opts });
       },
+      fill: (targetOrText, maybeText, opts = {}) => {
+        if (maybeText === undefined) {
+          return callPulseX("/fill", { ...base, text: String(targetOrText), ...opts });
+        }
+        if (typeof targetOrText === "string" && targetOrText.startsWith("@")) {
+          return callPulseX("/ref_act", { ...base, ref: targetOrText, act: "fill", text: String(maybeText), ...opts });
+        }
+        return callPulseX("/find_and_act", { ...base, query: String(targetOrText), act: "fill", text: String(maybeText), ...opts });
+      },
       type: (targetOrText, maybeText, opts = {}) => {
         if (maybeText === undefined) {
           return callPulseX("/type", { ...base, text: String(targetOrText), ...opts });
@@ -82,12 +89,16 @@ export function createDesktopSdk(callPulseX) {
     status: () => callPulseX("/status", {}),
     windows: (titleFilter = "") => callPulseX("/windows", { title_filter: titleFilter }),
     window: (titleOrHwnd) => makeWindowHandle(titleOrHwnd),
+    attach: (titleOrHwnd) => {
+      const payload = typeof titleOrHwnd === "number" ? { hwnd: titleOrHwnd } : { window_title: String(titleOrHwnd || "") };
+      return callPulseX("/attach", payload);
+    },
     launch: async (exe, opts = {}) => {
       const payload = {
         exe,
         args: opts.args || "",
         wait_title: opts.waitTitle || opts.wait_title || opts.window_title || "",
-        timeout_ms: opts.timeoutMs || opts.timeout_ms || 6000,
+        timeout_ms: opts.timeoutMs || opts.timeout_ms || 7000,
         background: opts.background !== false,
       };
       const res = await callPulseX("/launch", payload, Math.max(10_000, payload.timeout_ms + 3000));
@@ -111,13 +122,25 @@ export function createDesktopSdk(callPulseX) {
   };
 }
 
-export async function runPulseXScript(callPulseX, params = {}) {
-  // Support native C# batch array when `steps` is provided
+export async function runPulseXScript(callPulseX, params = {}, ctx = {}) {
+  // Support native C# Burst Pipeline when `steps` is provided
   if (Array.isArray(params.steps) && params.steps.length > 0 && !params.code && !params.script) {
-    const res = await callPulseX("/batch", params, 45_000);
-    if (res?.capture_at_end?.path) {
-      res._mcp_images = [{ path: res.capture_at_end.path, mimeType: "image/png" }];
+    const hudEnv = String(process.env.ZALVRYX_PULSE_HUD || "auto").trim().toLowerCase();
+    const hudEnabled = params.hud !== undefined ? Boolean(params.hud) : hudEnv !== "off";
+    const total = params.steps.length;
+    if (typeof ctx?.onProgress === "function") {
+      await ctx.onProgress(0, total, params.task_label || "Iniciando Pulse X");
     }
+    const res = await callPulseX("/pipeline", { ...params, hud: hudEnabled }, 60_000);
+    if (typeof ctx?.onProgress === "function" && Array.isArray(res?.results)) {
+      for (const st of res.results) {
+        await ctx.onProgress(st.step, total, st.label || st.op);
+      }
+    }
+    const images = [];
+    if (res?.capture_at_end?.path) images.push({ path: res.capture_at_end.path, mimeType: "image/png" });
+    if (res?.screenshot_on_fail?.path) images.push({ path: res.screenshot_on_fail.path, mimeType: "image/png" });
+    if (images.length > 0) res._mcp_images = images;
     return {
       ok: res?.ok !== false,
       success: res?.ok !== false,
@@ -125,7 +148,7 @@ export async function runPulseXScript(callPulseX, params = {}) {
       action: "pulse_run",
       operation: "pulse_run",
       data: res,
-      error: res?.ok === false ? { code: "BATCH_ERROR", message: res.error || "Batch falló" } : null,
+      error: res?.ok === false ? { code: res?.failed_step?.error_code || "PIPELINE_ERROR", message: res?.failed_step?.error || res.error || "Ráfaga fallida" } : null,
     };
   }
 
@@ -137,7 +160,7 @@ export async function runPulseXScript(callPulseX, params = {}) {
       domain: "Workspace",
       action: "pulse_run",
       operation: "pulse_run",
-      error: { code: "INVALID_ARGUMENT", message: "Proporciona 'code' (JS async con SDK 'desktop'/'win') o 'steps' (array batch)." },
+      error: { code: "INVALID_ARGUMENT", message: "Proporciona 'steps' (ráfaga nativa) o 'code' (JS async con SDK 'desktop'/'win')." },
     };
   }
 
@@ -177,10 +200,13 @@ export async function runPulseXScript(callPulseX, params = {}) {
   try {
     const script = new vm.Script(wrapped, { filename: "zalvryx-pulse-x.mjs" });
     const execPromise = script.runInContext(context, { timeout: Math.min(timeoutMs, 10_000) });
-    const timeoutPromise = new Promise((_, reject) =>
-      setTimeout(() => reject(new Error(`pulse_run timeout tras ${timeoutMs}ms`)), timeoutMs)
-    );
-    const result = await Promise.race([execPromise, timeoutPromise]);
+    let timer = null;
+    const timeoutPromise = new Promise((_, reject) => {
+      timer = setTimeout(() => reject(new Error(`pulse_run timeout tras ${timeoutMs}ms`)), timeoutMs);
+    });
+    const result = await Promise.race([execPromise, timeoutPromise]).finally(() => {
+      if (timer) clearTimeout(timer);
+    });
 
     let finalCap = null;
     if (params.capture_at_end && (params.window_title || params.hwnd)) {
@@ -190,9 +216,11 @@ export async function runPulseXScript(callPulseX, params = {}) {
       });
     }
 
+    const durMs = Date.now() - started;
     const data = {
       engine: "pulse-x",
-      duration_ms: Date.now() - started,
+      duration_ms: durMs,
+      live_summary: `Completé '${params.task_label || "Pulse X"}' en ${durMs} ms.`,
       result: result === undefined ? null : result,
       logs,
     };

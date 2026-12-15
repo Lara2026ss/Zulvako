@@ -1,7 +1,7 @@
 {
   "name": "zalvryx-plus",
-  "version": "6.0.0",
-  "description": "Zalvryx Plus v6.0.0 — Unified MCP Server with 9 Mega-Domains (Workspace + Pulse X, Terminal, System, Web, Code, Blender, Video Craft + Vector Motion, RobloxStudio, Guide).",
+  "version": "7.0.0",
+  "description": "Zalvryx Plus v7.0.0 — Unified MCP Server with Cloudflare Code Mode (compact 4-tool default / 9 Mega-Domains opt-in), Pulse X (.NET 10 background Windows automation + Top-Center Dynamic Island HUD + Antigravity Live), and Multi-Style Editorial Video Director (Remotion 4 + SVG + Auto-Foley + FFmpeg).",
   "type": "module",
   "main": "server.mjs",
   "engines": {

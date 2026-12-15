@@ -19,6 +19,8 @@ import {
   renderSvgToPng,
   runVideoCodeMode,
 } from "./video-vector-engine.mjs";
+import { directEditorialVideo } from "./video-director.mjs";
+import { VIDEO_STYLE_IDS } from "./video-styles.mjs";
 
 const FONT_CATALOG = {
   sans_clean: "C:/Windows/Fonts/seguisb.ttf",
@@ -516,6 +518,22 @@ export const VIDEO_CRAFT_ACTIONS = {
         return ok("compose_scene", res);
       } catch (e) {
         return err("compose_scene", e?.message || String(e));
+      }
+    },
+  },
+
+  /**
+   * 10. EDITORIAL MULTI-STYLE DIRECTOR (`direct_video` — TimelineProjectV7 -> Remotion 1080p60 + Auto-Foley + -14 LUFS)
+   */
+  direct_video: {
+    description:
+      `Compila un TimelineProjectV7 completo hacia Remotion (1080p60 o preview 720p24 + contact sheet) con 5 estilos (${VIDEO_STYLE_IDS.join(", ")}), primitivas editoriales (ChapterCard, WireframeApp, CameraRig, OdometerCounter, WaffleChart, BarChart, CalloutChip, StampBadge, CutawayFrame), Auto-Foley SFX y mezcla -14 LUFS.`,
+    handler: async (_engines, params = {}) => {
+      try {
+        const res = await directEditorialVideo(params.timeline || params);
+        return ok("direct_video", res);
+      } catch (e) {
+        return err("direct_video", e?.message || String(e));
       }
     },
   },

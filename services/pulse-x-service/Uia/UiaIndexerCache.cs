@@ -1,0 +1,386 @@
+using System;
+using System.Collections.Generic;
+using System.Diagnostics;
+using System.Text;
+using System.Text.Json.Nodes;
+using System.Threading;
+using System.Threading.Tasks;
+using SWA = System.Windows.Automation;
+using ZalvryxPulseX.Native;
+
+namespace ZalvryxPulseX.Uia;
+
+internal sealed class CachedSnapItem
+{
+    public int RefId;
+    public string Key;
+    public string Type;
+    public string Name;
+    public string Id;
+    public string Value;
+    public bool Enabled;
+    public int X;
+    public int Y;
+    public int Width;
+    public int Height;
+    public int CenterX;
+    public int CenterY;
+    public SWA.AutomationElement Element;
+}
+
+internal sealed class CachedTreeEntry
+{
+    public DateTime CapturedAtUtc;
+    public string WindowTitle;
+    public List<CachedSnapItem> Items;
+}
+
+internal static class UiaIndexerCache
+{
+    public static readonly SWA.Condition InteractiveCondition = new SWA.AndCondition(
+        new SWA.PropertyCondition(SWA.AutomationElement.IsOffscreenProperty, false),
+        new SWA.OrCondition(
+            new SWA.PropertyCondition(SWA.AutomationElement.ControlTypeProperty, SWA.ControlType.Button),
+            new SWA.PropertyCondition(SWA.AutomationElement.ControlTypeProperty, SWA.ControlType.Edit),
+            new SWA.PropertyCondition(SWA.AutomationElement.ControlTypeProperty, SWA.ControlType.Document),
+            new SWA.PropertyCondition(SWA.AutomationElement.ControlTypeProperty, SWA.ControlType.Text),
+            new SWA.PropertyCondition(SWA.AutomationElement.ControlTypeProperty, SWA.ControlType.MenuItem),
+            new SWA.PropertyCondition(SWA.AutomationElement.ControlTypeProperty, SWA.ControlType.TabItem),
+            new SWA.PropertyCondition(SWA.AutomationElement.ControlTypeProperty, SWA.ControlType.CheckBox),
+            new SWA.PropertyCondition(SWA.AutomationElement.ControlTypeProperty, SWA.ControlType.RadioButton),
+            new SWA.PropertyCondition(SWA.AutomationElement.ControlTypeProperty, SWA.ControlType.ComboBox),
+            new SWA.PropertyCondition(SWA.AutomationElement.ControlTypeProperty, SWA.ControlType.ListItem),
+            new SWA.PropertyCondition(SWA.AutomationElement.ControlTypeProperty, SWA.ControlType.Hyperlink),
+            new SWA.PropertyCondition(SWA.AutomationElement.ControlTypeProperty, SWA.ControlType.TreeItem),
+            new SWA.PropertyCondition(SWA.AutomationElement.ControlTypeProperty, SWA.ControlType.Slider)
+        )
+    );
+
+    private static readonly object CacheLock = new();
+    private static readonly Dictionary<long, CachedTreeEntry> TreeCache = new();
+    private static readonly Dictionary<long, List<CachedSnapItem>> LastSnapshots = new();
+    private const int MaxCachedWindows = 16;
+    private static readonly TimeSpan DefaultTtl = TimeSpan.FromMilliseconds(900);
+
+    public static void Invalidate(long hwndKey)
+    {
+        lock (CacheLock) { TreeCache.Remove(hwndKey); }
+    }
+
+    public static CachedSnapItem GetRef(long hwndKey, int refId)
+    {
+        lock (CacheLock)
+        {
+            if (LastSnapshots.TryGetValue(hwndKey, out var list))
+                return list.Find(x => x.RefId == refId);
+            if (TreeCache.TryGetValue(hwndKey, out var entry))
+                return entry.Items.Find(x => x.RefId == refId);
+        }
+        return null;
+    }
+
+    public static List<Dictionary<string, object>> ListWindows(string titleFilter = "")
+    {
+        string filt = (titleFilter ?? "").Trim().ToLowerInvariant();
+        var list = new List<Dictionary<string, object>>();
+        IntPtr fg = Win32.GetForegroundWindow();
+
+        Win32.EnumWindows((hwnd, _) =>
+        {
+            if (!Win32.IsWindowVisible(hwnd)) return true;
+            int len = Win32.GetWindowTextLength(hwnd);
+            if (len <= 0) return true;
+            var sb = new StringBuilder(len + 1);
+            Win32.GetWindowText(hwnd, sb, sb.Capacity);
+            string title = sb.ToString();
+            if (!string.IsNullOrEmpty(filt) && !title.ToLowerInvariant().Contains(filt)) return true;
+
+            Win32.GetWindowThreadProcessId(hwnd, out uint pid);
+            string procName = "";
+            try { procName = Process.GetProcessById((int)pid).ProcessName; } catch { }
+            Win32.GetWindowRect(hwnd, out var r);
+            if (r.Width <= 0 || r.Height <= 0) return true;
+
+            list.Add(new Dictionary<string, object>
+            {
+                ["hwnd"] = (long)hwnd,
+                ["title"] = title,
+                ["process"] = procName,
+                ["pid"] = pid,
+                ["is_foreground"] = hwnd == fg,
+                ["is_minimized"] = Win32.IsIconic(hwnd),
+                ["rect"] = new { x = r.left, y = r.top, width = r.Width, height = r.Height }
+            });
+            return true;
+        }, IntPtr.Zero);
+        return list;
+    }
+
+    public static IntPtr ResolveTargetHwnd(JsonObject b)
+    {
+        if (b["hwnd"] != null) return new IntPtr(b["hwnd"].GetValue<long>());
+        string winTitle = b["window_title"]?.GetValue<string>() ?? b["window"]?.GetValue<string>() ?? "";
+        if (!string.IsNullOrWhiteSpace(winTitle))
+        {
+            var wins = ListWindows(winTitle);
+            if (wins.Count > 0) return new IntPtr((long)wins[0]["hwnd"]);
+        }
+        if (b["x"] != null && b["y"] != null)
+        {
+            IntPtr w = Win32.WindowFromPoint(new Win32.POINT(b["x"].GetValue<int>(), b["y"].GetValue<int>()));
+            if (w != IntPtr.Zero) return w;
+        }
+        return Win32.GetForegroundWindow();
+    }
+
+    private static (string winTitle, List<CachedSnapItem> items) WalkWithWatchdog(IntPtr hwnd, int maxItems, int watchdogMs = 2500)
+    {
+        var task = Task.Run(() =>
+        {
+            var items = new List<CachedSnapItem>();
+            string winTitle = "";
+            try
+            {
+                var root = SWA.AutomationElement.FromHandle(hwnd);
+                if (root != null)
+                {
+                    winTitle = root.Current.Name ?? "";
+                    var all = root.FindAll(SWA.TreeScope.Descendants, InteractiveCondition);
+                    int refIdx = 0;
+                    foreach (SWA.AutomationElement el in all)
+                    {
+                        if (items.Count >= maxItems) break;
+                        try
+                        {
+                            var c = el.Current;
+                            var r = c.BoundingRectangle;
+                            if (r.Width <= 0 || r.Height <= 0 || double.IsInfinity(r.Width)) continue;
+                            string nm = c.Name ?? "";
+                            string aid = c.AutomationId ?? "";
+                            string tp = (c.ControlType?.ProgrammaticName ?? "").Replace("ControlType.", "");
+                            string val = "";
+                            if (el.TryGetCurrentPattern(SWA.ValuePattern.Pattern, out object vpObj) && vpObj is SWA.ValuePattern vp)
+                                val = vp.Current.Value ?? "";
+                            if (string.IsNullOrEmpty(nm) && string.IsNullOrEmpty(aid) && string.IsNullOrEmpty(val)) continue;
+
+                            items.Add(new CachedSnapItem
+                            {
+                                RefId = refIdx++,
+                                Key = $"{tp}|{aid}|{nm}",
+                                Type = tp,
+                                Name = nm,
+                                Id = aid,
+                                Value = val,
+                                Enabled = c.IsEnabled,
+                                X = (int)r.X,
+                                Y = (int)r.Y,
+                                Width = (int)r.Width,
+                                Height = (int)r.Height,
+                                CenterX = (int)(r.X + r.Width / 2.0),
+                                CenterY = (int)(r.Y + r.Height / 2.0),
+                                Element = el
+                            });
+                        }
+                        catch { }
+                    }
+                }
+            }
+            catch { }
+            return (winTitle, items);
+        });
+
+        if (task.Wait(watchdogMs)) return task.Result;
+        return ("", new List<CachedSnapItem>());
+    }
+
+    public static (string winTitle, List<CachedSnapItem> items, bool fromCache) GetIndexedItems(IntPtr hwnd, int maxItems = 120, bool forceRefresh = false)
+    {
+        long key = (long)hwnd;
+        if (!forceRefresh)
+        {
+            lock (CacheLock)
+            {
+                if (TreeCache.TryGetValue(key, out var cached) && (DateTime.UtcNow - cached.CapturedAtUtc) <= DefaultTtl)
+                    return (cached.WindowTitle, cached.Items, true);
+            }
+        }
+
+        var (winTitle, items) = WalkWithWatchdog(hwnd, maxItems);
+        lock (CacheLock)
+        {
+            if (TreeCache.Count >= MaxCachedWindows) TreeCache.Clear();
+            TreeCache[key] = new CachedTreeEntry { CapturedAtUtc = DateTime.UtcNow, WindowTitle = winTitle, Items = items };
+        }
+        return (winTitle, items, false);
+    }
+
+    public static SWA.AutomationElement FindUiaElementInWindowAt(IntPtr rootHwnd, int x, int y)
+    {
+        if (rootHwnd == IntPtr.Zero) return null;
+        var (_, items, _) = GetIndexedItems(rootHwnd, 140, forceRefresh: false);
+        CachedSnapItem best = null;
+        double bestArea = double.MaxValue;
+        foreach (var it in items)
+        {
+            if (x >= it.X && x <= it.X + it.Width && y >= it.Y && y <= it.Y + it.Height)
+            {
+                double area = (double)it.Width * it.Height;
+                if (area < bestArea) { bestArea = area; best = it; }
+            }
+        }
+        return best?.Element;
+    }
+
+    public static List<CachedSnapItem> FindCandidates(IntPtr hwnd, string query, string typeFilter = "", int topN = 3, bool forceRefresh = true)
+    {
+        var (_, items, _) = GetIndexedItems(hwnd, 150, forceRefresh);
+        string q = (query ?? "").Trim().ToLowerInvariant();
+        string tf = (typeFilter ?? "").Trim().ToLowerInvariant();
+
+        var scored = new List<(int score, CachedSnapItem item)>();
+        foreach (var it in items)
+        {
+            if (!string.IsNullOrEmpty(tf) && !it.Type.ToLowerInvariant().Contains(tf)) continue;
+            if (string.IsNullOrEmpty(q))
+            {
+                scored.Add((1, it));
+                continue;
+            }
+            string nm = it.Name.ToLowerInvariant();
+            string id = it.Id.ToLowerInvariant();
+            int score = 0;
+            if (id == q || nm == q) score = 100;
+            else if (id.StartsWith(q) || nm.StartsWith(q)) score = 70;
+            else if (nm.Contains(q) || id.Contains(q)) score = 45;
+            else if (it.Value.ToLowerInvariant().Contains(q)) score = 25;
+            if (score > 0) scored.Add((score, it));
+        }
+
+        scored.Sort((a, b) => b.score.CompareTo(a.score));
+        var outList = new List<CachedSnapItem>();
+        for (int i = 0; i < Math.Min(topN, scored.Count); i++) outList.Add(scored[i].item);
+        return outList;
+    }
+
+    public static object BuildSnapshotWithDiff(JsonObject b, bool forceRefresh = true)
+    {
+        var sw = Stopwatch.StartNew();
+        int maxItems = Math.Clamp(b["limit"]?.GetValue<int>() ?? 90, 5, 250);
+        string query = (b["query"]?.GetValue<string>() ?? "").Trim().ToLowerInvariant();
+        bool compactMode = b["compact"]?.GetValue<bool>() ?? true;
+        IntPtr hwnd = ResolveTargetHwnd(b);
+        long hwndKey = (long)hwnd;
+
+        var (winTitle, rawItems, fromCache) = GetIndexedItems(hwnd, maxItems, forceRefresh);
+        var items = new List<CachedSnapItem>();
+        int refIdx = 0;
+        foreach (var it in rawItems)
+        {
+            if (items.Count >= maxItems) break;
+            if (!string.IsNullOrEmpty(query) &&
+                !it.Name.ToLowerInvariant().Contains(query) &&
+                !it.Id.ToLowerInvariant().Contains(query) &&
+                !it.Value.ToLowerInvariant().Contains(query)) continue;
+            items.Add(new CachedSnapItem
+            {
+                RefId = refIdx++,
+                Key = it.Key,
+                Type = it.Type,
+                Name = it.Name,
+                Id = it.Id,
+                Value = it.Value,
+                Enabled = it.Enabled,
+                X = it.X,
+                Y = it.Y,
+                Width = it.Width,
+                Height = it.Height,
+                CenterX = it.CenterX,
+                CenterY = it.CenterY,
+                Element = it.Element
+            });
+        }
+
+        List<CachedSnapItem> prev = null;
+        lock (CacheLock)
+        {
+            LastSnapshots.TryGetValue(hwndKey, out prev);
+            LastSnapshots[hwndKey] = items;
+        }
+
+        var added = new List<string>();
+        var changed = new List<string>();
+        var removed = new List<string>();
+        if (prev != null)
+        {
+            var prevMap = new Dictionary<string, CachedSnapItem>();
+            foreach (var p in prev) prevMap[p.Key] = p;
+            var curKeys = new HashSet<string>();
+            foreach (var cur in items)
+            {
+                curKeys.Add(cur.Key);
+                if (!prevMap.TryGetValue(cur.Key, out var old))
+                    added.Add($"+@{cur.RefId} {cur.Type} \"{cur.Name}\"");
+                else if (old.Value != cur.Value || old.Enabled != cur.Enabled)
+                    changed.Add($"~@{cur.RefId} {cur.Type} \"{cur.Name}\": \"{old.Value}\" -> \"{cur.Value}\"");
+            }
+            foreach (var p in prev)
+                if (!curKeys.Contains(p.Key)) removed.Add($"-{p.Type} \"{p.Name}\"");
+        }
+
+        var treeLines = new List<string>(items.Count);
+        var structured = compactMode ? null : new List<object>(items.Count);
+        foreach (var it in items)
+        {
+            var sb = new StringBuilder();
+            sb.Append('@').Append(it.RefId).Append(' ').Append(it.Type);
+            if (!string.IsNullOrEmpty(it.Name)) sb.Append(" \"").Append(it.Name.Replace("\"", "'")).Append('"');
+            if (!string.IsNullOrEmpty(it.Value)) sb.Append(" val=\"").Append(it.Value.Replace("\"", "'")).Append('"');
+            if (!string.IsNullOrEmpty(it.Id)) sb.Append(" [").Append(it.Id).Append(']');
+            if (!it.Enabled) sb.Append(" (disabled)");
+            sb.Append(" (").Append(it.CenterX).Append(',').Append(it.CenterY).Append(')');
+            treeLines.Add(sb.ToString());
+
+            structured?.Add(new
+            {
+                @ref = "@" + it.RefId,
+                type = it.Type,
+                name = it.Name,
+                id = it.Id,
+                value = it.Value,
+                enabled = it.Enabled,
+                bbox = new { x = it.X, y = it.Y, width = it.Width, height = it.Height },
+                center = new { x = it.CenterX, y = it.CenterY }
+            });
+        }
+
+        return new
+        {
+            ok = true,
+            window = winTitle,
+            hwnd = hwndKey,
+            count = items.Count,
+            from_cache = fromCache,
+            snapshot_ms = sw.ElapsedMilliseconds,
+            compact_tree = string.Join("\n", treeLines),
+            elements = structured,
+            diff = prev == null ? null : new { added, changed, removed }
+        };
+    }
+
+    public static object ReadWindowText(JsonObject b)
+    {
+        var sw = Stopwatch.StartNew();
+        IntPtr hwnd = ResolveTargetHwnd(b);
+        var (winTitle, items, _) = GetIndexedItems(hwnd, 180, forceRefresh: true);
+        var lines = new List<string>();
+        var seen = new HashSet<string>();
+        foreach (var it in items)
+        {
+            string line = !string.IsNullOrEmpty(it.Value) && it.Value != it.Name
+                ? (string.IsNullOrEmpty(it.Name) ? it.Value : $"{it.Name}: {it.Value}")
+                : it.Name;
+            if (!string.IsNullOrEmpty(line) && seen.Add(line)) lines.Add(line);
+        }
+        return new { ok = true, window = winTitle, hwnd = (long)hwnd, read_ms = sw.ElapsedMilliseconds, line_count = lines.Count, text = string.Join("\n", lines) };
+    }
+}

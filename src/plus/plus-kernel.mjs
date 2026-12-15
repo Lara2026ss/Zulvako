@@ -1,31 +1,36 @@
 /**
- * ZALVRYX PLUS v5.0.0 — UNIFIED KERNEL
- * Compresses 20 Host + Studio tools into 8 clean, ergonomic Mega-Domains:
- *   Workspace, Terminal, System, Web, Blender, Video, RobloxStudio, Guide
+ * ZALVRYX PLUS v7.0.0 — UNIFIED KERNEL
+ * Compresses 20+ Host + Studio tools into 9 ergonomic Mega-Domains
+ * (4 tools exposed by default in ZALVRYX_TOOL_MODE=compact: Code, Workspace, Video, Guide;
+ *  all 9 Mega-Domains exposed when ZALVRYX_TOOL_MODE=full):
+ *   Workspace, Terminal, System, Web, Code, Blender, Video, RobloxStudio, Guide
  */
 
+import fs from "node:fs";
 import path from "node:path";
 import { execFile } from "node:child_process";
 import { promisify } from "node:util";
 import { ExecutionEngine } from "../../host/src/engine.mjs";
+import { RiskLevel, createErrorEnvelope } from "../../host/src/contracts.mjs";
 import { registerAllDomains as registerHostDomains } from "../../host/src/domains/index.mjs";
 import { RobloxKernel } from "../../studio/src/kernel/roblox-kernel.mjs";
 import { registerAllDomains as registerStudioDomains } from "../../studio/src/domains/index.mjs";
 import { SIMPLE_ACTIONS } from "./simple-actions.mjs";
-import { runCodeMode, runBatchMode } from "./code-mode.mjs";
+import { runCodeMode, runBatchMode, runCodeSearch, runCodeDescribe, runCodeSnippet } from "./code-mode.mjs";
 import { PULSE_X_ACTIONS, PULSE_X_LEGACY_ALIASES } from "./pulse-x-domain.mjs";
 
 const execFileAsync = promisify(execFile);
 
-export const PLUS_VERSION = "6.0.0";
+export const PLUS_VERSION = "7.0.0";
 export const PLUS_PRODUCT_NAME = "Zalvryx Plus";
 export const PLUS_SERVER_ID = "zalvryx-plus";
+export const COMPACT_TOOL_NAMES = new Set(["Code", "Workspace", "Video", "Guide"]);
 
 const PLUS_DOMAIN_SPECS = [
   {
     name: "Workspace",
     description:
-      "Gemini Workspace unificado + Motor Pulse X (4 acciones ultrarrápidas en segundo plano: pulse_run, pulse_see, pulse_act, pulse_service — UIA COM filtrado <45ms, árbol compacto + diff, launch/close nativo, sin mover tu mouse ni robar foco, kill-switch Esc), Files, Documents, Orbit, LinkedIn, WindowControl y Shortcuts.",
+      "Gemini Workspace unificado + Motor Pulse X v7 (pulse_run, pulse_see, pulse_act, pulse_service: ráfagas en 1 llamada con attach/launch/find/fill/click/wait_until/assert/read/close, Barra Dinámica top-center sin robar foco + WDA_EXCLUDEFROMCAPTURE, live_summary para Antigravity Live, auth local 256-bit y kill-switch Esc), Files, Documents, Orbit, LinkedIn, WindowControl y Shortcuts.",
     hostDomains: ["Files", "Documents", "Orbit", "LinkedIn", "WindowControl", "Shortcuts"],
     studioSubdomains: [],
     simpleActions: [...Object.keys(SIMPLE_ACTIONS.Workspace), ...Object.keys(PULSE_X_ACTIONS)],
@@ -61,10 +66,10 @@ const PLUS_DOMAIN_SPECS = [
   {
     name: "Code",
     description:
-      "Cloudflare Code Mode para MCP: ejecuta scripts JS async en sandbox con SDK 'zalvryx.<Dominio>.<accion>(args)' para encadenar múltiples herramientas en 1 llamada, batch paralelo/secuencial y búsqueda de catálogo.",
+      "Cloudflare Code Mode: execute (JS async en VM aislado con zalvryx.* y desktop.*), search (.d.ts), describe (.d.ts granular), snippet (macros) y batch. Úsalo para operar cualquier dominio (Terminal, Blender, RobloxStudio, System, Web).",
     hostDomains: [],
     studioSubdomains: [],
-    simpleActions: ["execute", "batch", "search"],
+    simpleActions: ["execute", "batch", "search", "describe", "snippet"],
   },
   {
     name: "Blender",
@@ -90,7 +95,7 @@ const PLUS_DOMAIN_SPECS = [
   {
     name: "Video",
     description:
-      "Suite unificada de Video, Motion Graphics y Edición Humana $0: Video Code Mode en 1 llamada (video_run), render vectorial SVG/iconos/tarjetas en ~3ms (render_vector), overlays animados 60fps (animate_overlay), escenas motion-graphics en 1 pase (compose_scene), edición quirúrgica por timestamp/fotograma (edit_patch, video_project), cortes humanos (j_l_cut), etalonaje natural (human_grade), mezcla vocal sidechain (human_audio_craft), acciones rápidas (quick_short, quick_edit, quick_inspect) y subdominios avanzados.",
+      "Motor de Video Multi-Estilo v7 ($0): TimelineProjectV7 + Remotion 4 + Auto-Foley + BGM -14 LUFS (direct_video con 5 estilos: editorial-explainer, kinetic-short, dev-screencast-pro, documentary-clean, product-showcase; preview 720p24 + contact sheet), Video Code Mode (video_run), render SVG ~3ms (render_vector), overlays 60fps (animate_overlay), escenas 1-pase (compose_scene), edición quirúrgica (edit_patch, video_project), j_l_cut, human_grade, human_audio_craft y subdominios avanzados.",
     hostDomains: ["Creative"],
     studioSubdomains: ["VideoEditor", "VideoFX", "MusicStudio", "TikTokPipeline", "ScreenSim", "MotionWeb"],
     simpleActions: Object.keys(SIMPLE_ACTIONS.Video),
@@ -136,26 +141,140 @@ const PLUS_DOMAIN_SPECS = [
 ];
 
 const RECIPES = {
-  pulse_x_background_workflow: {
-    title: "Automatizar una app Windows en segundo plano en 1 llamada con Pulse X",
+  pulse_x_burst_skydive: {
+    title: "Pulse X v7: Ráfaga determinista en 1 llamada (find, fill, wait_until, assert, read, live_summary)",
+    notes:
+      "Opera 100 % en segundo plano sin mover el cursor físico ni robar foco. Muestra Barra Dinámica top-center (WDA_EXCLUDEFROMCAPTURE), devuelve diff compacto + live_summary y captura automática si algún paso falla.",
     steps: [
       {
         tool: "Workspace",
         action: "pulse_run",
         args: {
-          code: "const app = await desktop.launch('calc.exe', { waitTitle: 'Calc' }); const w = app.win; await w.click('Siete'); await w.click('Multiplicar'); await w.click('Seis'); await w.click('Igual'); const snap = await w.snapshot(); await w.close(); return { ms: snap.snapshot_ms, tree: snap.compact_tree };",
+          task_label: "Cálculo 7×6 en segundo plano",
+          hud: true,
+          screenshot_on_fail: true,
+          steps: [
+            { verb: "launch", app: "calc.exe", wait_title: "Calc", label: "Abrir Calculadora" },
+            { verb: "find", query: "Siete", label: "Buscar botón 7" },
+            { verb: "click", target: "Siete", label: "Pulsar 7" },
+            { verb: "click", target: "Multiplicar", label: "Multiplicar" },
+            { verb: "click", target: "Seis", label: "Pulsar 6" },
+            { verb: "click", target: "Igual", label: "Calcular" },
+            { verb: "wait_until", contains: "42", timeout_ms: 2500, label: "Esperar 42" },
+            { verb: "assert", contains: "42", label: "Verificar 42" },
+            { verb: "read", label: "Leer resultado" },
+            { verb: "close", label: "Cerrar" },
+          ],
         },
       },
     ],
+    fill_example: {
+      tool: "Workspace",
+      action: "pulse_run",
+      args: {
+        task_label: "Escribir nota rápida",
+        hud: true,
+        screenshot_on_fail: true,
+        steps: [
+          { verb: "launch", app: "notepad.exe", wait_title: "Bloc", label: "Abrir Bloc de notas" },
+          { verb: "fill", target: "Editor", text: "Resumen generado por Pulse X v7.", label: "Escribir texto" },
+          { verb: "assert", contains: "Pulse X v7", label: "Validar contenido" },
+          { verb: "read", label: "Leer texto" },
+        ],
+      },
+    },
   },
-  video_motion_code_mode: {
-    title: "Crear iconos vectoriales, tarjetas y escena animada 60fps en 1 llamada (video_run)",
+  video_editorial_director: {
+    title: "Video Multi-Estilo v7: editorial-explainer con CameraRig, at_marker, preview contact sheet y Auto-Foley",
+    notes:
+      "Paso 1: renderiza preview: true (720p24 + contact sheet PNG en _mcp_images) para validar visualmente. Paso 2: cambia preview: false para el master 1080p60 con BGM y ducking a -14 LUFS.",
     steps: [
       {
         tool: "Video",
-        action: "video_run",
+        action: "direct_video",
         args: {
-          code: "const scene = await video.composeScene({ width: 1280, height: 720, fps: 60, duration_sec: 4, bg: '#0B0F1A', layers: [{ card: { eyebrow: 'ACT 2', title: 'Diseno Humano Real', subtitle: 'Iconos vectoriales + curvas spring en 1 pase', icon: 'bolt', theme: 'afterimage_crimson' }, anim: 'pop_spring', start_sec: 0.2, end_sec: 3.8, x: '(W-w)/2', y: '(H-h)/2' }] }); return scene;",
+          title: "Explicador Editorial v7",
+          style: "editorial-explainer",
+          duration_sec: 6,
+          preview: true,
+          markers: { intro: 0.0, demo: 1.5, metric: 3.4, stamp: 4.8 },
+          audio: { auto_foley: true, bgm_mood: "editorial_pulse", target_lufs: -14 },
+          scenes: [
+            {
+              type: "chapter_card",
+              at_marker: "intro",
+              duration_sec: 1.5,
+              chapter_number: "01",
+              title: "Arquitectura en 1 Llamada",
+              subtitle: "Motion graphics + Auto-Foley sincronizado",
+              foley: "whoosh",
+            },
+            {
+              type: "wireframe_app",
+              at_marker: "demo",
+              duration_sec: 2.0,
+              app_kind: "terminal",
+              title: "zalvryx-plus v7.0",
+              lines: ["$ npm run smoke", "✔ compact tools: 4 (-86.4%)", "✔ Pulse X .NET 10 ready"],
+              camera_keyframes: [
+                { at_sec: 0.0, scale: 1.0, x: 0, y: 0 },
+                { at_sec: 0.8, scale: 1.65, x: -120, y: -40 },
+                { at_sec: 1.7, scale: 1.0, x: 0, y: 0 },
+              ],
+              foley: "click",
+            },
+            {
+              type: "odometer_counter",
+              at_marker: "metric",
+              duration_sec: 1.5,
+              label: "Reducción de tokens",
+              from: 0,
+              to: 86,
+              suffix: "%",
+              foley: "pop",
+            },
+            {
+              type: "stamp_badge",
+              at_marker: "stamp",
+              duration_sec: 1.2,
+              text: "LISTO EN 60 FPS",
+              impact_shake: true,
+              foley: "thud",
+            },
+          ],
+        },
+      },
+    ],
+    code_mode_variant: {
+      tool: "Video",
+      action: "video_run",
+      args: {
+        code: "return await video.direct({ title: 'Demo Rápida', style: 'editorial-explainer', duration_sec: 4, preview: true, scenes: [{ type: 'chapter_card', at_sec: 0, duration_sec: 2, chapter_number: '01', title: 'Video Code Mode', foley: 'whoosh' }, { type: 'waffle_chart', at_sec: 2, duration_sec: 2, title: 'Eficiencia', filled: 86, label: '86% menos tokens', foley: 'pop' }] });",
+      },
+    },
+  },
+  code_mode_progressive_v7: {
+    title: "Cloudflare Code Mode v7: search → describe (.d.ts) → execute → snippet",
+    notes:
+      "En modo compact (por defecto), los 9 dominios son 100 % operables desde Code con descubrimiento progresivo en TypeScript (.d.ts) y barrera real de VM.",
+    steps: [
+      { tool: "Code", action: "search", args: { query: "git" } },
+      { tool: "Code", action: "describe", args: { targets: ["Terminal.git_inspect", "Workspace.pulse_run", "Video.direct_video"] } },
+      {
+        tool: "Code",
+        action: "execute",
+        args: {
+          code: "const git = await zalvryx.Terminal.git_inspect({ repo_path: '.' }); const doc = await zalvryx.Guide.doctor({}); return { branch: git?.data?.branch, remotion: doc?.data?.tools?.remotion };",
+        },
+      },
+      {
+        tool: "Code",
+        action: "snippet",
+        args: {
+          op: "save",
+          name: "health_snapshot",
+          description: "Resumen rápido de Git + Doctor",
+          code: "const doc = await zalvryx.Guide.doctor({}); return { version: doc?.data?.version, tools: doc?.data?.tools };",
         },
       },
     ],
@@ -168,18 +287,27 @@ const RECIPES = {
     ],
   },
   blender_product_render: {
-    title: "Crear y renderizar un modelo 3D comercial en Blender",
+    title: "Crear y renderizar un modelo 3D comercial en Blender (vía Code.execute en modo compact)",
     steps: [
-      { tool: "Blender", action: "quick_scene", args: { clear_scene: true, mood: "tech", backdrop: true } },
-      { tool: "Blender", action: "quick_model", args: { preset: "phone", material: { base_color: [0.1, 0.12, 0.16, 1], metallic: 0.9, roughness: 0.2 } } },
-      { tool: "Blender", action: "quick_render", args: { mode: "preview" } },
+      {
+        tool: "Code",
+        action: "execute",
+        args: {
+          code: "await zalvryx.Blender.quick_scene({ clear_scene: true, mood: 'tech', backdrop: true }); await zalvryx.Blender.quick_model({ preset: 'phone', material: { base_color: [0.1, 0.12, 0.16, 1], metallic: 0.9, roughness: 0.2 } }); return await zalvryx.Blender.quick_render({ mode: 'preview' });",
+        },
+      },
     ],
   },
   terminal_project_check: {
-    title: "Inspeccionar Git y correr pruebas/linter de un proyecto",
+    title: "Inspeccionar Git y correr pruebas/linter de un proyecto (vía Code.execute en modo compact)",
     steps: [
-      { tool: "Terminal", action: "git_inspect", args: { repo_path: "." } },
-      { tool: "Terminal", action: "project_check", args: { project_path: "." } },
+      {
+        tool: "Code",
+        action: "execute",
+        args: {
+          code: "const git = await zalvryx.Terminal.git_inspect({ repo_path: '.' }); const chk = await zalvryx.Terminal.project_check({ project_path: '.' }); return { git: git?.data, check: chk?.data };",
+        },
+      },
     ],
   },
 };
@@ -245,8 +373,36 @@ export class PlusKernel {
     return [...actions];
   }
 
-  listTools() {
-    return PLUS_DOMAIN_SPECS.map((spec) => {
+  listTools(options = {}) {
+    const mode = String(options.mode || process.env.ZALVRYX_TOOL_MODE || "compact").toLowerCase();
+    const isCompact = mode !== "full";
+    const specs = isCompact
+      ? PLUS_DOMAIN_SPECS.filter((s) => COMPACT_TOOL_NAMES.has(s.name))
+      : PLUS_DOMAIN_SPECS;
+
+    return specs.map((spec) => {
+      if (isCompact) {
+        const compactDesc = {
+          Code: "Code Mode (execute, search, describe, snippet, batch). Opera los 9 dominios (Terminal, Blender, RobloxStudio, System, Web, Workspace, Video, Guide) con firmas .d.ts.",
+          Workspace: "Pulse X en 2º plano (pulse_run, pulse_see, pulse_act, pulse_service) + quick_read/quick_write + Orbit/LinkedIn.",
+          Video: "Video Director v7 (direct_video, video_run, render_vector, animate_overlay, compose_scene, edit_patch, j_l_cut, human_grade, human_audio_craft).",
+          Guide: "Catálogo, recetas, explain y doctor de Zalvryx Plus.",
+        }[spec.name] || spec.name;
+
+        return {
+          name: spec.name,
+          description: compactDesc,
+          inputSchema: {
+            type: "object",
+            additionalProperties: true,
+            properties: {
+              action: { type: "string", description: `Acción (${spec.simpleActions.slice(0, 8).join(", ")}${spec.simpleActions.length > 8 ? "..." : ""}).` },
+              args: { type: "object", additionalProperties: true },
+            },
+          },
+        };
+      }
+
       const allActions = this._collectActionsForSpec(spec);
       const sample = allActions.slice(0, 18).join(", ");
       const properties = {
@@ -338,7 +494,26 @@ export class PlusKernel {
         simple_actions: s.simpleActions,
         subdomains: [...s.hostDomains, ...s.studioSubdomains],
       }));
-      return { ok: true, success: true, domain: "Guide", action: act, data: { product: PLUS_PRODUCT_NAME, version: PLUS_VERSION, domains }, error: null };
+      return {
+        ok: true,
+        success: true,
+        domain: "Guide",
+        action: act,
+        data: {
+          product: PLUS_PRODUCT_NAME,
+          version: PLUS_VERSION,
+          tool_mode_default: "compact",
+          compact_tools: [...COMPACT_TOOL_NAMES],
+          full_mode_env: "ZALVRYX_TOOL_MODE=full",
+          pillars_v7: {
+            pulse_x: "Motor nativo .NET 10 en 2º plano (ráfagas steps, Barra Dinámica top-center WDA_EXCLUDEFROMCAPTURE, live_summary, auth 256-bit, kill-switch Esc).",
+            video_director: "TimelineProjectV7 + Remotion 4 + 5 presets editoriales + Auto-Foley + BGM -14 LUFS + preview 720p24 con contact sheet.",
+            code_mode: "Cloudflare Code Mode (search/describe .d.ts, snippet store, VM realm barrier + watchdog async, 86.4% menos tokens en tools/list).",
+          },
+          domains,
+        },
+        error: null,
+      };
     }
     if (act === "list_actions") {
       const target = params.domain || params.target;
@@ -392,6 +567,10 @@ export class PlusKernel {
         if (found) blenderInfo = await checkBin(found, ["--version"]);
       }
       const blender = blenderInfo;
+      const motionwebDir = path.join(this.rootDir, "studio", "scripts", "motionweb");
+      const remotionInstalled = fs.existsSync(path.join(motionwebDir, "node_modules", "remotion"));
+      const remotionBrowserDir = path.join(motionwebDir, "node_modules", ".remotion", "chrome-headless-shell");
+      const chromiumReady = fs.existsSync(remotionBrowserDir) && fs.readdirSync(remotionBrowserDir).length > 0;
       const cuStatus = await PULSE_X_ACTIONS.pulse_service.handler({ mode: "status", auto_start: false });
       return {
         ok: true,
@@ -405,7 +584,13 @@ export class PlusKernel {
           host_domains: this.hostEngine.domains.size,
           studio_subdomains: this.studioKernel.subdomains.size,
           compressed_domains: PLUS_DOMAIN_SPECS.length,
-          tools: { python, ffmpeg, git, blender },
+          tools: {
+            python,
+            ffmpeg,
+            git,
+            blender,
+            remotion: { available: remotionInstalled, chromium_headless_ready: chromiumReady },
+          },
           pulse_x: cuStatus.data,
           roblox_bridge: {
             initialized: this._studioInited,
@@ -417,10 +602,31 @@ export class PlusKernel {
         error: null,
       };
     }
-    // Explain Plus simple actions (Pulse X, Video Craft, Terminal, Blender, Web) before Studio/Host fallback
+    // Explain Plus simple actions (Pulse X, Code Mode v7, Video Director, Terminal, Blender, Web) before Studio/Host fallback
     if (act === "explain" || params.operation || params.action_name || params.topic) {
       const opQuery = String(params.operation || params.action_name || params.topic || "").trim();
       const normalized = PULSE_X_LEGACY_ALIASES[opQuery] || opQuery;
+      const v7Topics = {
+        execute: { domain: "Code", action: "execute", description: "Ejecuta JS async en sandbox node:vm con barrera real de realm, timeout síncrono/asíncrono, max_calls y SDK zalvryx.* + desktop.*." },
+        search: { domain: "Code", action: "search", description: "Busca dominios/acciones en todo el catálogo y devuelve declaraciones TypeScript (.d.ts) compactas." },
+        describe: { domain: "Code", action: "describe", description: "Devuelve firmas TypeScript (.d.ts) granulares para un target ('Dominio', 'Dominio.accion') o lista targets[] con límite max_chars." },
+        snippet: { domain: "Code", action: "snippet", description: "Administra macros JS reutilizables (op: 'save' | 'list' | 'get' | 'run' | 'delete') en %LOCALAPPDATA%\\ZalvryxHost\\snippets." },
+        batch: { domain: "Code", action: "batch", description: "Ejecuta un arreglo de llamadas { domain, action, args } secuencialmente con stop_on_error opcional." },
+        pulse_x: { domain: "Workspace", action: "pulse_run", description: "Motor nativo Windows .NET 10 de automatización en 2º plano sin mover cursor físico ni robar foco. Usa pulse_run con steps[] (attach, launch, find, fill, click, double_click, right_click, type, hotkey, scroll, wait_until, assert, read, close), Barra Dinámica top-center (WDA_EXCLUDEFROMCAPTURE), live_summary y kill-switch Esc." },
+        video_director: { domain: "Video", action: "direct_video", description: "Compilador TimelineProjectV7 → Remotion 4 + Auto-Foley + BGM -14 LUFS. Soporta 5 estilos (editorial-explainer, kinetic-short, dev-screencast-pro, documentary-clean, product-showcase), at_marker/srt_path, CameraRig y preview: true (720p24 + contact sheet)." },
+        code_mode: { domain: "Code", action: "execute", description: "Cloudflare Code Mode v7: modo compact por defecto (4 herramientas: Code, Workspace, Video, Guide; -86.4% chars). Usa Code.search → Code.describe → Code.execute → Code.snippet." },
+        antigravity_live: { domain: "Workspace", action: "pulse_run", description: "Integración manos libres con Antigravity Live: pulse_run devuelve live_summary en lenguaje natural, emite notifications/progress por paso y oculta la Barra Dinámica de las capturas vía WDA_EXCLUDEFROMCAPTURE." },
+      };
+      if (v7Topics[normalized.toLowerCase()]) {
+        return {
+          ok: true,
+          success: true,
+          domain: "Guide",
+          action: "explain",
+          data: { version: PLUS_VERSION, ...v7Topics[normalized.toLowerCase()] },
+          error: null,
+        };
+      }
       if (PULSE_X_ACTIONS[normalized]) {
         return {
           ok: true,
@@ -452,6 +658,48 @@ export class PlusKernel {
     return this.hostEngine.execute("Guide", { operation: "list_domains", args: params });
   }
 
+  async _runWithSecurity(domain, action, risk, mergedParams, hostMeta, fn) {
+    try {
+      this.hostEngine.humanGate.rejectSpoofArguments(mergedParams);
+      await this.hostEngine.humanGate.verifyOrChallenge({
+        domain,
+        operation: action,
+        risk,
+        cleanArgs: mergedParams,
+        challengeId: hostMeta.challenge_id,
+        verificationCode: hostMeta.verification_code,
+        rememberForSession: Boolean(hostMeta.remember_for_session),
+      });
+      const res = await fn();
+      this.hostEngine.audit.record({
+        domain,
+        operation: action,
+        risk,
+        outcome: res?.ok === false ? "error" : "ok",
+        details: { action, args: mergedParams },
+      });
+      return res;
+    } catch (err) {
+      this.hostEngine.audit.record({
+        domain,
+        operation: action,
+        risk,
+        outcome: "blocked_or_error",
+        details: { action, error: err?.message || String(err) },
+      });
+      if (err?.code && err?.details !== undefined) {
+        return createErrorEnvelope({ domain, operation: action, risk, error: err });
+      }
+      return {
+        ok: false,
+        success: false,
+        domain,
+        action,
+        error: { code: err?.code || "SECURITY_OR_EXECUTION_ERROR", message: err?.message || String(err) },
+      };
+    }
+  }
+
   async execute(toolName, rawArgs = {}, ctx = {}) {
     const spec = this.domains.get(toolName);
     if (!spec) {
@@ -471,22 +719,32 @@ export class PlusKernel {
 
     if (toolName === "Code") {
       const act = resolvedAction || "execute";
-      if (act === "execute" || act === "run_code") return runCodeMode(this, mergedParams);
-      if (act === "batch") return runBatchMode(this, mergedParams);
-      if (act === "search") return this._executeGuide("search", mergedParams);
+      if (act === "search") return this._runWithSecurity("Code", act, RiskLevel.READ, mergedParams, hostMeta, () => runCodeSearch(this, mergedParams));
+      if (act === "describe") return this._runWithSecurity("Code", act, RiskLevel.READ, mergedParams, hostMeta, () => runCodeDescribe(this, mergedParams));
+      if (act === "snippet") {
+        const snOp = String(mergedParams.op || "list").toLowerCase();
+        const snRisk = snOp === "list" || snOp === "get" ? RiskLevel.READ : RiskLevel.WRITE;
+        return this._runWithSecurity("Code", `snippet.${snOp}`, snRisk, mergedParams, hostMeta, () => runCodeSnippet(this, mergedParams, ctx));
+      }
+      if (act === "execute" || act === "run_code") return this._runWithSecurity("Code", "execute", RiskLevel.WRITE, mergedParams, hostMeta, () => runCodeMode(this, mergedParams, ctx));
+      if (act === "batch") return this._runWithSecurity("Code", "batch", RiskLevel.WRITE, mergedParams, hostMeta, () => runBatchMode(this, mergedParams, ctx));
       return {
         ok: false,
         success: false,
         domain: "Code",
         action: act,
-        error: { code: "NOT_FOUND", message: `Acción desconocida '${act}' en Code. Usa: execute, batch, search.` },
+        error: { code: "NOT_FOUND", message: `Acción desconocida '${act}' en Code. Usa: execute, batch, search, describe, snippet.` },
       };
     }
 
     if (toolName === "Workspace") {
       const pulseAct = PULSE_X_LEGACY_ALIASES[resolvedAction] || resolvedAction;
       if (PULSE_X_ACTIONS[pulseAct]) {
-        return PULSE_X_ACTIONS[pulseAct].handler(mergedParams);
+        const svcMode = String(mergedParams.mode || "status").toLowerCase();
+        const actDo = String(mergedParams.do || mergedParams.act || "click").toLowerCase();
+        const isSensitive = (pulseAct === "pulse_service" && (svcMode === "stop" || svcMode === "launch_vdd")) || (pulseAct === "pulse_act" && actDo === "close" && mergedParams.force === true);
+        const risk = pulseAct === "pulse_see" || (pulseAct === "pulse_service" && !isSensitive) ? RiskLevel.READ : isSensitive ? RiskLevel.SENSITIVE : RiskLevel.WRITE;
+        return this._runWithSecurity("Workspace", pulseAct, risk, mergedParams, hostMeta, () => PULSE_X_ACTIONS[pulseAct].handler(mergedParams, ctx));
       }
     }
 
@@ -502,14 +760,20 @@ export class PlusKernel {
       };
     }
 
-    // 1. Check Simple Actions first
+    // 1. Check Simple Actions first (audited via _runWithSecurity for Video/Blender/etc.)
     const simpleMap = SIMPLE_ACTIONS[toolName];
     if (simpleMap && simpleMap[resolvedAction]) {
-      return simpleMap[resolvedAction].handler(
-        { hostEngine: this.hostEngine, studioKernel: this.studioKernel, plusKernel: this },
-        mergedParams,
-        { ...ctx, hostMeta, studioMeta }
-      );
+      const simpleRisk = resolvedAction === "quick_inspect" || resolvedAction === "render_vector" ? RiskLevel.READ : RiskLevel.WRITE;
+      const runSimple = () =>
+        simpleMap[resolvedAction].handler(
+          { hostEngine: this.hostEngine, studioKernel: this.studioKernel, plusKernel: this },
+          mergedParams,
+          { ...ctx, hostMeta, studioMeta }
+        );
+      if (toolName === "Video" || toolName === "Blender" || toolName === "Web") {
+        return this._runWithSecurity(toolName, resolvedAction, simpleRisk, mergedParams, hostMeta, runSimple);
+      }
+      return runSimple();
     }
 
     // 2. Parse Subdomain.op if dotted
@@ -542,19 +806,22 @@ export class PlusKernel {
       }
     }
 
-    // 4. Route to Studio Kernel
+    // 4. Route to Studio Kernel (audited & gated via _runWithSecurity)
     if (spec.studioSubdomains.length > 0) {
-      // Ensure studio bridge is initialized if RobloxStudio or Pipeline is called
-      if (toolName === "RobloxStudio" && !this._studioInited) {
-        await this.init({ lazyRobloxBridge: false });
-      }
       const opString = targetSub ? `${targetSub}.${targetOp}` : targetOp;
-      const targetMega = spec.studioMega || (targetSub === "TikTokPipeline" || targetSub === "ScreenSim" || targetSub === "MotionWeb" ? "StudioPipeline" : "VideoEditor");
-      return this.studioKernel.execute(
-        targetMega,
-        { operation: opString, subtool: targetSub || undefined, args: mergedParams, ...studioMeta },
-        ctx
-      );
+      const isReadOnlyStudio = /(?:^|\.)(?:get_|list_|inspect_|read_|status|overview|search|describe_op|doctor|qa_video|check_)/i.test(opString);
+      const studioRisk = isReadOnlyStudio ? RiskLevel.READ : RiskLevel.WRITE;
+      return this._runWithSecurity(toolName, opString, studioRisk, mergedParams, hostMeta, async () => {
+        if (toolName === "RobloxStudio" && !this._studioInited) {
+          await this.init({ lazyRobloxBridge: false });
+        }
+        const targetMega = spec.studioMega || (targetSub === "TikTokPipeline" || targetSub === "ScreenSim" || targetSub === "MotionWeb" ? "StudioPipeline" : "VideoEditor");
+        return this.studioKernel.execute(
+          targetMega,
+          { operation: opString, subtool: targetSub || undefined, args: mergedParams, ...studioMeta },
+          ctx
+        );
+      });
     }
 
     return {

@@ -1,12 +1,26 @@
 # Dependencies
 node_modules/
+studio/scripts/motionweb/node_modules/
 
 # .NET build artifacts & binaries
+services/pulse-x-service/bin/
+services/pulse-x-service/obj/
 services/**/bin/
 services/**/obj/
 *.exe
 *.dll
 *.pdb
+
+# Remotion & Video render temporary artifacts
+studio/scripts/motionweb/public/_zalvryx_tmp/
+studio/scripts/motionweb/.remotion/
+studio/scripts/motionweb/out/
+*_contact_sheet.png
+phase3_*
+*.mp4
+*.mkv
+*.mov
+*.webm
 
 # Environment & secrets (never commit)
 .env
@@ -24,8 +38,6 @@ services/**/obj/
 npm-debug.log*
 __pycache__/
 *.pyc
-*.mp4
-*.mkv
 tmp/
 temp/
 .DS_Store

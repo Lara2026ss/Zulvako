@@ -1,15 +1,76 @@
 /**
- * ZALVRYX PLUS v5.0.0 — CLOUDFLARE CODE MODE ENGINE
- * Lets the agent compose multiple Zalvryx domains/actions in a single sandboxed async JS call,
- * search all 400+ operations with schemas, or execute parallel/sequential batches.
+ * ZALVRYX PLUS v7.0 — CLOUDFLARE CODE MODE ENGINE (HARDENED REALM)
+ * - True Realm Barrier: host objects, Promises, and Errors NEVER cross into `node:vm`
+ *   (all values cross as primitive JSON strings parsed by VM-intrinsic JSON.parse;
+ *   async promises & Errors are constructed inside the VM realm).
+ * - Hard synchronous CPU timeout + real async wall-clock watchdog.
+ * - Call budget (`max_calls`), output shaping (`max_output_chars`), secret redaction (`redactData`),
+ *   line-numbered error diagnostics, and Levenshtein `didYouMean` typo suggestions.
  */
 
 import vm from "node:vm";
-import path from "node:path";
-import { createDesktopSdk } from "./pulse-x-engine.mjs";
-import { callPulseXService } from "./pulse-x-domain.mjs";
+import { redactData, redactString } from "../../host/src/security/redactor.mjs";
+import { searchCatalogDts, describeTargetsDts } from "./dts-generator.mjs";
+import { saveSnippet, listSnippets, getSnippet, deleteSnippet } from "./snippet-store.mjs";
 
-export async function runCodeMode(plusKernel, params = {}) {
+function levenshtein(a, b) {
+  const s = String(a || "").toLowerCase();
+  const t = String(b || "").toLowerCase();
+  const m = s.length;
+  const n = t.length;
+  if (!m) return n;
+  if (!n) return m;
+  const dp = Array.from({ length: m + 1 }, (_, i) => i);
+  for (let j = 1; j <= n; j++) {
+    let prev = dp[0];
+    dp[0] = j;
+    for (let i = 1; i <= m; i++) {
+      const tmp = dp[i];
+      dp[i] = s[i - 1] === t[j - 1] ? prev : 1 + Math.min(prev, dp[i], dp[i - 1]);
+      prev = tmp;
+    }
+  }
+  return dp[m];
+}
+
+function suggestClosest(needle, candidates, maxResults = 3) {
+  return [...candidates]
+    .map((c) => ({ c, d: levenshtein(needle, c) }))
+    .sort((x, y) => x.d - y.d)
+    .slice(0, maxResults)
+    .filter((x) => x.d <= Math.max(4, Math.floor(String(needle).length * 0.7)))
+    .map((x) => x.c);
+}
+
+function shapeOutput(value, maxChars = 16000) {
+  const redacted = redactData(value === undefined ? null : value);
+  const raw = JSON.stringify(redacted);
+  if (!raw || raw.length <= maxChars) {
+    return { shaped: redacted, truncated: false, output_chars: raw ? raw.length : 4 };
+  }
+  const preview = raw.slice(0, Math.max(256, maxChars - 220));
+  return {
+    shaped: {
+      _truncated: true,
+      original_chars: raw.length,
+      max_output_chars: maxChars,
+      preview,
+      hint: "Usa filtros más específicos o devuelve solo los campos necesarios para ahorrar tokens.",
+    },
+    truncated: true,
+    output_chars: maxChars,
+  };
+}
+
+function extractUserLine(err, headerLines = 2) {
+  const stack = String(err?.stack || "");
+  const m = stack.match(/zalvryx-code-mode\.mjs:(\d+)(?::(\d+))?/);
+  if (!m) return null;
+  const line = Math.max(1, Number(m[1]) - headerLines);
+  return { line, column: m[2] ? Number(m[2]) : null };
+}
+
+export async function runCodeMode(plusKernel, params = {}, ctx = {}) {
   const code = String(params.code || params.script || "").trim();
   if (!code) {
     return {
@@ -21,97 +82,265 @@ export async function runCodeMode(plusKernel, params = {}) {
     };
   }
 
-  const timeoutMs = Math.min(Math.max(Number(params.timeout_ms || 30_000), 500), 120_000);
+  const timeoutMs = Math.min(Math.max(Number(params.timeout_ms || 30_000), 300), 120_000);
+  const maxCalls = Math.min(Math.max(Number(params.max_calls || 50), 1), 200);
+  const maxOutputChars = Math.min(Math.max(Number(params.max_output_chars || 16_000), 500), 64_000);
+
   const logs = [];
+  let callCount = 0;
+  let aborted = false;
+  let rejectOuter = null;
+  const activeTimers = new Set();
+  const syncTimeout = Math.min(timeoutMs, 5000);
 
-  // Build ergonomic Proxy SDK: zalvryx.<Domain>.<action>(args)
-  const zalvryxSdk = new Proxy(
-    {},
-    {
-      get(_target, domainProp) {
-        const domainName = String(domainProp);
-        return new Proxy(
-          {},
-          {
-            get(_t2, actionProp) {
-              const actionName = String(actionProp);
-              return async (args = {}) => {
-                return plusKernel.execute(domainName, { action: actionName, args });
-              };
-            },
-          }
-        );
-      },
+  // Isolated VM Context with codeGeneration disabled (blocks eval / new Function inside VM)
+  const context = vm.createContext(Object.create(null), {
+    name: "ZalvryxCodeModeRealm",
+    codeGeneration: { strings: false, wasm: false },
+  });
+
+  function deliverInVm(fn, arg) {
+    if (aborted) return;
+    context.__z_fn = fn;
+    context.__z_arg = arg;
+    try {
+      new vm.Script("try { __z_fn(__z_arg); } finally { __z_fn = undefined; __z_arg = undefined; }")
+        .runInContext(context, { timeout: syncTimeout });
+    } catch (vmErr) {
+      aborted = true;
+      if (rejectOuter) rejectOuter(vmErr);
     }
-  );
+  }
 
-  const desktop = createDesktopSdk(callPulseXService);
-  const sandbox = {
-    zalvryx: zalvryxSdk,
-    z: zalvryxSdk,
-    desktop,
-    session: desktop.session,
-    path,
-    sleep: (ms) => new Promise((r) => setTimeout(r, Math.min(Number(ms) || 0, 10_000))),
-    console: {
-      log: (...a) => logs.push(a.map((x) => (typeof x === "string" ? x : JSON.stringify(x))).join(" ")),
-      warn: (...a) => logs.push("[WARN] " + a.map((x) => (typeof x === "string" ? x : JSON.stringify(x))).join(" ")),
-      error: (...a) => logs.push("[ERR] " + a.map((x) => (typeof x === "string" ? x : JSON.stringify(x))).join(" ")),
-    },
-    JSON,
-    Math,
-    Date,
-    Promise,
-    Array,
-    Object,
-    String,
-    Number,
-    Boolean,
-    RegExp,
-    Map,
-    Set,
-  };
+  // Host-side callback bridge: ONLY primitive strings ever cross back into the VM realm.
+  function bridgeCall(kind, arg1, arg2, arg3, onResolve, onReject) {
+    if (aborted) {
+      deliverInVm(onReject, "EXECUTION_ABORTED: timeout alcanzado.");
+      return;
+    }
 
-  const context = vm.createContext(sandbox);
-  const wrapped = `(async () => {\n${code}\n})()`;
+    if (kind === "sleep") {
+      const ms = Math.min(Math.max(Number(arg1) || 0, 0), 10_000);
+      const t = setTimeout(() => {
+        activeTimers.delete(t);
+        if (!aborted) deliverInVm(onResolve, "null");
+      }, ms);
+      activeTimers.add(t);
+      return;
+    }
+
+    callCount += 1;
+    if (callCount > maxCalls) {
+      deliverInVm(onReject, `CALL_BUDGET_EXCEEDED: se superó el límite de ${maxCalls} llamadas por ejecución.`);
+      return;
+    }
+
+    let parsedArgs = {};
+    try {
+      parsedArgs = arg3 ? JSON.parse(String(arg3)) : {};
+    } catch {
+      deliverInVm(onReject, "INVALID_ARGUMENT: los argumentos deben ser serializables a JSON.");
+      return;
+    }
+
+    const execPromise = (async () => {
+      if (kind === "zalvryx") {
+        const domainName = String(arg1 || "");
+        const actionName = String(arg2 || "");
+        const spec = plusKernel.domains.get(domainName);
+        if (!spec) {
+          const suggestions = suggestClosest(domainName, plusKernel.domains.keys());
+          throw new Error(
+            `Dominio desconocido '${domainName}'.${suggestions.length ? ` ¿Quisiste decir: ${suggestions.join(", ")}?` : ""}`
+          );
+        }
+        const res = await plusKernel.execute(domainName, { action: actionName, args: parsedArgs }, ctx);
+        if (res?.ok === false && res?.error?.code === "NOT_FOUND") {
+          const allActs = plusKernel._collectActionsForSpec(spec);
+          const suggestions = suggestClosest(actionName, allActs);
+          if (suggestions.length) {
+            res.error.didYouMean = suggestions;
+            res.error.message = `${res.error.message} ¿Quisiste decir: ${suggestions.join(", ")}?`;
+          }
+        }
+        return JSON.stringify(redactData(res));
+      }
+
+      if (kind === "desktop") {
+        const method = String(arg1 || "");
+        // Route desktop calls through PlusKernel Workspace Pulse X so security & audit apply!
+        let res;
+        if (method === "status") res = await plusKernel.execute("Workspace", { action: "pulse_service", args: { mode: "status" } }, ctx);
+        else if (method === "windows") res = await plusKernel.execute("Workspace", { action: "pulse_see", args: { what: "windows", title_filter: parsedArgs.titleFilter || "" } }, ctx);
+        else if (method === "launch") res = await plusKernel.execute("Workspace", { action: "pulse_act", args: { do: "launch", ...parsedArgs } }, ctx);
+        else if (method === "close") res = await plusKernel.execute("Workspace", { action: "pulse_act", args: { do: "close", ...parsedArgs } }, ctx);
+        else if (method === "captureScreen") res = await plusKernel.execute("Workspace", { action: "pulse_see", args: { what: "capture", ...parsedArgs } }, ctx);
+        else if (method === "window_op") {
+          const { op, base, opts } = parsedArgs;
+          if (op === "snapshot") res = await plusKernel.execute("Workspace", { action: "pulse_see", args: { what: "snapshot", ...base, ...opts } }, ctx);
+          else if (op === "readText") res = await plusKernel.execute("Workspace", { action: "pulse_see", args: { what: "text", ...base } }, ctx);
+          else if (op === "capture") res = await plusKernel.execute("Workspace", { action: "pulse_see", args: { what: "capture", ...base, ...opts } }, ctx);
+          else if (op === "waitFor") res = await plusKernel.execute("Workspace", { action: "pulse_act", args: { do: "wait", ...base, ...opts } }, ctx);
+          else res = await plusKernel.execute("Workspace", { action: "pulse_act", args: { do: op, ...base, ...opts } }, ctx);
+        } else {
+          throw new Error(`Método desktop desconocido: ${method}`);
+        }
+        return JSON.stringify(redactData(res?.data ?? res));
+      }
+
+      throw new Error(`Bridge kind desconocido: ${kind}`);
+    })();
+
+    execPromise.then(
+      (jsonStr) => deliverInVm(onResolve, String(jsonStr ?? "null")),
+      (err) => deliverInVm(onReject, redactString(err?.message || String(err)))
+    );
+  }
+
+  function hostLog(level, msgStr) {
+    if (logs.length < 120) {
+      const prefix = level === "warn" ? "[WARN] " : level === "error" ? "[ERR] " : "";
+      logs.push(prefix + redactString(String(msgStr || "")).slice(0, 800));
+    }
+  }
+
+  // Construct SDK, Proxy, Promise, Error, and JSON.parse 100% INSIDE the VM realm
+  const vmPrefix = `(function(__bridgeCall, __hostLog) {
+    const _Promise = Promise;
+    const _Error = Error;
+    const _parse = JSON.parse;
+    const _stringify = JSON.stringify;
+    const _Proxy = Proxy;
+
+    function invoke(kind, a, b, payload) {
+      return new _Promise((resolve, reject) => {
+        __bridgeCall(
+          kind,
+          String(a ?? ""),
+          String(b ?? ""),
+          payload === undefined ? "{}" : _stringify(payload),
+          (jsonStr) => {
+            try { resolve(_parse(jsonStr)); } catch (e) { reject(new _Error(String(e))); }
+          },
+          (errStr) => reject(new _Error(String(errStr)))
+        );
+      });
+    }
+
+    const zalvryx = new _Proxy({}, {
+      get(_t, dom) {
+        const d = String(dom);
+        return new _Proxy({}, {
+          get(_t2, act) {
+            const a = String(act);
+            return (args = {}) => invoke("zalvryx", d, a, args);
+          }
+        });
+      }
+    });
+
+    const desktop = {
+      status: () => invoke("desktop", "status", "", {}),
+      windows: (titleFilter = "") => invoke("desktop", "windows", "", { titleFilter }),
+      launch: (exe, opts = {}) => invoke("desktop", "launch", "", { exe, ...opts }),
+      close: (selector, opts = {}) => invoke("desktop", "close", "", typeof selector === "number" ? { hwnd: selector, ...opts } : typeof selector === "string" ? { window_title: selector, ...opts } : { ...(selector || {}), ...opts }),
+      captureScreen: (opts = {}) => invoke("desktop", "captureScreen", "", opts),
+      window: (selector) => {
+        const base = typeof selector === "number" ? { hwnd: selector } : typeof selector === "string" ? { window_title: selector } : { ...(selector || {}) };
+        const winCall = (op, opts = {}) => invoke("desktop", "window_op", "", { op, base, opts });
+        return {
+          snapshot: (opts = {}) => winCall("snapshot", opts),
+          readText: () => winCall("readText", {}),
+          capture: (opts = {}) => winCall("capture", opts),
+          waitFor: (q, opts = {}) => winCall("waitFor", typeof q === "string" ? { query: q, ...opts } : { ...(q || {}), ...opts }),
+          click: (target, opts = {}) => winCall("click", typeof target === "string" && target.startsWith("@") ? { ref: target, ...opts } : typeof target === "string" ? { target, ...opts } : { ...(target || {}), ...opts }),
+          type: (targetOrText, maybeText, opts = {}) => winCall("type", maybeText === undefined ? { text: String(targetOrText), ...opts } : typeof targetOrText === "string" && targetOrText.startsWith("@") ? { ref: targetOrText, text: String(maybeText), ...opts } : { target: String(targetOrText), text: String(maybeText), ...opts }),
+          hotkey: (keys, opts = {}) => winCall("hotkey", { keys, ...opts }),
+          scroll: (delta = -360, opts = {}) => winCall("scroll", { delta, ...opts }),
+          close: (opts = {}) => invoke("desktop", "close", "", { ...base, ...opts }),
+        };
+      }
+    };
+
+    const console = {
+      log: (...a) => __hostLog("log", a.map((x) => (typeof x === "string" ? x : _stringify(x))).join(" ")),
+      warn: (...a) => __hostLog("warn", a.map((x) => (typeof x === "string" ? x : _stringify(x))).join(" ")),
+      error: (...a) => __hostLog("error", a.map((x) => (typeof x === "string" ? x : _stringify(x))).join(" ")),
+    };
+    const sleep = (ms) => invoke("sleep", ms, "", {});
+    const session = {};
+
+    return async function runUserCode(zalvryx, z, desktop, console, sleep, session) {
+      "use strict";\n`;
+  const vmSuffix = `\n    }.bind(null, zalvryx, zalvryx, desktop, console, sleep, session);
+  })`;
+  const prefixLineCount = vmPrefix.split("\n").length - 1;
 
   const started = Date.now();
   try {
-    const script = new vm.Script(wrapped, { filename: "zalvryx-code-mode.mjs" });
-    const execPromise = script.runInContext(context, { timeout: Math.min(timeoutMs, 10_000) });
-    const timeoutPromise = new Promise((_, reject) =>
-      setTimeout(() => reject(new Error(`Code Mode timeout tras ${timeoutMs}ms`)), timeoutMs)
+    const factoryScript = new vm.Script(
+      `${vmPrefix}${code}${vmSuffix}`,
+      { filename: "zalvryx-code-mode.mjs" }
     );
-    const result = await Promise.race([execPromise, timeoutPromise]);
+
+    const factoryFn = factoryScript.runInContext(context, { timeout: syncTimeout });
+    context.__z_runner = factoryFn(bridgeCall, hostLog);
+    const execPromise = new vm.Script("try { __z_runner(); } finally { __z_runner = undefined; }", {
+      filename: "zalvryx-invoke.mjs",
+    }).runInContext(context, { timeout: syncTimeout });
+
+    let watchdogTimer = null;
+    const timeoutPromise = new Promise((_, reject) => {
+      rejectOuter = reject;
+      watchdogTimer = setTimeout(() => {
+        aborted = true;
+        reject(new Error(`Code Mode async watchdog timeout tras ${timeoutMs}ms`));
+      }, timeoutMs);
+    });
+
+    const rawResult = await Promise.race([execPromise, timeoutPromise]).finally(() => {
+      if (watchdogTimer) clearTimeout(watchdogTimer);
+    });
+    const shaped = shapeOutput(rawResult, maxOutputChars);
+
     return {
       ok: true,
       success: true,
       domain: "Code",
       action: "execute",
       duration_ms: Date.now() - started,
+      metrics: { calls_used: callCount, max_calls: maxCalls, output_chars: shaped.output_chars, truncated: shaped.truncated },
       data: {
-        result: result === undefined ? null : result,
+        result: shaped.shaped,
         logs,
       },
       error: null,
     };
   } catch (err) {
+    aborted = true;
+    const msg = redactString(err?.message || String(err));
+    const loc = extractUserLine(err, prefixLineCount);
     return {
       ok: false,
       success: false,
       domain: "Code",
       action: "execute",
       duration_ms: Date.now() - started,
+      metrics: { calls_used: callCount, max_calls: maxCalls },
       data: { logs },
       error: {
-        code: "CODE_EXECUTION_ERROR",
-        message: err?.message || String(err),
+        code: msg.includes("Script execution timed out") ? "VM_CPU_TIMEOUT" : msg.includes("watchdog timeout") ? "ASYNC_TIMEOUT" : "CODE_EXECUTION_ERROR",
+        message: msg,
+        location: loc,
       },
     };
+  } finally {
+    for (const t of activeTimers) clearTimeout(t);
+    activeTimers.clear();
   }
 }
 
-export async function runBatchMode(plusKernel, params = {}) {
+export async function runBatchMode(plusKernel, params = {}, ctx = {}) {
   const calls = Array.isArray(params.calls) ? params.calls : [];
   if (calls.length === 0) {
     return {
@@ -127,8 +356,8 @@ export async function runBatchMode(plusKernel, params = {}) {
   const runOne = async (c, idx) => {
     const tool = c.tool || c.domain;
     const action = c.action || c.operation;
-    const res = await plusKernel.execute(tool, { action, args: c.args || c.params || {} });
-    return { index: idx, tool, action, ok: res?.ok !== false, result: res };
+    const res = await plusKernel.execute(tool, { action, args: c.args || c.params || {} }, ctx);
+    return { index: idx, tool, action, ok: res?.ok !== false, result: redactData(res) };
   };
 
   let results;
@@ -152,4 +381,52 @@ export async function runBatchMode(plusKernel, params = {}) {
     data: { total: calls.length, completed: results.length, parallel, results },
     error: allOk ? null : { code: "BATCH_PARTIAL_FAILURE", message: "Una o más llamadas del batch fallaron." },
   };
+}
+
+export function runCodeSearch(plusKernel, params = {}) {
+  return {
+    ok: true,
+    success: true,
+    domain: "Code",
+    action: "search",
+    data: searchCatalogDts(plusKernel, params.query || params.q || "", params.limit || 25),
+    error: null,
+  };
+}
+
+export function runCodeDescribe(plusKernel, params = {}) {
+  const target = params.target || params.targets || params.domain || params.operation;
+  const res = describeTargetsDts(plusKernel, target, { maxChars: params.max_chars || 6000 });
+  if (!res.ok) {
+    return { ok: false, success: false, domain: "Code", action: "describe", error: { code: "INVALID_ARGUMENT", message: res.error } };
+  }
+  return { ok: true, success: true, domain: "Code", action: "describe", data: res, error: null };
+}
+
+export async function runCodeSnippet(plusKernel, params = {}, ctx = {}) {
+  const op = String(params.op || "list").toLowerCase();
+  try {
+    if (op === "save") return { ok: true, success: true, domain: "Code", action: "snippet", data: saveSnippet(params), error: null };
+    if (op === "list") return { ok: true, success: true, domain: "Code", action: "snippet", data: listSnippets(), error: null };
+    if (op === "get") {
+      const r = getSnippet(params.name);
+      return r.ok
+        ? { ok: true, success: true, domain: "Code", action: "snippet", data: r, error: null }
+        : { ok: false, success: false, domain: "Code", action: "snippet", error: { code: "NOT_FOUND", message: r.error } };
+    }
+    if (op === "delete") {
+      const r = deleteSnippet(params.name);
+      return r.ok
+        ? { ok: true, success: true, domain: "Code", action: "snippet", data: r, error: null }
+        : { ok: false, success: false, domain: "Code", action: "snippet", error: { code: "NOT_FOUND", message: r.error } };
+    }
+    if (op === "run") {
+      const r = getSnippet(params.name);
+      if (!r.ok) return { ok: false, success: false, domain: "Code", action: "snippet", error: { code: "NOT_FOUND", message: r.error } };
+      return runCodeMode(plusKernel, { ...params, code: r.snippet.code }, ctx);
+    }
+    return { ok: false, success: false, domain: "Code", action: "snippet", error: { code: "INVALID_ARGUMENT", message: `op desconocida '${op}'. Usa: save, list, get, run, delete.` } };
+  } catch (e) {
+    return { ok: false, success: false, domain: "Code", action: "snippet", error: { code: "SNIPPET_ERROR", message: e?.message || String(e) } };
+  }
 }

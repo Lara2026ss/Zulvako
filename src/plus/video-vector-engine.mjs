@@ -1,5 +1,5 @@
 /**
- * ZALVRYX PLUS v6.0.0 — FAST VECTOR VISUALS & VIDEO CODE MODE ENGINE
+ * ZALVRYX PLUS v7.0.0 — FAST VECTOR VISUALS & VIDEO CODE MODE ENGINE
  * Inspired by Cloudflare Code Mode + Pulse X speed and human motion-graphics craft
  * (clean kinetic explainers + high-energy indie teasers):
  * - ~3ms Rust SVG 2.0 rasterization (@resvg/resvg-js) for custom icons, objects, drawings & cards
@@ -13,6 +13,7 @@ import path from "node:path";
 import vm from "node:vm";
 import { Resvg } from "@resvg/resvg-js";
 import { execBinary, findFfmpegBinaries, probeMedia } from "../../studio/src/media/ffmpeg-utils.mjs";
+import { directEditorialVideo } from "./video-director.mjs";
 
 const ICON_PATHS = {
   play: '<polygon points="9,6 20,12 9,18" fill="currentColor"/>',
@@ -363,6 +364,7 @@ export async function runVideoCodeMode(videoCraftActions, params = {}) {
     card: (opts = {}) => renderSvgToPng(buildCardSvg(opts), opts.output_path || opts.outPath, { width: opts.render_width }),
     animateOverlay: (opts = {}) => animateOverlayAsset(opts),
     composeScene: (opts = {}) => composeMotionScene(opts),
+    direct: (timeline = {}) => directEditorialVideo(timeline),
     probe: (videoPath) => probeMedia(videoPath),
     patch: (opts = {}) => videoCraftActions.edit_patch.handler({}, opts),
     jlCut: (opts = {}) => videoCraftActions.j_l_cut.handler({}, opts),
@@ -397,10 +399,14 @@ export async function runVideoCodeMode(videoCraftActions, params = {}) {
   try {
     const script = new vm.Script(`(async () => {\n${code}\n})()`, { filename: "zalvryx-video-run.mjs" });
     const execPromise = script.runInContext(context, { timeout: 15_000 });
-    const timeoutPromise = new Promise((_, reject) =>
-      setTimeout(() => reject(new Error(`video_run timeout tras ${timeoutMs}ms`)), timeoutMs)
-    );
-    const result = await Promise.race([execPromise, timeoutPromise]);
+    let timer = null;
+    const timeoutPromise = new Promise((_, reject) => {
+      timer = setTimeout(() => reject(new Error(`video_run timeout tras ${timeoutMs}ms`)), timeoutMs);
+      timer.unref?.();
+    });
+    const result = await Promise.race([execPromise, timeoutPromise]).finally(() => {
+      if (timer) clearTimeout(timer);
+    });
     return {
       ok: true,
       success: true,

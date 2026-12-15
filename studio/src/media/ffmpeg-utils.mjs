@@ -47,9 +47,18 @@ export function detectFilmora() {
   return { installed: false, path: null };
 }
 
-export function execBinary(bin, args, timeoutMs = 300_000) {
+export function execBinary(bin, args, timeoutMs = 300_000, options = {}) {
   return new Promise((resolve) => {
-    execFile(bin, args, { windowsHide: true, timeout: timeoutMs, maxBuffer: 16 * 1024 * 1024 }, (err, stdout, stderr) => {
+    const isWinCmd = process.platform === "win32" && /\.(cmd|bat)$/i.test(String(bin || ""));
+    const execOpts = {
+      windowsHide: true,
+      timeout: timeoutMs,
+      maxBuffer: 32 * 1024 * 1024,
+      ...(options.cwd ? { cwd: options.cwd } : {}),
+      ...(options.env ? { env: options.env } : {}),
+      ...(isWinCmd || options.shell ? { shell: true } : {}),
+    };
+    execFile(bin, args, execOpts, (err, stdout, stderr) => {
       if (err) {
         resolve({ ok: false, code: err.code ?? 1, stdout: stdout || "", stderr: stderr || err.message });
       } else {

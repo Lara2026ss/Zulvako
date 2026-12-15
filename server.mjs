@@ -1,8 +1,7 @@
 #!/usr/bin/env node
 /**
- * ZALVRYX PLUS v5.0.0 — UNIFIED MCP SERVER
- * Combines Zalvryx Host + Zalvryx Studio into 8 compressed Mega-Domains:
- *   Workspace, Terminal, System, Web, Blender, Video, RobloxStudio, Guide
+ * ZALVRYX PLUS v7.0.0 — UNIFIED MCP SERVER
+ * Default compact mode (Code, Workspace, Video, Guide) + opt-in full 9 Mega-Domains via ZALVRYX_TOOL_MODE=full.
  */
 
 import fs from "node:fs";
@@ -41,7 +40,19 @@ export async function createPlusServer(options = {}) {
 
   server.setRequestHandler(CallToolRequestSchema, async (request, extra) => {
     const { name, arguments: args } = request.params;
-    const envelope = await kernel.execute(name, args || {}, { signal: extra?.signal });
+    const progressToken = request.params?._meta?.progressToken;
+    const onProgress =
+      progressToken !== undefined && typeof extra?.sendNotification === "function"
+        ? async (progress, total, message) => {
+            try {
+              await extra.sendNotification({
+                method: "notifications/progress",
+                params: { progressToken, progress, total, message },
+              });
+            } catch {}
+          }
+        : null;
+    const envelope = await kernel.execute(name, args || {}, { signal: extra?.signal, onProgress });
 
     let images = [];
     if (envelope?.ok && envelope?.data && Array.isArray(envelope.data._mcp_images)) {
@@ -71,7 +82,7 @@ export async function createPlusServer(options = {}) {
         uri: "zalvryx://plus/overview",
         name: "Zalvryx Plus Overview",
         mimeType: "application/json",
-        description: `Arquitectura unificada de ${PLUS_PRODUCT_NAME} v${PLUS_VERSION} (8 dominios comprimidos).`,
+        description: `Arquitectura unificada de ${PLUS_PRODUCT_NAME} v${PLUS_VERSION} (modo ${process.env.ZALVRYX_TOOL_MODE || "compact"}, 9 Mega-Dominios operables vía Code).`,
       },
       {
         uri: "zalvryx://plus/recipes",
@@ -100,7 +111,10 @@ export async function createPlusServer(options = {}) {
 
 async function runSmokeCheck() {
   const { kernel } = await createPlusServer({ lazyRobloxBridge: true });
-  const tools = kernel.listTools();
+  const compactTools = kernel.listTools({ mode: "compact" });
+  const fullTools = kernel.listTools({ mode: "full" });
+  const compactChars = JSON.stringify(compactTools).length;
+  const fullChars = JSON.stringify(fullTools).length;
   const overview = await kernel.execute("Guide", { action: "overview" });
   const doctor = await kernel.execute("Guide", { action: "doctor" });
   console.log(
@@ -109,8 +123,11 @@ async function runSmokeCheck() {
         smoke: "PASS",
         product: PLUS_PRODUCT_NAME,
         version: PLUS_VERSION,
-        tools_count: tools.length,
-        tools: tools.map((t) => t.name),
+        default_tool_mode: process.env.ZALVRYX_TOOL_MODE || "compact",
+        compact_tools_count: compactTools.length,
+        compact_tools: compactTools.map((t) => t.name),
+        full_tools_count: fullTools.length,
+        tools_list_chars: { compact: compactChars, full: fullChars, reduction_pct: Number(((1 - compactChars / fullChars) * 100).toFixed(1)) },
         overview_ok: overview.ok,
         doctor_tools: doctor.data?.tools,
       },

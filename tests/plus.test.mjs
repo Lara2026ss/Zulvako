@@ -1,18 +1,26 @@
-import test from "node:test";
+import test, { after } from "node:test";
 import assert from "node:assert/strict";
+import fs from "node:fs";
+import os from "node:os";
 import path from "node:path";
 import { fileURLToPath } from "node:url";
 import { createPlusServer } from "../server.mjs";
+import { PULSE_X_URL } from "../src/plus/pulse-x-domain.mjs";
+import { VIDEO_STYLES, resolveVideoStyle } from "../src/plus/video-styles.mjs";
+import { compileTimelineProject } from "../src/plus/video-director.mjs";
+import { execBinary } from "../studio/src/media/ffmpeg-utils.mjs";
 
 const __dirname = path.dirname(fileURLToPath(import.meta.url));
 const ROOT = path.resolve(__dirname, "..");
 
-test("Zalvryx Plus exposes 9 compressed Mega-Domains with Gemini Workspace", async () => {
+test("Zalvryx Plus v7.0 exposes compact (4 tools, >=75% smaller) by default and full (9 tools) on opt-in", async () => {
   const { kernel } = await createPlusServer({ lazyRobloxBridge: true });
   try {
-    const tools = kernel.listTools();
-    const names = tools.map((t) => t.name);
-    assert.deepEqual(names, [
+    const compact = kernel.listTools();
+    assert.deepEqual(compact.map((t) => t.name), ["Workspace", "Code", "Video", "Guide"]);
+
+    const full = kernel.listTools({ mode: "full" });
+    assert.deepEqual(full.map((t) => t.name), [
       "Workspace",
       "Terminal",
       "System",
@@ -23,6 +31,11 @@ test("Zalvryx Plus exposes 9 compressed Mega-Domains with Gemini Workspace", asy
       "RobloxStudio",
       "Guide",
     ]);
+
+    const compactChars = JSON.stringify(compact).length;
+    const fullChars = JSON.stringify(full).length;
+    const reduction = 1 - compactChars / fullChars;
+    assert.ok(reduction >= 0.75, `Expected >=75% reduction, got ${(reduction * 100).toFixed(1)}%`);
   } finally {
     await kernel.shutdown();
   }
@@ -33,7 +46,7 @@ test("Guide overview, list_actions, search, recipes, and doctor work", async () 
   try {
     const ov = await kernel.execute("Guide", { action: "overview" });
     assert.equal(ov.ok, true);
-    assert.equal(ov.data.version, "6.0.0");
+    assert.equal(ov.data.version, "7.0.0");
     assert.equal(ov.data.domains.length, 9);
 
     const exPulse = await kernel.execute("Guide", { action: "explain", operation: "pulse_run" });
@@ -56,8 +69,9 @@ test("Guide overview, list_actions, search, recipes, and doctor work", async () 
     const rec = await kernel.execute("Guide", { action: "recipes" });
     assert.equal(rec.ok, true);
     assert.ok(rec.data.recipes.blender_product_render);
-    assert.ok(rec.data.recipes.pulse_x_background_workflow);
-    assert.ok(rec.data.recipes.video_motion_code_mode);
+    assert.ok(rec.data.recipes.pulse_x_burst_skydive);
+    assert.ok(rec.data.recipes.video_editorial_director);
+    assert.ok(rec.data.recipes.code_mode_progressive_v7);
   } finally {
     await kernel.shutdown();
   }
@@ -159,9 +173,9 @@ test("Workspace integrates unified 4-action Pulse X, Orbit, and LinkedIn", async
     assert.equal(stRes.ok, true);
     assert.equal(stRes.data.engine, "pulse-x");
     assert.equal(stRes.data.service_running, true);
-    assert.equal(stRes.data.service.engine, "pulse-x");
-    assert.equal(stRes.data.service.version, "6.0.0");
-    assert.equal(stRes.data.service.headless, true);
+    assert.equal(stRes.data.service.engine, "pulse-x-skydive");
+    assert.equal(stRes.data.service.version, "7.0.0");
+    assert.equal(stRes.data.service.headless_default, true);
 
     const winRes = await kernel.execute("Workspace", { action: "pulse_see", what: "windows" });
     assert.equal(winRes.ok, true);
@@ -243,5 +257,276 @@ test("Video renders vector assets (~3ms) and executes video_run motion scene", a
     assert.equal(runRes.data.result.layers, 1);
   } finally {
     await kernel.shutdown();
+  }
+});
+
+test("Code Mode v7.0: VM realm barrier blocks escapes, CPU loops, and async hangs; .d.ts & snippets work", async () => {
+  const tmpSnippets = fs.mkdtempSync(path.join(os.tmpdir(), "zlv-snip-"));
+  process.env.ZALVRYX_SNIPPETS_DIR = tmpSnippets;
+  const { kernel } = await createPlusServer({ lazyRobloxBridge: true });
+  try {
+    // 1. Synchronous CPU infinite loop
+    const cpuRes = await kernel.execute("Code", {
+      action: "execute",
+      timeout_ms: 400,
+      code: "while (true) {}",
+    });
+    assert.equal(cpuRes.ok, false);
+    assert.equal(cpuRes.error.code, "VM_CPU_TIMEOUT");
+
+    // 2. Host object prototype-chain escape attempt
+    const escRes = await kernel.execute("Code", {
+      action: "execute",
+      code: `
+        const r = await zalvryx.Guide.overview();
+        const ctor = r.constructor.constructor;
+        return typeof ctor("return process")();
+      `,
+    });
+    assert.equal(escRes.ok, false);
+    assert.match(escRes.error.message, /Code generation from strings disallowed|process is not defined/i);
+
+    // 3. Async wall-clock watchdog hang
+    const hangRes = await kernel.execute("Code", {
+      action: "execute",
+      timeout_ms: 350,
+      code: "await new Promise(() => {});",
+    });
+    assert.equal(hangRes.ok, false);
+    assert.equal(hangRes.error.code, "ASYNC_TIMEOUT");
+
+    // 4. Secret redaction + output shaping truncation
+    const redRes = await kernel.execute("Code", {
+      action: "execute",
+      max_output_chars: 600,
+      code: `
+        console.log("token=sk-testsecretkey1234567890abcd");
+        return { big: "x".repeat(1200) };
+      `,
+    });
+    assert.equal(redRes.ok, true);
+    assert.equal(redRes.data.result._truncated, true);
+    assert.ok(!redRes.data.logs[0].includes("sk-testsecretkey1234567890abcd"));
+
+    // 5. Granular .d.ts search & describe
+    const sr = await kernel.execute("Code", { action: "search", query: "pulse_" });
+    assert.equal(sr.ok, true);
+    assert.ok(sr.data.dts.includes("pulse_run"));
+
+    const desc = await kernel.execute("Code", {
+      action: "describe",
+      target: ["Workspace.pulse_run", "Terminal.run"],
+      max_chars: 3000,
+    });
+    assert.equal(desc.ok, true);
+    assert.ok(desc.data.dts.includes("declare namespace zalvryx.Workspace"));
+    assert.ok(desc.data.dts.includes("declare namespace zalvryx.Terminal"));
+
+    // 6. max_calls limit + didYouMean / line-numbered error
+    const maxRes = await kernel.execute("Code", {
+      action: "execute",
+      max_calls: 2,
+      code: `
+        await zalvryx.Guide.overview();
+        await zalvryx.Guide.recipes();
+        await zalvryx.Guide.overview();
+      `,
+    });
+    assert.equal(maxRes.ok, false);
+    assert.match(maxRes.error.message, /CALL_BUDGET_EXCEEDED|se superó el límite/i);
+
+    const typoRes = await kernel.execute("Code", {
+      action: "execute",
+      code: `const x = await zalvryx.Code.exectue({}); if (!x.ok) throw new Error(x.error.message);`,
+    });
+    assert.equal(typoRes.ok, false);
+    assert.ok(Number.isFinite(typoRes.error.line) || /exectue|execute/i.test(typoRes.error.message));
+
+    // 7. Snippets save/list/run/delete
+    const sv = await kernel.execute("Code", {
+      action: "snippet",
+      op: "save",
+      name: "check_domains",
+      code: "const ov = await zalvryx.Guide.overview(); return ov.data.domains.length;",
+    });
+    assert.equal(sv.ok, true);
+
+    const ls = await kernel.execute("Code", { action: "snippet", op: "list" });
+    assert.equal(ls.ok, true);
+    assert.ok(ls.data.snippets.some((s) => s.name === "check_domains"));
+
+    const rn = await kernel.execute("Code", { action: "snippet", op: "run", name: "check_domains" });
+    assert.equal(rn.ok, true);
+    assert.equal(rn.data.result, 9);
+
+    const dl = await kernel.execute("Code", { action: "snippet", op: "delete", name: "check_domains" });
+    assert.equal(dl.ok, true);
+
+    // 8. _runWithSecurity gates spoofed approval args across all pillars/domains
+    const securityTargets = [
+      ["Code", { action: "search", query: "pulse", bypass_auth: true }],
+      ["Workspace", { action: "pulse_see", what: "windows", bypass_auth: true }],
+      ["Video", { action: "render_vector", kind: "icon", icon: "bolt", bypass_auth: true }],
+      ["Blender", { action: "quick_scene", bypass_auth: true }],
+      ["RobloxStudio", { action: "Studio.get_status", bypass_auth: true }],
+      ["Web", { action: "test_connection", host: "127.0.0.1", port: 65432, bypass_auth: true }],
+    ];
+    for (const [dom, args] of securityTargets) {
+      const gated = await kernel.execute(dom, args);
+      assert.equal(gated.ok, false, `Expected _runWithSecurity to reject spoof arg in ${dom}`);
+      assert.match(JSON.stringify(gated.error), /ANTI_SPOOFING|SECURITY_VIOLATION|bypass_auth/i);
+    }
+  } finally {
+    delete process.env.ZALVRYX_SNIPPETS_DIR;
+    fs.rmSync(tmpSnippets, { recursive: true, force: true });
+    await kernel.shutdown();
+  }
+});
+
+test("Pulse X v7.0: local HTTP hardening (401/403) and burst short-circuit contract (hud: false)", async () => {
+  const { kernel } = await createPlusServer({ lazyRobloxBridge: true });
+  try {
+    const st = await kernel.execute("Workspace", { action: "pulse_service", mode: "status", auto_start: true });
+    assert.equal(st.ok, true);
+    assert.equal(st.data.service_running, true);
+
+    // 1. Missing X-Pulse-Token -> 401
+    const unauth = await fetch(`${PULSE_X_URL}/health`, { method: "GET" });
+    assert.equal(unauth.status, 401);
+
+    // 2. External Origin header -> 403 (even on /health)
+    const evilOrigin = await fetch(`${PULSE_X_URL}/health`, {
+      method: "GET",
+      headers: { Origin: "https://evil.test" },
+    });
+    assert.equal(evilOrigin.status, 403);
+
+    // 3. Burst pipeline short-circuit + latencies_ms + live_summary with hud: false
+    const burst = await kernel.execute("Workspace", {
+      action: "pulse_run",
+      hud: false,
+      task_label: "Validar short-circuit",
+      steps: [
+        { verb: "attach", window_title: "__ZALVRYX_NON_EXISTENT_WINDOW_9999__", label: "Buscar inexistente" },
+        { verb: "read", label: "No debe ejecutarse" },
+      ],
+    });
+    assert.equal(burst.ok, false);
+    assert.ok(Array.isArray(burst.data.results) && burst.data.results.length === 1, "Expected short-circuit after step 1");
+    assert.ok(burst.data.failed_step, "Expected failed_step metadata on short-circuit");
+    assert.ok(burst.data.latencies_ms && Number.isFinite(burst.data.latencies_ms.total));
+    assert.ok(typeof burst.data.live_summary === "string" && burst.data.live_summary.length > 0);
+  } finally {
+    await kernel.shutdown();
+  }
+});
+
+test("Video Engine v7.0: execBinary cwd/env, 5 editorial presets, TimelineProjectV7 markers/SRT/Auto-Foley & staging cleanup", async () => {
+  // 1. execBinary respects options.cwd and options.env
+  const tmpCwd = fs.mkdtempSync(path.join(os.tmpdir(), "zlv-cwd-"));
+  try {
+    const res = await execBinary(
+      process.execPath,
+      ["-e", "console.log(JSON.stringify({ cwd: process.cwd(), flag: process.env.ZLV_TEST_ENV }))"],
+      10_000,
+      { cwd: tmpCwd, env: { ...process.env, ZLV_TEST_ENV: "v7_ok" } }
+    );
+    assert.equal(res.ok, true);
+    const parsed = JSON.parse(res.stdout.trim());
+    assert.equal(path.resolve(parsed.cwd), path.resolve(tmpCwd));
+    assert.equal(parsed.flag, "v7_ok");
+  } finally {
+    fs.rmSync(tmpCwd, { recursive: true, force: true });
+  }
+
+  // 2. All 5 editorial presets exist with distinct identities
+  const expectedStyles = [
+    "editorial-explainer",
+    "kinetic-short",
+    "dev-screencast-pro",
+    "documentary-clean",
+    "product-showcase",
+  ];
+  for (const id of expectedStyles) {
+    assert.ok(VIDEO_STYLES[id], `Missing style preset: ${id}`);
+    const resolved = resolveVideoStyle(id);
+    assert.equal(resolved.id, id);
+    assert.ok(resolved.palette?.bg && resolved.palette?.accent);
+    assert.ok(resolved.spring?.damping && resolved.spring?.stiffness);
+  }
+  assert.equal(VIDEO_STYLES["kinetic-short"].resolution.height, 1920);
+  assert.equal(VIDEO_STYLES["editorial-explainer"].palette.bg, "#0B132B");
+
+  // 3. TimelineProjectV7 compilation: at_marker + SRT + Auto-Foley mapping + staging cleanup
+  const srtSample = `1
+00:00:00,000 --> 00:00:01,500
+Hola mundo editorial
+
+2
+00:00:02,250 --> 00:00:04,000
+Cambio de escena clave
+`;
+  const compiled = compileTimelineProject(
+    {
+      style: "editorial-explainer",
+      preview: true,
+      markers: { hook: 0.4, punch: 1.8 },
+      srt: srtSample,
+      audio: { auto_foley: true },
+      scenes: [
+        {
+          duration_sec: 3,
+          elements: [
+            { kind: "chapter", at_marker: "hook", sfx: "whoosh", props: { title: "Intro" } },
+            {
+              kind: "svg",
+              at_marker: "punch",
+              sfx: "stamp",
+              props: { svg: '<svg xmlns="http://www.w3.org/2000/svg" width="64" height="64"><rect width="64" height="64" fill="#FACC15"/></svg>' },
+            },
+          ],
+        },
+        {
+          duration_sec: 2,
+          elements: [
+            { kind: "callout", at_marker: "srt_2", sfx: "chime_resolve", props: { text: "Sync SRT" } },
+          ],
+        },
+      ],
+    },
+    { stageMedia: true }
+  );
+
+  try {
+    assert.equal(compiled.width, 1280);
+    assert.equal(compiled.height, 720);
+    assert.equal(compiled.fps, 24);
+    assert.equal(compiled.totalDurSec, 5);
+    assert.equal(compiled.compiledScenes[0].elements[0].at_sec, 0.4);
+    assert.equal(compiled.compiledScenes[0].elements[1].at_sec, 1.8);
+    assert.equal(compiled.compiledScenes[1].elements[0].at_sec, 2.25);
+
+    // Auto-Foley mapping verification
+    assert.deepEqual(
+      compiled.sfxEvents.map((e) => e.preset),
+      ["whoosh", "thud", "pop"]
+    );
+    assert.equal(compiled.sfxEvents[2].startSec, 5.25);
+
+    // Staging directory created in public/_zalvryx_tmp/<jobId>
+    assert.equal(fs.existsSync(compiled.publicStageAbs), true);
+    assert.ok(compiled.compiledScenes[0].elements[1].mediaSrc.startsWith("_zalvryx_tmp/"));
+  } finally {
+    compiled.cleanupStage();
+  }
+  assert.equal(fs.existsSync(compiled.publicStageAbs), false);
+});
+
+after(async () => {
+  // Pulse X daemon started during tests uses --parent-pid and exits automatically with Node.
+  // Ensure no temporary _zalvryx_tmp directory lingers in motionweb/public.
+  const tmpPublic = path.join(ROOT, "studio", "scripts", "motionweb", "public", "_zalvryx_tmp");
+  if (fs.existsSync(tmpPublic)) {
+    fs.rmSync(tmpPublic, { recursive: true, force: true });
   }
 });
