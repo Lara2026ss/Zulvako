@@ -1,0 +1,292 @@
+/** Security guards: Path Traversal, UNC block, Protected OS/Credential Stores, Zip-Slip, Catastrophic Shell, SSRF, Sandboxed Env. */
+
+import dns from "node:dns/promises";
+import fs from "node:fs";
+import net from "node:net";
+import os from "node:os";
+import path from "node:path";
+import AdmZip from "adm-zip";
+import { ErrorCode, ZalvryxError } from "../contracts.mjs";
+import { redactString } from "./redactor.mjs";
+
+const PROTECTED_WINDOWS_PREFIXES = [
+  "c:\\windows\\system32\\config",
+  "c:\\windows\\system32\\sru",
+  "c:\\windows\\ntds",
+  "c:\\system volume information",
+];
+
+const PROTECTED_FILE_SEGMENTS = [
+  ".ssh\\id_rsa",
+  ".ssh\\id_ed25519",
+  ".ssh\\authorized_keys",
+  ".aws\\credentials",
+  ".kube\\config",
+  "login data",
+  "local state",
+  "cookies",
+  "zalvryxhost\\security",
+  "zalvryxhost\\vault",
+  "zalvryxhost\\logs",
+];
+
+const CATASTROPHIC_SHELL_RULES = [
+  ["disk_format", /\b(?:format(?:\.com|\.exe)?\s+[a-z]:|diskpart\b|clear-disk\b|initialize-disk\b|format-volume\b)/i],
+  ["recursive_root_wipe", /\b(?:rm\s+-rf\s+\/|del\s+\/[a-z]*s[a-z]*\s+[a-z]:\\|rd\s+\/[a-z]*s[a-z]*\s+[a-z]:\\|rmdir\s+\/[a-z]*s[a-z]*\s+[a-z]:\\)/i],
+  ["powershell_system_wipe", /\bremove-item\b[^\n]*(?:c:\\windows|c:\\users(?:\s|$|['"])|c:\\program\s*files|\s+[a-z]:\\['"]?(?:\s|$))/i],
+  ["shadow_copy_delete", /\b(?:vssadmin(?:\.exe)?\s+delete\s+shadows|wmic\s+shadowcopy\s+delete|wbadmin\s+delete\s+catalog)/i],
+  ["boot_tamper", /\bbcdedit(?:\.exe)?\s+\/(?:delete|set\s+\{current\}\s+recoveryenabled\s+no)/i],
+  ["credential_harvest", /\b(?:cmdkey(?:\.exe)?\s+\/(?:list|add|delete)|mimikatz|sekurlsa|reg(?:\.exe)?\s+save\s+hklm\\(?:sam|security|system)|procdump.*lsass)/i],
+  ["security_disable", /\b(?:set-mppreference\b[^\n]*-disable[a-z]*|netsh\s+advfirewall\s+set\s+[^\n]*state\s+off|sc(?:\.exe)?\s+(?:stop|config)\s+windefend|set-executionpolicy\s+(?:unrestricted|bypass))/i],
+  ["admin_user_creation", /\b(?:net(?:\.exe)?\s+user\s+\S+[^\n]*\/add|net(?:\.exe)?\s+localgroup\s+administrators\s+[^\n]+\/add|new-localuser\b|add-localgroupmember\b[^\n]*administrators)/i],
+  ["zalvryx_internal_tamper", /(?:active_human_challenges\.json|approval_policy\.json|master_key\.dpapi|secrets_store\.json)/i],
+];
+
+function expandTilde(p) {
+  if (p === "~") return os.homedir();
+  if (p.startsWith("~/") || p.startsWith("~\\")) {
+    return path.join(os.homedir(), p.slice(2));
+  }
+  return p;
+}
+
+export function validateSafePath(rawPath, { allowHostsFile = false, mustExist = false, baseDir = null } = {}) {
+  const text = String(rawPath ?? "").trim();
+  if (!text || text.includes("\0")) {
+    throw new ZalvryxError(ErrorCode.INVALID_ARGUMENT, "Ruta vacía o con bytes nulos no permitidos.");
+  }
+
+  if (text.startsWith("\\\\") && !text.startsWith("\\\\?\\")) {
+    throw new ZalvryxError(
+      ErrorCode.SECURITY_VIOLATION,
+      "[SECURITY_VIOLATION] Rutas UNC de red remota bloqueadas por seguridad."
+    );
+  }
+
+  const expanded = expandTilde(text);
+  const resolved = baseDir && !path.isAbsolute(expanded)
+    ? path.resolve(baseDir, expanded)
+    : path.resolve(expanded);
+
+  if (baseDir) {
+    const baseResolved = path.resolve(baseDir);
+    const rel = path.relative(baseResolved, resolved);
+    if (rel.startsWith("..") || path.isAbsolute(rel)) {
+      throw new ZalvryxError(
+        ErrorCode.SECURITY_VIOLATION,
+        `[SECURITY_VIOLATION] Path Traversal bloqueado fuera del directorio base: '${resolved}'.`
+      );
+    }
+  }
+
+  const low = resolved.toLowerCase();
+  const hostsPath = "c:\\windows\\system32\\drivers\\etc\\hosts";
+  if (low === hostsPath && !allowHostsFile) {
+    throw new ZalvryxError(
+      ErrorCode.SECURITY_VIOLATION,
+      "[SECURITY_VIOLATION] El archivo hosts solo puede gestionarse desde el dominio 'Hosts' con verificación humana."
+    );
+  }
+
+  for (const prefix of PROTECTED_WINDOWS_PREFIXES) {
+    if (low.startsWith(prefix)) {
+      throw new ZalvryxError(
+        ErrorCode.SECURITY_VIOLATION,
+        `[SECURITY_VIOLATION] Ruta protegida del sistema operativo bloqueada: '${resolved}'.`
+      );
+    }
+  }
+
+  for (const seg of PROTECTED_FILE_SEGMENTS) {
+    if (low.includes(seg) && !low.includes("orbitprofile")) {
+      throw new ZalvryxError(
+        ErrorCode.SECURITY_VIOLATION,
+        "[SECURITY_VIOLATION] Acceso bloqueado a almacén de claves, SSH, cookies o configuración interna de seguridad."
+      );
+    }
+  }
+
+  if (mustExist && !fs.existsSync(resolved)) {
+    throw new ZalvryxError(ErrorCode.NOT_FOUND, `No existe la ruta especificada: '${resolved}'.`);
+  }
+
+  return resolved;
+}
+
+export function validateZipNoSlip(zipPath, destDir) {
+  const destResolved = path.resolve(destDir);
+  const zip = new AdmZip(zipPath);
+  const entries = zip.getEntries();
+  const names = [];
+
+  for (const entry of entries) {
+    const name = entry.entryName;
+    if (name.includes("\0")) {
+      throw new ZalvryxError(ErrorCode.SECURITY_VIOLATION, "[SECURITY_VIOLATION] Entrada ZIP con byte nulo.");
+    }
+    const norm = name.replace(/\//g, "\\");
+    const parts = norm.split("\\").filter(Boolean);
+    if (parts.includes("..") || norm.startsWith("\\") || norm.includes(":")) {
+      throw new ZalvryxError(
+        ErrorCode.SECURITY_VIOLATION,
+        `[SECURITY_VIOLATION] Zip-Slip detectado y bloqueado antes de extraer: '${name}'.`
+      );
+    }
+    const target = path.resolve(destResolved, name);
+    const rel = path.relative(destResolved, target);
+    if (rel.startsWith("..") || path.isAbsolute(rel)) {
+      throw new ZalvryxError(
+        ErrorCode.SECURITY_VIOLATION,
+        `[SECURITY_VIOLATION] Zip-Slip fuera de destino bloqueado: '${name}'.`
+      );
+    }
+    names.push(name);
+  }
+  return names;
+}
+
+export function validateShellCommand(command, shellKind = "powershell") {
+  const cmd = String(command ?? "").trim();
+  if (!cmd) {
+    throw new ZalvryxError(ErrorCode.INVALID_ARGUMENT, "El comando no puede estar vacío.");
+  }
+  if (cmd.includes("\0")) {
+    throw new ZalvryxError(ErrorCode.SECURITY_VIOLATION, "[SECURITY_VIOLATION] Bytes nulos detectados en comando.");
+  }
+  if (cmd.length > 8192) {
+    throw new ZalvryxError(ErrorCode.INVALID_ARGUMENT, "El comando supera la longitud máxima permitida (8192 chars).");
+  }
+
+  for (const [label, pattern] of CATASTROPHIC_SHELL_RULES) {
+    if (pattern.test(cmd)) {
+      throw new ZalvryxError(
+        ErrorCode.SECURITY_VIOLATION,
+        `[SECURITY_VIOLATION] Comando catastrófico bloqueado permanentemente (${label}).`
+      );
+    }
+  }
+
+  if (shellKind.toLowerCase() === "cmd" && (cmd.includes("\r") || cmd.includes("\n"))) {
+    throw new ZalvryxError(
+      ErrorCode.SECURITY_VIOLATION,
+      "[SECURITY_VIOLATION] Inyección multilínea en CMD bloqueada."
+    );
+  }
+  return cmd;
+}
+
+export function isPrivateOrReservedIp(ipStr) {
+  let clean = String(ipStr ?? "").trim().replace(/^\[|\]$/g, "").toLowerCase();
+  if (clean.startsWith("::ffff:")) clean = clean.slice(7);
+
+  const ipType = net.isIP(clean);
+  if (ipType === 0) return true;
+
+  if (ipType === 4) {
+    const parts = clean.split(".").map((n) => Number(n));
+    const [a, b] = parts;
+    if (a === 0 || a === 10 || a === 127) return true;
+    if (a === 169 && b === 254) return true;
+    if (a === 172 && b >= 16 && b <= 31) return true;
+    if (a === 192 && b === 168) return true;
+    if (a === 100 && b >= 64 && b <= 127) return true;
+    if (a >= 224) return true;
+    return false;
+  }
+
+  // IPv6
+  if (clean === "::1" || clean === "::" || clean.startsWith("fe80:") || clean.startsWith("fc") || clean.startsWith("fd") || clean.startsWith("ff")) {
+    return true;
+  }
+  return false;
+}
+
+export async function validateOutboundUrl(rawUrl, { allowLoopback = false } = {}) {
+  const urlStr = String(rawUrl ?? "").trim();
+  if (!urlStr) {
+    throw new ZalvryxError(ErrorCode.INVALID_ARGUMENT, "URL requerida.");
+  }
+
+  let parsed;
+  try {
+    parsed = new URL(urlStr);
+  } catch {
+    throw new ZalvryxError(ErrorCode.INVALID_ARGUMENT, `URL inválida: '${redactString(urlStr)}'.`);
+  }
+
+  const scheme = parsed.protocol.replace(/:$/, "").toLowerCase();
+  if (scheme !== "http" && scheme !== "https") {
+    throw new ZalvryxError(
+      ErrorCode.SECURITY_VIOLATION,
+      `[SECURITY_VIOLATION] Esquema '${scheme}:' bloqueado. Solo se permite http/https.`
+    );
+  }
+
+  if (parsed.username || parsed.password) {
+    throw new ZalvryxError(
+      ErrorCode.SECURITY_VIOLATION,
+      "[SECURITY_VIOLATION] No se permiten credenciales embebidas en URLs."
+    );
+  }
+
+  const hostname = parsed.hostname.toLowerCase().replace(/^\[|\]$/g, "");
+  const isLocalName = hostname === "localhost" || hostname === "127.0.0.1" || hostname === "::1";
+  if (allowLoopback && isLocalName) return urlStr;
+
+  if (isLocalName || hostname.endsWith(".local") || hostname.endsWith(".internal") || hostname === "metadata.google.internal") {
+    throw new ZalvryxError(
+      ErrorCode.SECURITY_VIOLATION,
+      `[SECURITY_VIOLATION] Host interno o reservado bloqueado por protección SSRF: '${hostname}'.`
+    );
+  }
+
+  if (net.isIP(hostname) !== 0) {
+    if (isPrivateOrReservedIp(hostname)) {
+      throw new ZalvryxError(
+        ErrorCode.SECURITY_VIOLATION,
+        `[SECURITY_VIOLATION] Dirección IP privada/reservada/metadata bloqueada por SSRF: '${hostname}'.`
+      );
+    }
+    return urlStr;
+  }
+
+  try {
+    const records = await dns.lookup(hostname, { all: true });
+    for (const rec of records) {
+      if (isPrivateOrReservedIp(rec.address)) {
+        throw new ZalvryxError(
+          ErrorCode.SECURITY_VIOLATION,
+          `[SECURITY_VIOLATION] DNS Rebinding / SSRF bloqueado: '${hostname}' resolvió a IP reservada.`
+        );
+      }
+    }
+  } catch (err) {
+    if (err instanceof ZalvryxError) throw err;
+    // Offline DNS resolution failure lets HTTP caller report DNS failure cleanly without leaking internal IPs
+  }
+
+  return urlStr;
+}
+
+export function buildSandboxedEnv(extra = null) {
+  const safeKeys = new Set([
+    "SYSTEMROOT", "WINDIR", "COMSPEC", "PATHEXT", "PATH",
+    "TEMP", "TMP", "USERPROFILE", "LOCALAPPDATA", "APPDATA",
+    "PROGRAMFILES", "PROGRAMFILES(X86)", "PROGRAMDATA", "SYSTEMDRIVE",
+    "NUMBER_OF_PROCESSORS", "PROCESSOR_ARCHITECTURE",
+  ]);
+  const env = {};
+  for (const [k, v] of Object.entries(process.env)) {
+    if (safeKeys.has(k.toUpperCase()) && v !== undefined) {
+      env[k] = v;
+    }
+  }
+  if (extra && typeof extra === "object") {
+    for (const [k, v] of Object.entries(extra)) {
+      if (!/(token|secret|password|key)/i.test(k)) {
+        env[k] = String(v);
+      }
+    }
+  }
+  return env;
+}

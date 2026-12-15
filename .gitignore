@@ -1,0 +1,32 @@
+# Dependencies
+node_modules/
+
+# .NET build artifacts & binaries
+services/**/bin/
+services/**/obj/
+*.exe
+*.dll
+*.pdb
+
+# Environment & secrets (never commit)
+.env
+.env.*
+*.pem
+*.key
+*.p12
+*.pfx
+*.sqlite
+*.sqlite3
+*.db
+
+# Logs & temporary files
+*.log
+npm-debug.log*
+__pycache__/
+*.pyc
+*.mp4
+*.mkv
+tmp/
+temp/
+.DS_Store
+Thumbs.db
