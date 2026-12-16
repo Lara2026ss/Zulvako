@@ -1,7 +1,7 @@
 {
   "name": "zalvryx-plus",
-  "version": "7.0.0",
-  "description": "Zalvryx Plus v7.0.0 — Unified MCP Server with Cloudflare Code Mode (compact 4-tool default / 9 Mega-Domains opt-in), Pulse X (.NET 10 background Windows automation + Top-Center Dynamic Island HUD + Antigravity Live), and Multi-Style Editorial Video Director (Remotion 4 + SVG + Auto-Foley + FFmpeg).",
+  "version": "7.1.0",
+  "description": "Zalvryx Plus v7.1.0 — Unified MCP Server with Pure Cloudflare Code Mode (2-tool default: search + execute, >90% token reduction; compact/full opt-in), Personal Terminal Security Policy (zero-friction dev + CRITICAL_RISK human gate), Pulse X (.NET 10 background Windows automation), and Multi-Style Editorial Video Director.",
   "type": "module",
   "main": "server.mjs",
   "engines": {

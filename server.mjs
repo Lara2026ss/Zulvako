@@ -1,7 +1,8 @@
 #!/usr/bin/env node
 /**
- * ZALVRYX PLUS v7.0.0 — UNIFIED MCP SERVER
- * Default compact mode (Code, Workspace, Video, Guide) + opt-in full 9 Mega-Domains via ZALVRYX_TOOL_MODE=full.
+ * ZALVRYX PLUS v7.1.0 — UNIFIED MCP SERVER
+ * Pure Cloudflare Code Mode by default (2 tools: search + execute, >90% token reduction),
+ * with opt-in compact (4 tools) and full (9 Mega-Domains) modes via ZALVRYX_TOOL_MODE.
  */
 
 import fs from "node:fs";
@@ -82,7 +83,7 @@ export async function createPlusServer(options = {}) {
         uri: "zalvryx://plus/overview",
         name: "Zalvryx Plus Overview",
         mimeType: "application/json",
-        description: `Arquitectura unificada de ${PLUS_PRODUCT_NAME} v${PLUS_VERSION} (modo ${process.env.ZALVRYX_TOOL_MODE || "compact"}, 9 Mega-Dominios operables vía Code).`,
+        description: `Arquitectura unificada de ${PLUS_PRODUCT_NAME} v${PLUS_VERSION} (modo ${process.env.ZALVRYX_TOOL_MODE || "cloudflare"}, 9 Mega-Dominios operables vía search/execute).`,
       },
       {
         uri: "zalvryx://plus/recipes",
@@ -111,8 +112,10 @@ export async function createPlusServer(options = {}) {
 
 async function runSmokeCheck() {
   const { kernel } = await createPlusServer({ lazyRobloxBridge: true });
+  const cloudflareTools = kernel.listTools({ mode: "cloudflare" });
   const compactTools = kernel.listTools({ mode: "compact" });
   const fullTools = kernel.listTools({ mode: "full" });
+  const cloudflareChars = JSON.stringify(cloudflareTools).length;
   const compactChars = JSON.stringify(compactTools).length;
   const fullChars = JSON.stringify(fullTools).length;
   const overview = await kernel.execute("Guide", { action: "overview" });
@@ -123,11 +126,20 @@ async function runSmokeCheck() {
         smoke: "PASS",
         product: PLUS_PRODUCT_NAME,
         version: PLUS_VERSION,
-        default_tool_mode: process.env.ZALVRYX_TOOL_MODE || "compact",
+        default_tool_mode: process.env.ZALVRYX_TOOL_MODE || "cloudflare",
+        cloudflare_tools_count: cloudflareTools.length,
+        cloudflare_tools: cloudflareTools.map((t) => t.name),
+        cloudflare_est_tokens: Math.ceil(cloudflareChars / 4),
         compact_tools_count: compactTools.length,
         compact_tools: compactTools.map((t) => t.name),
         full_tools_count: fullTools.length,
-        tools_list_chars: { compact: compactChars, full: fullChars, reduction_pct: Number(((1 - compactChars / fullChars) * 100).toFixed(1)) },
+        tools_list_chars: {
+          cloudflare: cloudflareChars,
+          compact: compactChars,
+          full: fullChars,
+          reduction_pct: Number(((1 - cloudflareChars / fullChars) * 100).toFixed(1)),
+          compact_reduction_pct: Number(((1 - compactChars / fullChars) * 100).toFixed(1)),
+        },
         overview_ok: overview.ok,
         doctor_tools: doctor.data?.tools,
       },

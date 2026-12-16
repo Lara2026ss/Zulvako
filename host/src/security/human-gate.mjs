@@ -320,21 +320,30 @@ export class HumanVerificationGate {
       throw new ZalvryxError(ErrorCode.PERMISSION_DENIED, "La persona usuaria rechazó la acción en el diálogo nativo de Windows.");
     }
 
-    // 5. Emitir reto Challenge-Response fuera de banda (NUNCA revelar el código al LLM)
-    const { challenge: ch } = this.issueChallenge({ domain, operation, risk, cleanArgs });
+    // 5. Emitir reto Challenge-Response estructurado
+    const { challenge: ch, rawCode } = this.issueChallenge({ domain, operation, risk, cleanArgs });
+    const isCritical = Boolean(decision.critical || decision.risk_level === "CRITICAL" || risk === RiskLevel.DESTRUCTIVE);
+    const warningForUser =
+      decision.warning_for_user ||
+      `La operación '${domain}.${operation}' (${risk}) implica un riesgo alto y requiere confirmación humana explícita.`;
+    const instruction =
+      "Detente, advierte al usuario del riesgo exacto y pídele que confirme repitiendo el código antes de reintentar.";
     throw new ZalvryxError(
       ErrorCode.HUMAN_VERIFICATION_REQUIRED,
-      `La operación '${domain}.${operation}' (${risk}) requiere verificación humana. Pide a la persona usuaria el código de 6 caracteres generado para challenge_id='${ch.challengeId}' y vuelve a invocar con los mismos parámetros incluyendo challenge_id y verification_code.`,
+      `${warningForUser} ${instruction}`,
       {
         challenge: {
+          requires_user_confirmation: true,
+          risk_level: isCritical ? "CRITICAL" : String(risk),
+          warning_for_user: warningForUser,
           challenge_id: ch.challengeId,
+          challenge_code: rawCode,
+          expires_in_sec: this.ttlSeconds,
+          instruction,
           domain,
           operation,
           risk,
-          expires_in_sec: this.ttlSeconds,
           payload_sha256: ch.payloadHash,
-          how_to_approve:
-            "Código de un solo uso entregado fuera del alcance del agente en %LOCALAPPDATA%\\ZalvryxHost\\security\\active_human_challenges.json o activa ZALVRYX_GUI_PROMPT=1.",
         },
       }
     );

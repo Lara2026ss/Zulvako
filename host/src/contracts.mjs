@@ -50,14 +50,14 @@ export function createSuccessEnvelope({ domain, operation, risk, durationMs, aud
   };
 }
 
-export function createErrorEnvelope({ domain, operation, risk, durationMs, auditId, code, message, challenge = null }) {
-  return {
+export function createErrorEnvelope({ domain, operation, risk, durationMs = 0, auditId = null, code, message, challenge = null }) {
+  const base = {
     ok: false,
     success: false,
     domain,
     operation,
     risk,
-    duration_ms: Number(durationMs.toFixed(2)),
+    duration_ms: Number((Number(durationMs) || 0).toFixed(2)),
     audit_id: auditId,
     data: null,
     error: {
@@ -66,4 +66,14 @@ export function createErrorEnvelope({ domain, operation, risk, durationMs, audit
       challenge,
     },
   };
+  if (challenge && challenge.requires_user_confirmation) {
+    base.requires_user_confirmation = true;
+    base.risk_level = challenge.risk_level || "CRITICAL";
+    base.warning_for_user = challenge.warning_for_user;
+    base.challenge_id = challenge.challenge_id;
+    base.challenge_code = challenge.challenge_code;
+    base.expires_in_sec = challenge.expires_in_sec ?? 180;
+    base.instruction = challenge.instruction;
+  }
+  return base;
 }

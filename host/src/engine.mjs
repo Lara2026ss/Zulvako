@@ -14,6 +14,7 @@ import {
   HumanVerificationGate,
   LocalDpapiVault,
   TamperEvidentAuditLog,
+  assessCriticalShellCommand,
   redactData,
   redactString,
 } from "./security/index.mjs";
@@ -265,8 +266,13 @@ export class ExecutionEngine {
         throw zerr;
       }
 
-      // 4. Dry-run short-circuit
-      if (dryRun && risk !== RiskLevel.READ) {
+      // 4. Dry-run short-circuit (never bypass CRITICAL_RISK shell confirmation)
+      const isCriticalDryRunShell =
+        domainName === "Shell" &&
+        (opName === "run_powershell" || opName === "run_cmd" || opName === "run_background") &&
+        assessCriticalShellCommand(cleanArgs.command || "").isCritical;
+
+      if (dryRun && risk !== RiskLevel.READ && !isCriticalDryRunShell) {
         const durationMs = performance.now() - start;
         const auditId = this.audit.record({
           domain: domainName,

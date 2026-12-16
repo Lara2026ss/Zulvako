@@ -13,10 +13,13 @@ import { execBinary } from "../studio/src/media/ffmpeg-utils.mjs";
 const __dirname = path.dirname(fileURLToPath(import.meta.url));
 const ROOT = path.resolve(__dirname, "..");
 
-test("Zalvryx Plus v7.0 exposes compact (4 tools, >=75% smaller) by default and full (9 tools) on opt-in", async () => {
+test("Zalvryx Plus v7.1 exposes pure Cloudflare Code Mode (2 tools, >90% smaller, <=350 tokens) by default, plus compact (4) and full (9) opt-in", async () => {
   const { kernel } = await createPlusServer({ lazyRobloxBridge: true });
   try {
-    const compact = kernel.listTools();
+    const cloudflare = kernel.listTools();
+    assert.deepEqual(cloudflare.map((t) => t.name), ["search", "execute"]);
+
+    const compact = kernel.listTools({ mode: "compact" });
     assert.deepEqual(compact.map((t) => t.name), ["Workspace", "Code", "Video", "Guide"]);
 
     const full = kernel.listTools({ mode: "full" });
@@ -32,10 +35,11 @@ test("Zalvryx Plus v7.0 exposes compact (4 tools, >=75% smaller) by default and 
       "Guide",
     ]);
 
-    const compactChars = JSON.stringify(compact).length;
+    const cfChars = JSON.stringify(cloudflare).length;
     const fullChars = JSON.stringify(full).length;
-    const reduction = 1 - compactChars / fullChars;
-    assert.ok(reduction >= 0.75, `Expected >=75% reduction, got ${(reduction * 100).toFixed(1)}%`);
+    const reduction = 1 - cfChars / fullChars;
+    assert.ok(reduction >= 0.9, `Expected >=90% reduction, got ${(reduction * 100).toFixed(1)}%`);
+    assert.ok(Math.ceil(cfChars / 4) <= 350, `Expected <=350 tokens, got ~${Math.ceil(cfChars / 4)}`);
   } finally {
     await kernel.shutdown();
   }
@@ -46,7 +50,7 @@ test("Guide overview, list_actions, search, recipes, and doctor work", async () 
   try {
     const ov = await kernel.execute("Guide", { action: "overview" });
     assert.equal(ov.ok, true);
-    assert.equal(ov.data.version, "7.0.0");
+    assert.equal(ov.data.version, "7.1.0");
     assert.equal(ov.data.domains.length, 9);
 
     const exPulse = await kernel.execute("Guide", { action: "explain", operation: "pulse_run" });
@@ -520,6 +524,77 @@ Cambio de escena clave
     compiled.cleanupStage();
   }
   assert.equal(fs.existsSync(compiled.publicStageAbs), false);
+});
+
+test("Zalvryx Plus v7.1: search tokenized ES/EN, personal terminal policy (safe direct vs CRITICAL_RISK gate), and System telemetry v7.1 + RAM", async () => {
+  const { kernel } = await createPlusServer({ lazyRobloxBridge: true });
+  try {
+    // 1. Top-level search("git status") returns >=1 useful match with .d.ts
+    const srGit = await kernel.execute("search", { query: "git status" });
+    assert.equal(srGit.ok, true);
+    assert.ok(srGit.data.total_matches >= 1, "Expected >=1 match for 'git status'");
+    assert.ok(
+      srGit.data.matches.some((m) => m.action === "git_inspect" || m.action === "run" || m.action === "sh"),
+      "Expected git_inspect, run, or sh in matches"
+    );
+    assert.ok(typeof srGit.data.dts === "string" && srGit.data.dts.length > 40);
+
+    // 2. Top-level search("pantalla") and search("editar video") find Pulse X and Video Director
+    const srScreen = await kernel.execute("search", { query: "pantalla" });
+    assert.ok(srScreen.data.matches.some((m) => m.action === "pulse_run" || m.action === "pulse_see" || m.action === "pulse"));
+    const srVideo = await kernel.execute("search", { query: "editar video" });
+    assert.ok(srVideo.data.matches.some((m) => m.action === "direct_video" || m.action === "video_run" || m.action === "video"));
+
+    // 3. Top-level execute with sh("git status --short") runs directly without human code
+    const safeExec = await kernel.execute("execute", {
+      code: `const r = await sh("git status --short", { cwd: ${JSON.stringify(ROOT)} }); return { ok: r.ok, exit: r.data?.exit_code };`,
+    });
+    assert.equal(safeExec.ok, true);
+    assert.equal(safeExec.data.result.ok, true);
+    assert.equal(safeExec.data.result.exit, 0);
+
+    // 4. Destructive commands trigger CRITICAL_RISK confirmation gate with warning_for_user + challenge_code
+    const critExec = await kernel.execute("execute", {
+      code: `
+        const a = await sh("rm -rf /", { dry_run: true });
+        const b = await sh("format C:");
+        return { a, b };
+      `,
+    });
+    assert.equal(critExec.ok, true);
+    for (const r of [critExec.data.result.a, critExec.data.result.b]) {
+      assert.equal(r.ok, false);
+      assert.equal(r.requires_user_confirmation, true);
+      assert.equal(r.risk_level, "CRITICAL");
+      assert.ok(typeof r.warning_for_user === "string" && r.warning_for_user.length > 10);
+      assert.ok(typeof r.challenge_id === "string" && r.challenge_id.startsWith("zlv_ch_"));
+      assert.ok(typeof r.challenge_code === "string" && r.challenge_code.length === 6);
+      assert.equal(r.expires_in_sec, 180);
+    }
+
+    // 5. System.get_telemetry reports Zalvryx Plus 7.1.0 and ram_installed_gb vs ram_usable_gb
+    const tel = await kernel.execute("System", { action: "get_telemetry" });
+    assert.equal(tel.ok, true);
+    assert.equal(tel.data.product, "Zalvryx Plus 7.1.0");
+    assert.equal(tel.data.version, "v7.1.0");
+    assert.ok(tel.data.ram_installed_gb >= tel.data.ram_usable_gb);
+    assert.ok(tel.data.ram_usable_gb > 0);
+    assert.ok(Number.isFinite(tel.data.ram_used_pct));
+
+    // 6. Ergonomic runtime shortcuts inside execute: files.read + help
+    const utilExec = await kernel.execute("execute", {
+      code: `
+        const pkg = await files.read(${JSON.stringify(path.join(ROOT, "package.json"))});
+        const h = await help("git status");
+        return { pkgOk: pkg.ok, helpCount: h.data?.total_matches || 0 };
+      `,
+    });
+    assert.equal(utilExec.ok, true);
+    assert.equal(utilExec.data.result.pkgOk, true);
+    assert.ok(utilExec.data.result.helpCount >= 1);
+  } finally {
+    await kernel.shutdown();
+  }
 });
 
 after(async () => {

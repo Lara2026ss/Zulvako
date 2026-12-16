@@ -1,11 +1,112 @@
 /**
- * ZALVRYX PLUS v7.0 — COMPACT TYPESCRIPT (.d.ts) SIGNATURE GENERATOR
- * Generates minimal, token-efficient TypeScript interfaces for `Code.search` and `Code.describe`,
- * supporting granular targets ("Domain", "Domain.action", or ["Domain.action", ...]) with size caps.
+ * ZALVRYX PLUS v7.1 — COMPACT TYPESCRIPT (.d.ts) SIGNATURE GENERATOR & TOKENIZED SEARCH ENGINE
+ * - Tokenized keyword + prefix + ES/EN synonym search across all ~596 actions, helpers, and recipes.
+ * - Generates minimal, token-efficient TypeScript interfaces for `search` and `describe`,
+ *   with `include_dts: true` (default) and `max_chars` cap (default 3500).
  */
 
 import { SIMPLE_ACTIONS } from "./simple-actions.mjs";
 import { PULSE_X_ACTIONS } from "./pulse-x-domain.mjs";
+
+const SYNONYM_GROUPS = [
+  ["git", "status", "diff", "commit", "branch", "repo", "repositorio", "cambios", "git_inspect", "inspect_git_repo", "terminal", "shell", "run"],
+  ["pantalla", "screen", "click", "clic", "ventana", "window", "windows", "ui", "desktop", "escritorio", "automatizar", "teclado", "mouse", "pulse", "pulse_run", "pulse_see", "pulse_act", "snapshot", "capture", "captura"],
+  ["editar", "edit", "video", "clip", "mp4", "render", "remotion", "short", "tiktok", "subtitulos", "subtitles", "audio", "foley", "bgm", "timeline", "direct_video", "video_run", "edit_patch", "quick_edit", "quick_short", "render_vector"],
+  ["archivo", "archivos", "file", "files", "leer", "read", "escribir", "write", "carpeta", "folder", "dir", "ls", "quick_read", "quick_write", "list_dir", "read_text", "write_text", "docx", "pdf", "xlsx", "excel", "word"],
+  ["comando", "command", "cmd", "powershell", "pwsh", "shell", "terminal", "ejecutar", "exec", "sh", "npm", "node", "python", "dotnet", "winget", "build", "test", "run", "run_powershell", "run_cmd", "run_bg", "project_check"],
+  ["blender", "3d", "modelo", "model", "escena", "scene", "material", "pbr", "mesh", "animacion", "animate", "quick_scene", "quick_model", "quick_animate", "quick_render"],
+  ["roblox", "robloxstudio", "luau", "studio", "script", "scripts", "terreno", "terrain", "part", "instances", "pipeline"],
+  ["sistema", "system", "ram", "cpu", "memoria", "memory", "telemetria", "telemetry", "proceso", "procesos", "process", "portapapeles", "clipboard", "get_telemetry", "list_processes", "get_clipboard"],
+  ["juegos", "juego", "game", "games", "gog", "mod", "mods", "steam", "load_order"],
+  ["doctor", "diagnostico", "diagnose", "salud", "health", "estado", "status", "overview", "recipes", "recetas", "pulse_service"],
+  ["web", "http", "https", "dns", "red", "network", "navegador", "browser", "orbit", "linkedin", "conexion", "connection", "test_connection", "dns_resolve"],
+  ["codigo", "code", "snippet", "snippets", "macro", "batch", "describe", "search", "execute", "help"],
+];
+
+const RUNTIME_HELPERS = [
+  {
+    domain: "Runtime",
+    action: "sh",
+    description: "Atajo de primera clase en execute: ejecuta comandos en Terminal.run (soporta Promise.all).",
+    tags: ["terminal", "shell", "git", "status", "npm", "node", "python", "dotnet", "pwsh", "dir", "ls", "cmd", "comando"],
+    dts: "sh(command: string, opts?: { cwd?: string; shell?: 'powershell'|'cmd'; timeout_sec?: number; dry_run?: boolean }): Promise<Envelope>;",
+    example: 'const res = await sh("git status --short");',
+  },
+  {
+    domain: "Runtime",
+    action: "pulse",
+    description: "Atajo de primera clase en execute: ejecuta ráfagas Pulse X en 2º plano con auto-arranque transparente.",
+    tags: ["pantalla", "screen", "click", "clic", "ventana", "window", "ui", "desktop", "pulse_run", "automatizar"],
+    dts: "pulse(stepsOrCode: PulseStep[] | string, opts?: { task_label?: string; hud?: boolean; capture_at_end?: boolean }): Promise<Envelope>;",
+    example: 'const res = await pulse([{ verb: "attach", window_title: "Bloc" }, { verb: "read" }]);',
+  },
+  {
+    domain: "Runtime",
+    action: "desktop",
+    description: "SDK fluido de escritorio en 2º plano (status, windows, launch, close, captureScreen, window(sel)) con auto-arranque Pulse X.",
+    tags: ["pantalla", "screen", "click", "ventana", "window", "desktop", "pulse_see", "pulse_act", "captura"],
+    dts: "declare const desktop: { status(): Promise<any>; windows(filter?: string): Promise<any>; launch(exe: string, opts?: any): Promise<any>; captureScreen(opts?: any): Promise<any>; window(sel: string | number): WindowHandle };",
+    example: 'const wins = await desktop.windows();',
+  },
+  {
+    domain: "Runtime",
+    action: "video",
+    description: "Atajo de primera clase en execute para Video Director v7: video.direct(timeline) y video.run(code).",
+    tags: ["editar", "video", "mp4", "render", "remotion", "direct_video", "video_run", "short", "foley"],
+    dts: "declare const video: { direct(timeline: Record<string, unknown>): Promise<Envelope>; run(code: string, opts?: Record<string, unknown>): Promise<Envelope> };",
+    example: 'await video.direct({ style: "editorial-explainer", preview: true, scenes: [...] });',
+  },
+  {
+    domain: "Runtime",
+    action: "files",
+    description: "Atajo de primera clase en execute para archivos: files.read(p), files.write(p, content), files.list(p).",
+    tags: ["archivo", "file", "files", "leer", "escribir", "read", "write", "list", "carpeta", "dir", "ls"],
+    dts: "declare const files: { read(path: string, opts?: any): Promise<Envelope>; write(path: string, content: string, opts?: any): Promise<Envelope>; list(path?: string, opts?: any): Promise<Envelope> };",
+    example: 'const pkg = await files.read("package.json");',
+  },
+  {
+    domain: "Runtime",
+    action: "help",
+    description: "Busca acciones y firmas .d.ts directamente desde dentro del código en execute.",
+    tags: ["search", "buscar", "ayuda", "help", "dts", "describe"],
+    dts: "help(query: string, opts?: { limit?: number; include_dts?: boolean; max_chars?: number }): Promise<Envelope>;",
+    example: 'const docs = await help("git status");',
+  },
+  {
+    domain: "Runtime",
+    action: "snippets",
+    description: "Ejecuta, lista o guarda macros JS reutilizables desde execute: snippets.run(name, input), snippets.list(), snippets.save(...).",
+    tags: ["snippet", "snippets", "macro", "reutilizar"],
+    dts: "declare const snippets: { run(name: string, input?: Record<string, unknown>): Promise<Envelope>; list(): Promise<Envelope>; save(name: string, code: string, description?: string): Promise<Envelope> };",
+    example: 'await snippets.run("health_snapshot");',
+  },
+];
+
+function normalizeText(str) {
+  return String(str || "")
+    .toLowerCase()
+    .normalize("NFD")
+    .replace(/[\u0300-\u036f]/g, "");
+}
+
+function tokenize(str) {
+  return normalizeText(str)
+    .split(/[^a-z0-9]+/)
+    .map((t) => t.trim())
+    .filter((t) => t.length >= 2);
+}
+
+function expandTokens(tokens) {
+  const expanded = new Set();
+  for (const tok of tokens) {
+    for (const group of SYNONYM_GROUPS) {
+      if (group.some((g) => g === tok || (tok.length >= 3 && (g.startsWith(tok) || tok.startsWith(g))))) {
+        for (const syn of group) expanded.add(syn);
+      }
+    }
+  }
+  return expanded;
+}
 
 function zodTypeToTs(schema) {
   if (!schema || !schema._def) return "unknown";
@@ -58,6 +159,93 @@ function safeIdent(name) {
   return /^[a-zA-Z_$][a-zA-Z0-9_$]*$/.test(name) ? name : JSON.stringify(name);
 }
 
+function getActionMeta(plusKernel, domainName, actionName) {
+  const spec = plusKernel.domains.get(domainName);
+  if (!spec) return { description: "", aliases: [], tags: [] };
+
+  if (domainName === "Workspace" && PULSE_X_ACTIONS[actionName]) {
+    return {
+      description: PULSE_X_ACTIONS[actionName].description || "",
+      aliases: [actionName.replace(/^pulse_/, "desktop_")],
+      tags: ["pulse", "desktop", "pantalla", "screen", "window", "ventana", "click", "ui", "background"],
+    };
+  }
+
+  const simpleMap = SIMPLE_ACTIONS[domainName];
+  if (simpleMap && simpleMap[actionName]) {
+    const extraTags = [];
+    if (domainName === "Terminal" && actionName === "run") extraTags.push("shell", "powershell", "cmd", "git", "status", "npm", "node", "sh");
+    if (domainName === "Terminal" && actionName === "git_inspect") extraTags.push("git", "status", "diff", "branch", "repo");
+    if (domainName === "Video" && (actionName === "direct_video" || actionName === "video_run")) extraTags.push("editar", "video", "remotion", "mp4", "foley");
+    if (domainName === "Workspace" && (actionName === "quick_read" || actionName === "quick_write")) extraTags.push("files", "archivo", "leer", "escribir");
+    return {
+      description: simpleMap[actionName].description || "",
+      aliases: [],
+      tags: extraTags,
+    };
+  }
+
+  // Host domains
+  let hostSub = null;
+  let hostOp = actionName;
+  if (spec.prefixMap) {
+    for (const [pfx, mapped] of Object.entries(spec.prefixMap)) {
+      if (actionName.startsWith(pfx)) {
+        hostSub = mapped;
+        hostOp = actionName.slice(pfx.length);
+        break;
+      }
+    }
+  }
+  const candidateHosts = hostSub ? [hostSub] : spec.hostDomains;
+  for (const hName of candidateHosts) {
+    const hd = plusKernel.hostEngine.domains.get(hName);
+    const opDef = hd?.operations.get(hostOp);
+    if (opDef) {
+      return {
+        description: String(opDef.description || ""),
+        aliases: [hostOp, `${hName}.${hostOp}`],
+        tags: [hName.toLowerCase()],
+      };
+    }
+  }
+
+  // Studio subdomains
+  let sName = null;
+  let sOp = actionName;
+  if (actionName.includes(".")) {
+    const [p, ...rest] = actionName.split(".");
+    sName = p;
+    sOp = rest.join(".");
+  }
+  const candidateStudios = sName ? [sName] : spec.studioSubdomains;
+  for (const sub of candidateStudios) {
+    const sd = plusKernel.studioKernel.subdomains.get(sub);
+    const opDef = sd?.operations?.[sOp];
+    if (opDef) {
+      return {
+        description: String(opDef.description || ""),
+        aliases: [sOp],
+        tags: [sub.toLowerCase()],
+      };
+    }
+  }
+
+  return { description: spec.description || "", aliases: [], tags: [] };
+}
+
+function buildUsageExample(domainName, actionName) {
+  if (domainName === "Terminal" && actionName === "run") return 'await sh("git status --short")';
+  if (domainName === "Terminal" && actionName === "git_inspect") return 'await zalvryx.Terminal.git_inspect({ repo_path: "." })';
+  if (domainName === "Workspace" && actionName === "pulse_run") return 'await pulse([{ verb: "attach", window_title: "Bloc" }, { verb: "read" }])';
+  if (domainName === "Workspace" && actionName === "pulse_see") return 'await desktop.windows()';
+  if (domainName === "Video" && actionName === "direct_video") return 'await video.direct({ style: "editorial-explainer", preview: true, scenes: [...] })';
+  if (domainName === "Video" && actionName === "video_run") return 'await video.run("return await video.direct(...)")';
+  if (domainName === "System" && actionName === "get_telemetry") return 'await zalvryx.System.get_telemetry({})';
+  const access = /^[a-zA-Z_$][a-zA-Z0-9_$]*$/.test(actionName) ? `.${actionName}` : `[${JSON.stringify(actionName)}]`;
+  return `await zalvryx.${domainName}${access}({})`;
+}
+
 export function buildActionDtsLine(plusKernel, domainName, actionName) {
   const spec = plusKernel.domains.get(domainName);
   if (!spec) return null;
@@ -84,7 +272,7 @@ export function buildActionDtsLine(plusKernel, domainName, actionName) {
     const codeSigs = {
       execute: "(args: { code: string; timeout_ms?: number; max_calls?: number; max_output_chars?: number }) => Promise<Envelope>",
       batch: "(args: { calls: Array<{ tool: string; action: string; args?: Record<string, unknown> }>; parallel?: boolean; stop_on_error?: boolean }) => Promise<Envelope>",
-      search: "(args: { query: string; limit?: number }) => Promise<Envelope>",
+      search: "(args: { query: string; limit?: number; include_dts?: boolean; max_chars?: number }) => Promise<Envelope>",
       describe: "(args: { target: string | string[]; max_chars?: number }) => Promise<Envelope>",
       snippet: "(args: { op: 'save'|'list'|'get'|'run'|'delete'; name?: string; code?: string; description?: string }) => Promise<Envelope>",
     };
@@ -135,34 +323,169 @@ export function buildActionDtsLine(plusKernel, domainName, actionName) {
   return null;
 }
 
-export function searchCatalogDts(plusKernel, query = "", limit = 25) {
-  const q = String(query || "").trim().toLowerCase();
-  const cap = Math.max(1, Math.min(Number(limit) || 25, 60));
-  const matches = [];
-  const dtsLines = [];
+function buildSearchIndex(plusKernel) {
+  if (plusKernel._cachedSearchIndex) return plusKernel._cachedSearchIndex;
+  const entries = [];
+
+  for (const helper of RUNTIME_HELPERS) {
+    entries.push({
+      kind: "helper",
+      domain: helper.domain,
+      action: helper.action,
+      description: helper.description,
+      aliases: [],
+      tags: helper.tags,
+      example: helper.example,
+      staticDts: helper.dts,
+      searchName: normalizeText(`${helper.domain} ${helper.action}`),
+      searchBody: normalizeText(`${helper.description} ${helper.tags.join(" ")}`),
+      nameTokens: new Set(tokenize(`${helper.domain} ${helper.action}`)),
+      bodyTokens: new Set(tokenize(`${helper.description} ${helper.tags.join(" ")}`)),
+    });
+  }
 
   for (const spec of plusKernel.domains.values()) {
     const actions = plusKernel._collectActionsForSpec(spec);
+    const simpleSet = new Set(spec.simpleActions || []);
     for (const act of actions) {
-      if (!q || act.toLowerCase().includes(q) || spec.name.toLowerCase().includes(q)) {
-        matches.push({ domain: spec.name, action: act });
-        if (dtsLines.length < cap) {
-          const line = buildActionDtsLine(plusKernel, spec.name, act);
-          if (line) {
-            const oneLine = line.replace(/\n/g, " ");
-            dtsLines.push(`  // ${spec.name}.${act}\n  ${oneLine}`);
-          }
-        }
-      }
+      const meta = getActionMeta(plusKernel, spec.name, act);
+      const nameStr = `${spec.name} ${act} ${meta.aliases.join(" ")}`;
+      const bodyStr = `${meta.description} ${meta.tags.join(" ")}`;
+      entries.push({
+        kind: simpleSet.has(act) ? "simple" : "action",
+        domain: spec.name,
+        action: act,
+        description: meta.description.slice(0, 140),
+        aliases: meta.aliases,
+        tags: meta.tags,
+        example: buildUsageExample(spec.name, act),
+        staticDts: null,
+        searchName: normalizeText(nameStr),
+        searchBody: normalizeText(bodyStr),
+        nameTokens: new Set(tokenize(nameStr)),
+        bodyTokens: new Set(tokenize(bodyStr)),
+      });
     }
   }
 
+  plusKernel._cachedSearchIndex = entries;
+  return entries;
+}
+
+function scoreEntry(entry, rawNorm, tokens, expanded) {
+  if (!rawNorm) return entry.kind === "helper" ? 20 : entry.kind === "simple" ? 15 : 5;
+
+  let score = 0;
+  const actNorm = normalizeText(entry.action);
+  const fullNorm = normalizeText(`${entry.domain}.${entry.action}`);
+
+  if (actNorm === rawNorm || fullNorm === rawNorm) score += 120;
+  else if (actNorm.includes(rawNorm) || fullNorm.includes(rawNorm)) score += 70;
+  else if (entry.searchName.includes(rawNorm)) score += 55;
+  else if (entry.searchBody.includes(rawNorm)) score += 30;
+
+  let directTokenHits = 0;
+  for (const tok of tokens) {
+    if (entry.nameTokens.has(tok)) {
+      score += 36;
+      directTokenHits++;
+    } else if ([...entry.nameTokens].some((nt) => nt.startsWith(tok) || (tok.length >= 4 && nt.includes(tok)))) {
+      score += 24;
+      directTokenHits++;
+    } else if (entry.bodyTokens.has(tok)) {
+      score += 18;
+      directTokenHits++;
+    } else if ([...entry.bodyTokens].some((bt) => bt.startsWith(tok))) {
+      score += 12;
+      directTokenHits++;
+    }
+  }
+
+  if (tokens.length > 1 && directTokenHits === tokens.length) {
+    score += 35;
+  }
+
+  // Synonym expansion score (capped so direct matches always win)
+  let synHits = 0;
+  for (const syn of expanded) {
+    if (tokens.includes(syn)) continue;
+    if (entry.nameTokens.has(syn)) {
+      score += 14;
+      synHits++;
+    } else if (entry.bodyTokens.has(syn)) {
+      score += 6;
+      synHits++;
+    }
+    if (synHits >= 4) break;
+  }
+
+  if (score > 0) {
+    if (entry.kind === "simple") score += 10;
+    else if (entry.kind === "helper") score += 8;
+  }
+
+  return score;
+}
+
+export function searchCatalogDts(plusKernel, query = "", optionsOrLimit = 25) {
+  const opts = typeof optionsOrLimit === "number" ? { limit: optionsOrLimit } : (optionsOrLimit || {});
+  const rawQuery = String(query || "").trim();
+  const rawNorm = normalizeText(rawQuery);
+  const tokens = tokenize(rawQuery);
+  const expanded = expandTokens(tokens);
+  const cap = Math.max(1, Math.min(Number(opts.limit) || 15, 60));
+  const includeDts = opts.include_dts !== false;
+  const maxChars = Math.max(400, Math.min(Number(opts.max_chars) || 3500, 12000));
+
+  const index = buildSearchIndex(plusKernel);
+  const scored = [];
+  for (const entry of index) {
+    const score = scoreEntry(entry, rawNorm, tokens, expanded);
+    if (score > 0) {
+      scored.push({ entry, score });
+    }
+  }
+  scored.sort((a, b) => b.score - a.score || a.entry.domain.localeCompare(b.entry.domain) || a.entry.action.localeCompare(b.entry.action));
+
+  const top = scored.slice(0, cap);
+  const matches = top.map(({ entry, score }) => ({
+    domain: entry.domain,
+    action: entry.action,
+    kind: entry.kind,
+    score,
+    description: entry.description,
+    example: entry.example,
+  }));
+
+  let dts = "";
+  let dtsTruncated = false;
+  if (includeDts) {
+    const lines = ["// Runtime execute(): sh(), pulse(), desktop.*, video.*, files.*, help(), snippets.*, zalvryx.<Domain>.<action>(args)"];
+    let chars = lines[0].length;
+    for (const { entry } of top) {
+      const sig = entry.staticDts || buildActionDtsLine(plusKernel, entry.domain, entry.action);
+      if (!sig) continue;
+      const compactSig = sig.replace(/\n/g, " ");
+      const block = `// ${entry.domain}.${entry.action}  Ex: ${entry.example}\n${compactSig}`;
+      if (chars + block.length + 1 > maxChars && lines.length > 1) {
+        dtsTruncated = true;
+        break;
+      }
+      lines.push(block);
+      chars += block.length + 1;
+    }
+    dts = lines.join("\n");
+  }
+
   return {
-    query: q,
-    total_matches: matches.length,
-    shown: Math.min(matches.length, cap),
-    matches: matches.slice(0, cap),
-    dts: `// Use zalvryx.<Domain>.<action>(args) inside Code.execute\n${dtsLines.join("\n")}`,
+    query: rawQuery,
+    total_indexed: index.length,
+    total_matches: scored.length,
+    shown: matches.length,
+    include_dts: includeDts,
+    dts_truncated: dtsTruncated,
+    matches,
+    ...(includeDts ? { dts } : {}),
   };
 }
 
@@ -183,7 +506,6 @@ export function describeTargetsDts(plusKernel, targetInput, { maxChars = 6000 } 
   for (const rawTarget of targets) {
     const dotIdx = rawTarget.indexOf(".");
     if (dotIdx === -1) {
-      // Domain or Studio Subdomain overview
       const spec = plusKernel.domains.get(rawTarget);
       if (spec) {
         const all = plusKernel._collectActionsForSpec(spec);
@@ -199,7 +521,7 @@ export function describeTargetsDts(plusKernel, targetInput, { maxChars = 6000 } 
           `  // Total actions: ${all.length} | Subdomains: ${subs.join(", ") || "none"}`,
           ...lines,
           all.length > previewActions.length
-            ? `  // ... ${all.length - previewActions.length} more. Call Code.describe({ target: "${spec.name}.<action>" }) or Code.search({ query: "..." }).`
+            ? `  // ... ${all.length - previewActions.length} more. Call search({ query: "${spec.name} ..." }).`
             : "",
           `}`,
         ]
@@ -214,7 +536,6 @@ export function describeTargetsDts(plusKernel, targetInput, { maxChars = 6000 } 
         continue;
       }
 
-      // Check if rawTarget is a Studio Subdomain (e.g. "Instances", "BlenderStudio")
       const sd = plusKernel.studioKernel.subdomains.get(rawTarget);
       if (sd) {
         const parent = [...plusKernel.domains.values()].find((s) => s.studioSubdomains.includes(rawTarget));

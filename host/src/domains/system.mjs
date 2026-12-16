@@ -9,10 +9,34 @@ import { z } from "zod";
 import { ErrorCode, RiskLevel, ZalvryxError } from "../contracts.mjs";
 import { DomainDefinition } from "../engine.mjs";
 import { redactString, validateSafePath } from "../security/index.mjs";
-import { PRODUCT_NAME, PRODUCT_VERSION, VERSION } from "../version.mjs";
+import { PRODUCT_LABEL, PRODUCT_NAME, PRODUCT_VERSION, VERSION } from "../version.mjs";
 
 const execFileAsync = promisify(execFile);
 const clipboardHistory = [];
+let cachedInstalledRamGb = undefined;
+
+async function getInstalledRamGb() {
+  if (cachedInstalledRamGb !== undefined) return cachedInstalledRamGb;
+  if (process.platform !== "win32") {
+    cachedInstalledRamGb = null;
+    return null;
+  }
+  try {
+    const out = await runPs(
+      "$s = (Get-CimInstance Win32_PhysicalMemory -ErrorAction Stop | Measure-Object -Property Capacity -Sum).Sum; if ($s -gt 0) { [Console]::Write([Math]::Round($s / 1GB, 2)) }",
+      6000
+    );
+    const val = Number(out.trim());
+    if (Number.isFinite(val) && val > 0) {
+      cachedInstalledRamGb = val;
+      return val;
+    }
+  } catch {
+    // Fallback to WMIC or null
+  }
+  cachedInstalledRamGb = null;
+  return null;
+}
 
 function recordClipboard(text) {
   const safe = redactString(String(text || "").slice(0, 2000));
@@ -40,25 +64,38 @@ export function createSystemDomain() {
 
   dom.register({
     name: "get_telemetry",
-    description: "Obtiene telemetría real de CPU, memoria, sistema operativo y tiempo de actividad.",
+    description: "Obtiene telemetría real de CPU, memoria (RAM instalada vs usable), sistema operativo y tiempo de actividad.",
     risk: RiskLevel.READ,
     inputSchema: z.object({}).strict(),
     handler: async () => {
       const totalMem = os.totalmem();
       const freeMem = os.freemem();
-      const usedPct = Number((((totalMem - freeMem) / totalMem) * 100).toFixed(1));
+      const ramUsableGb = Number((totalMem / 1024 ** 3).toFixed(2));
+      const availableGb = Number((freeMem / 1024 ** 3).toFixed(2));
+      const ramUsedPct = Number((((totalMem - freeMem) / totalMem) * 100).toFixed(1));
+      const installedGb = await getInstalledRamGb();
+      const ramInstalledGb = installedGb ?? ramUsableGb;
+      const reservedGb = Number(Math.max(0, ramInstalledGb - ramUsableGb).toFixed(2));
       return {
-        product: PRODUCT_NAME,
+        product: PRODUCT_LABEL,
+        product_name: PRODUCT_NAME,
         version: PRODUCT_VERSION,
         technical_version: VERSION,
         runtime: `Node.js ${process.version}`,
         os: `${os.type()} ${os.release()}`,
         arch: os.arch(),
         cpu_logical_cores: os.cpus().length,
+        ram_installed_gb: ramInstalledGb,
+        ram_usable_gb: ramUsableGb,
+        ram_used_pct: ramUsedPct,
         memory: {
-          total_gb: Number((totalMem / 1024 ** 3).toFixed(2)),
-          available_gb: Number((freeMem / 1024 ** 3).toFixed(2)),
-          percent: usedPct,
+          ram_installed_gb: ramInstalledGb,
+          ram_usable_gb: ramUsableGb,
+          ram_used_pct: ramUsedPct,
+          hardware_reserved_gb: reservedGb,
+          total_gb: ramUsableGb,
+          available_gb: availableGb,
+          percent: ramUsedPct,
         },
         uptime_hours: Number((os.uptime() / 3600).toFixed(2)),
       };

@@ -1,17 +1,19 @@
 /**
- * ZALVRYX PLUS v7.0.0 — UNIFIED KERNEL
- * Compresses 20+ Host + Studio tools into 9 ergonomic Mega-Domains
- * (4 tools exposed by default in ZALVRYX_TOOL_MODE=compact: Code, Workspace, Video, Guide;
- *  all 9 Mega-Domains exposed when ZALVRYX_TOOL_MODE=full):
+ * ZALVRYX PLUS v7.1.0 — UNIFIED KERNEL
+ * Pure Cloudflare Code Mode by default (ZALVRYX_TOOL_MODE=cloudflare: 2 tools `search` + `execute`,
+ * ~192 tokens, 93.6% smaller tools/list), with opt-in `compact` (4 tools) and `full` (9 Mega-Domains):
  *   Workspace, Terminal, System, Web, Code, Blender, Video, RobloxStudio, Guide
  */
 
 import fs from "node:fs";
+import os from "node:os";
 import path from "node:path";
+import { fileURLToPath } from "node:url";
 import { execFile } from "node:child_process";
 import { promisify } from "node:util";
 import { ExecutionEngine } from "../../host/src/engine.mjs";
 import { RiskLevel, createErrorEnvelope } from "../../host/src/contracts.mjs";
+import { getSecurityProfile } from "../../host/src/security/index.mjs";
 import { registerAllDomains as registerHostDomains } from "../../host/src/domains/index.mjs";
 import { RobloxKernel } from "../../studio/src/kernel/roblox-kernel.mjs";
 import { registerAllDomains as registerStudioDomains } from "../../studio/src/domains/index.mjs";
@@ -20,10 +22,20 @@ import { runCodeMode, runBatchMode, runCodeSearch, runCodeDescribe, runCodeSnipp
 import { PULSE_X_ACTIONS, PULSE_X_LEGACY_ALIASES } from "./pulse-x-domain.mjs";
 
 const execFileAsync = promisify(execFile);
+const __plusDir = path.dirname(fileURLToPath(import.meta.url));
+const PKG_VERSION = (() => {
+  try {
+    const pkg = JSON.parse(fs.readFileSync(path.resolve(__plusDir, "..", "..", "package.json"), "utf8"));
+    return String(pkg.version || "7.1.0");
+  } catch {
+    return "7.1.0";
+  }
+})();
 
-export const PLUS_VERSION = "7.0.0";
+export const PLUS_VERSION = PKG_VERSION;
 export const PLUS_PRODUCT_NAME = "Zalvryx Plus";
 export const PLUS_SERVER_ID = "zalvryx-plus";
+export const CLOUDFLARE_TOOL_NAMES = new Set(["search", "execute"]);
 export const COMPACT_TOOL_NAMES = new Set(["Code", "Workspace", "Video", "Guide"]);
 
 const PLUS_DOMAIN_SPECS = [
@@ -374,8 +386,41 @@ export class PlusKernel {
   }
 
   listTools(options = {}) {
-    const mode = String(options.mode || process.env.ZALVRYX_TOOL_MODE || "compact").toLowerCase();
-    const isCompact = mode !== "full";
+    const mode = String(options.mode || process.env.ZALVRYX_TOOL_MODE || "cloudflare").toLowerCase();
+
+    if (mode === "cloudflare") {
+      return [
+        {
+          name: "search",
+          description: "Busca en ~596 acciones de los 9 dominios + helpers y devuelve firmas .d.ts y ejemplos.",
+          inputSchema: {
+            type: "object",
+            properties: {
+              query: { type: "string", description: "Palabras clave ES/EN (ej. 'git status', 'pantalla', 'editar video')." },
+              limit: { type: "number" },
+              include_dts: { type: "boolean" },
+              max_chars: { type: "number" },
+            },
+          },
+        },
+        {
+          name: "execute",
+          description: "Ejecuta JS async en sandbox con sh(), pulse(), desktop.*, video.*, files.*, help(), snippets.* y zalvryx.<Dominio>.<accion>().",
+          inputSchema: {
+            type: "object",
+            required: ["code"],
+            properties: {
+              code: { type: "string", description: "Bloque JS async a ejecutar." },
+              timeout_ms: { type: "number" },
+              max_calls: { type: "number" },
+              max_output_chars: { type: "number" },
+            },
+          },
+        },
+      ];
+    }
+
+    const isCompact = mode === "compact";
     const specs = isCompact
       ? PLUS_DOMAIN_SPECS.filter((s) => COMPACT_TOOL_NAMES.has(s.name))
       : PLUS_DOMAIN_SPECS;
@@ -502,13 +547,17 @@ export class PlusKernel {
         data: {
           product: PLUS_PRODUCT_NAME,
           version: PLUS_VERSION,
-          tool_mode_default: "compact",
+          tool_mode_default: "cloudflare",
+          cloudflare_tools: [...CLOUDFLARE_TOOL_NAMES],
           compact_tools: [...COMPACT_TOOL_NAMES],
+          tool_modes: ["cloudflare", "compact", "full"],
+          security_profile: getSecurityProfile(),
           full_mode_env: "ZALVRYX_TOOL_MODE=full",
           pillars_v7: {
-            pulse_x: "Motor nativo .NET 10 en 2º plano (ráfagas steps, Barra Dinámica top-center WDA_EXCLUDEFROMCAPTURE, live_summary, auth 256-bit, kill-switch Esc).",
+            code_mode: "Cloudflare Code Mode puro (2 tools: search + execute, ~192 tokens, 93.6% menos en tools/list; búsqueda tokenizada ES/EN + .d.ts y helpers sh/pulse/desktop/video/files/help/snippets).",
+            security_profile: "Perfil personal por defecto (ZALVRYX_SECURITY_PROFILE=personal): cero fricción en comandos cotidianos/dev; código humano de 6 caracteres exclusivo para CRITICAL_RISK (strict opt-in).",
+            pulse_x: "Motor nativo .NET 10 en 2º plano con auto-arranque transparente desde execute/desktop/pulse (ráfagas steps, Barra Dinámica top-center WDA_EXCLUDEFROMCAPTURE, live_summary, auth 256-bit, kill-switch Esc).",
             video_director: "TimelineProjectV7 + Remotion 4 + 5 presets editoriales + Auto-Foley + BGM -14 LUFS + preview 720p24 con contact sheet.",
-            code_mode: "Cloudflare Code Mode (search/describe .d.ts, snippet store, VM realm barrier + watchdog async, 86.4% menos tokens en tools/list).",
           },
           domains,
         },
@@ -562,9 +611,18 @@ export class PlusKernel {
         checkBin("git", ["--version"]),
       ]);
       let blenderInfo = await checkBin("blender", ["--version"]);
-      if (!blenderInfo.available && typeof this.studioKernel.blender?.resolveBlenderPath === "function") {
-        const found = this.studioKernel.blender.resolveBlenderPath();
-        if (found) blenderInfo = await checkBin(found, ["--version"]);
+      if ((!blenderInfo.available || !blenderInfo.version) && typeof this.studioKernel.blender?.findExecutable === "function") {
+        const foundObj = this.studioKernel.blender.findExecutable();
+        if (foundObj?.path) {
+          const ver = typeof this.studioKernel.blender.getVersion === "function"
+            ? this.studioKernel.blender.getVersion(foundObj)
+            : null;
+          if (ver) {
+            blenderInfo = { available: true, version: ver, source: foundObj.source };
+          } else {
+            blenderInfo = await checkBin(foundObj.path, ["--version"]);
+          }
+        }
       }
       const blender = blenderInfo;
       const motionwebDir = path.join(this.rootDir, "studio", "scripts", "motionweb");
@@ -572,6 +630,13 @@ export class PlusKernel {
       const remotionBrowserDir = path.join(motionwebDir, "node_modules", ".remotion", "chrome-headless-shell");
       const chromiumReady = fs.existsSync(remotionBrowserDir) && fs.readdirSync(remotionBrowserDir).length > 0;
       const cuStatus = await PULSE_X_ACTIONS.pulse_service.handler({ mode: "status", auto_start: false });
+      const localApp = process.env.LOCALAPPDATA || path.join(os.homedir(), "AppData", "Local");
+      const robloxPluginsDir = path.join(localApp, "Roblox", "Plugins");
+      const robloxPluginInstalled =
+        fs.existsSync(path.join(robloxPluginsDir, "ZalvryxStudioBridge.lua")) ||
+        fs.existsSync(path.join(robloxPluginsDir, "ZalvryxStudioBridge.rbxmx")) ||
+        (fs.existsSync(robloxPluginsDir) &&
+          fs.readdirSync(robloxPluginsDir).some((f) => /zalvryx/i.test(f)));
       return {
         ok: true,
         success: true,
@@ -581,6 +646,8 @@ export class PlusKernel {
           product: PLUS_PRODUCT_NAME,
           version: PLUS_VERSION,
           node: process.version,
+          security_profile: getSecurityProfile(),
+          tool_mode_default: process.env.ZALVRYX_TOOL_MODE || "cloudflare",
           host_domains: this.hostEngine.domains.size,
           studio_subdomains: this.studioKernel.subdomains.size,
           compressed_domains: PLUS_DOMAIN_SPECS.length,
@@ -595,7 +662,9 @@ export class PlusKernel {
           roblox_bridge: {
             initialized: this._studioInited,
             mode: this.studioKernel.bridge?.mode || "inactive",
-            port: this.studioKernel.bridge?.port || null,
+            port: this.studioKernel.bridge?.port || 44755,
+            plugin_installed: robloxPluginInstalled,
+            plugins_dir: robloxPluginsDir,
             error: this._studioBridgeInitError || null,
           },
         },
@@ -607,14 +676,15 @@ export class PlusKernel {
       const opQuery = String(params.operation || params.action_name || params.topic || "").trim();
       const normalized = PULSE_X_LEGACY_ALIASES[opQuery] || opQuery;
       const v7Topics = {
-        execute: { domain: "Code", action: "execute", description: "Ejecuta JS async en sandbox node:vm con barrera real de realm, timeout síncrono/asíncrono, max_calls y SDK zalvryx.* + desktop.*." },
-        search: { domain: "Code", action: "search", description: "Busca dominios/acciones en todo el catálogo y devuelve declaraciones TypeScript (.d.ts) compactas." },
+        execute: { domain: "Code", action: "execute", description: "Ejecuta JS async en sandbox node:vm con barrera real de realm, timeout síncrono/asíncrono, max_calls, _mcp_images y helpers nativos: sh(), pulse(), desktop.* (con auto-arranque Pulse X), video.direct()/video.run(), files.read()/write()/list(), help(), snippets.* y zalvryx.<Dominio>.<accion>()." },
+        search: { domain: "Code", action: "search", description: "Busca de forma tokenizada (palabras clave + prefijos + sinónimos ES/EN) en ~596 acciones, helpers y recetas, devolviendo firmas .d.ts (include_dts: true, max_chars: 3500) y ejemplos mínimos en 1 llamada." },
         describe: { domain: "Code", action: "describe", description: "Devuelve firmas TypeScript (.d.ts) granulares para un target ('Dominio', 'Dominio.accion') o lista targets[] con límite max_chars." },
         snippet: { domain: "Code", action: "snippet", description: "Administra macros JS reutilizables (op: 'save' | 'list' | 'get' | 'run' | 'delete') en %LOCALAPPDATA%\\ZalvryxHost\\snippets." },
         batch: { domain: "Code", action: "batch", description: "Ejecuta un arreglo de llamadas { domain, action, args } secuencialmente con stop_on_error opcional." },
-        pulse_x: { domain: "Workspace", action: "pulse_run", description: "Motor nativo Windows .NET 10 de automatización en 2º plano sin mover cursor físico ni robar foco. Usa pulse_run con steps[] (attach, launch, find, fill, click, double_click, right_click, type, hotkey, scroll, wait_until, assert, read, close), Barra Dinámica top-center (WDA_EXCLUDEFROMCAPTURE), live_summary y kill-switch Esc." },
+        pulse_x: { domain: "Workspace", action: "pulse_run", description: "Motor nativo Windows .NET 10 de automatización en 2º plano con auto-arranque transparente sin mover cursor físico ni robar foco. Usa pulse() o pulse_run con steps[] (attach, launch, find, fill, click, double_click, right_click, type, hotkey, scroll, wait_until, assert, read, close), Barra Dinámica top-center (WDA_EXCLUDEFROMCAPTURE), live_summary y kill-switch Esc." },
         video_director: { domain: "Video", action: "direct_video", description: "Compilador TimelineProjectV7 → Remotion 4 + Auto-Foley + BGM -14 LUFS. Soporta 5 estilos (editorial-explainer, kinetic-short, dev-screencast-pro, documentary-clean, product-showcase), at_marker/srt_path, CameraRig y preview: true (720p24 + contact sheet)." },
-        code_mode: { domain: "Code", action: "execute", description: "Cloudflare Code Mode v7: modo compact por defecto (4 herramientas: Code, Workspace, Video, Guide; -86.4% chars). Usa Code.search → Code.describe → Code.execute → Code.snippet." },
+        code_mode: { domain: "Code", action: "execute", description: "Cloudflare Code Mode v7.1 puro: modo cloudflare por defecto (2 herramientas: search + execute; ~192 tokens, -93.6% chars frente a full; compact y full como opt-in). Flujo: search → execute con sh(), pulse(), desktop.*, video.*, files.*, help(), snippets.* y zalvryx.*." },
+        security_profile: { domain: "System", action: "get_environment_info", description: "Política Personal de Terminal por defecto (ZALVRYX_SECURITY_PROFILE=personal): comandos cotidianos/dev sin fricción; código humano de 6 caracteres (requires_user_confirmation + warning_for_user + challenge_code) exclusivo para CRITICAL_RISK. Usa ZALVRYX_SECURITY_PROFILE=strict para el modo estricto opt-in." },
         antigravity_live: { domain: "Workspace", action: "pulse_run", description: "Integración manos libres con Antigravity Live: pulse_run devuelve live_summary en lenguaje natural, emite notifications/progress por paso y oculta la Barra Dinámica de las capturas vía WDA_EXCLUDEFROMCAPTURE." },
       };
       if (v7Topics[normalized.toLowerCase()]) {
@@ -687,8 +757,17 @@ export class PlusKernel {
         outcome: "blocked_or_error",
         details: { action, error: err?.message || String(err) },
       });
-      if (err?.code && err?.details !== undefined) {
-        return createErrorEnvelope({ domain, operation: action, risk, error: err });
+      if (err?.code) {
+        return createErrorEnvelope({
+          domain,
+          operation: action,
+          risk,
+          durationMs: 0,
+          auditId: null,
+          code: err.code,
+          message: err.safeMessage || err.message || String(err),
+          challenge: err.challenge || null,
+        });
       }
       return {
         ok: false,
@@ -701,6 +780,15 @@ export class PlusKernel {
   }
 
   async execute(toolName, rawArgs = {}, ctx = {}) {
+    // Pure Cloudflare Code Mode top-level tools: `search` and `execute`
+    if (toolName === "search" || toolName === "execute") {
+      const { mergedParams, hostMeta } = this._extractActionAndParams(rawArgs);
+      if (toolName === "search") {
+        return this._runWithSecurity("Code", "search", RiskLevel.READ, mergedParams, hostMeta, () => runCodeSearch(this, mergedParams));
+      }
+      return this._runWithSecurity("Code", "execute", RiskLevel.WRITE, mergedParams, hostMeta, () => runCodeMode(this, mergedParams, ctx));
+    }
+
     const spec = this.domains.get(toolName);
     if (!spec) {
       return {

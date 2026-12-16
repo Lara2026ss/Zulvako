@@ -31,16 +31,81 @@ const PROTECTED_FILE_SEGMENTS = [
 ];
 
 const CATASTROPHIC_SHELL_RULES = [
-  ["disk_format", /\b(?:format(?:\.com|\.exe)?\s+[a-z]:|diskpart\b|clear-disk\b|initialize-disk\b|format-volume\b)/i],
-  ["recursive_root_wipe", /\b(?:rm\s+-rf\s+\/|del\s+\/[a-z]*s[a-z]*\s+[a-z]:\\|rd\s+\/[a-z]*s[a-z]*\s+[a-z]:\\|rmdir\s+\/[a-z]*s[a-z]*\s+[a-z]:\\)/i],
-  ["powershell_system_wipe", /\bremove-item\b[^\n]*(?:c:\\windows|c:\\users(?:\s|$|['"])|c:\\program\s*files|\s+[a-z]:\\['"]?(?:\s|$))/i],
-  ["shadow_copy_delete", /\b(?:vssadmin(?:\.exe)?\s+delete\s+shadows|wmic\s+shadowcopy\s+delete|wbadmin\s+delete\s+catalog)/i],
-  ["boot_tamper", /\bbcdedit(?:\.exe)?\s+\/(?:delete|set\s+\{current\}\s+recoveryenabled\s+no)/i],
-  ["credential_harvest", /\b(?:cmdkey(?:\.exe)?\s+\/(?:list|add|delete)|mimikatz|sekurlsa|reg(?:\.exe)?\s+save\s+hklm\\(?:sam|security|system)|procdump.*lsass)/i],
-  ["security_disable", /\b(?:set-mppreference\b[^\n]*-disable[a-z]*|netsh\s+advfirewall\s+set\s+[^\n]*state\s+off|sc(?:\.exe)?\s+(?:stop|config)\s+windefend|set-executionpolicy\s+(?:unrestricted|bypass))/i],
-  ["admin_user_creation", /\b(?:net(?:\.exe)?\s+user\s+\S+[^\n]*\/add|net(?:\.exe)?\s+localgroup\s+administrators\s+[^\n]+\/add|new-localuser\b|add-localgroupmember\b[^\n]*administrators)/i],
   ["zalvryx_internal_tamper", /(?:active_human_challenges\.json|approval_policy\.json|master_key\.dpapi|secrets_store\.json)/i],
 ];
+
+const CRITICAL_SHELL_RULES = [
+  {
+    id: "disk_format_partition_boot",
+    pattern: /\b(?:format(?:\.com|\.exe)?\s+[a-z]:|diskpart\b|clear-disk\b|initialize-disk\b|format-volume\b|bcdedit(?:\.exe)?\b|cipher(?:\.exe)?\s+\/w\b)/i,
+    warning: "Este comando puede formatear discos, modificar particiones, alterar el arranque de Windows o sobreescribir espacio libre de forma irreversible.",
+  },
+  {
+    id: "recursive_mass_delete",
+    pattern: /\b(?:rm\s+-[a-z]*r[a-z]*f|rm\s+-[a-z]*f[a-z]*r|del\s+\/[a-z]*s[a-z]*\s+[a-z]:\\|rd\s+\/[a-z]*s[a-z]*\s+[a-z]:\\|rmdir\s+\/[a-z]*s[a-z]*\s+[a-z]:\\)/i,
+    warning: "Este comando realiza un borrado recursivo/masivo que puede eliminar archivos del sistema o del usuario de forma irreversible.",
+  },
+  {
+    id: "powershell_recursive_critical_delete",
+    pattern: /\bremove-item\b[^\n]*(?:-recurse\b[^\n]*-force\b|-force\b[^\n]*-recurse\b)[^\n]*(?:c:\\windows|c:\\users(?:\s|$|['"\\])|c:\\program\s*files|\s+['"]?[a-z]:\\['"]?(?:\s|$)|\$env:userprofile|\$home|~(?:\\|\/)?(?:\s|$|['"]))/i,
+    warning: "Este comando ejecuta Remove-Item -Recurse -Force sobre una ruta crítica de sistema, raíz de disco o carpeta de usuario.",
+  },
+  {
+    id: "powershell_system_wipe",
+    pattern: /\bremove-item\b[^\n]*(?:c:\\windows|c:\\users(?:\s|$|['"])|c:\\program\s*files|\s+['"]?[a-z]:\\['"]?(?:\s|$))/i,
+    warning: "Este comando intenta eliminar directorios protegidos del sistema operativo o raíces de disco.",
+  },
+  {
+    id: "shadow_copy_delete",
+    pattern: /\b(?:vssadmin(?:\.exe)?\s+delete\s+shadows|wmic\s+shadowcopy\s+delete|wbadmin\s+delete\s+catalog)\b/i,
+    warning: "Este comando elimina copias de seguridad/instantáneas de volumen (Shadow Copies) de Windows.",
+  },
+  {
+    id: "registry_service_system_destructive",
+    pattern: /\b(?:reg(?:\.exe)?\s+delete\s+hklm|sc(?:\.exe)?\s+delete\b|stop-service\b[^\n]*(?:windefend|mpssvc|wuauserv|eventlog|dhcp|dnscache|lanman|rpcss|bthserv|winmgmt)|shutdown(?:\.exe)?\s+\/[sr]\s+\/f|shutdown(?:\.exe)?\s+\/f\s+\/[sr]|set-mppreference\b[^\n]*-disable[a-z]*|netsh\s+advfirewall\s+set\s+[^\n]*state\s+off|sc(?:\.exe)?\s+(?:stop|config)\s+windefend)\b/i,
+    warning: "Este comando modifica o destruye claves de registro HKLM, servicios críticos de Windows, protecciones de Defender/Firewall o fuerza un apagado/reinicio inmediato.",
+  },
+  {
+    id: "remote_opaque_exec",
+    pattern: /\b(?:curl(?:\.exe)?\b[^\n]*\|\s*(?:sh|bash|zsh|pwsh|powershell)|(?:irm|invoke-restmethod|iwr|invoke-webrequest)\b[^\n]*\|\s*(?:iex|invoke-expression)|(?:iex|invoke-expression)\s*\([^\n]*https?:\/\/)/i,
+    warning: "Este comando descarga y ejecuta código remoto directamente en la terminal sin inspección previa (riesgo de ejecución remota opaca o exfiltración).",
+  },
+  {
+    id: "credential_harvest_or_admin_user",
+    pattern: /\b(?:cmdkey(?:\.exe)?\s+\/(?:list|add|delete)|mimikatz|sekurlsa|reg(?:\.exe)?\s+save\s+hklm\\(?:sam|security|system)|procdump.*lsass|net(?:\.exe)?\s+user\s+\S+[^\n]*\/add|net(?:\.exe)?\s+localgroup\s+administrators\s+[^\n]+\/add|new-localuser\b|add-localgroupmember\b[^\n]*administrators)\b/i,
+    warning: "Este comando intenta acceder a almacenes de credenciales del sistema o crear/elevar usuarios administradores locales.",
+  },
+  {
+    id: "git_destructive_irreversible",
+    pattern: /\bgit\s+(?:push\b[^\n]*(?:--force\b|-f\b)[^\n]*\b(?:main|master)\b|push\b[^\n]*\b(?:main|master)\b[^\n]*(?:--force\b|-f\b)|reset\s+--hard\b)/i,
+    warning: "Este comando ejecuta una operación destructiva e irreversible en Git (force-push a main/master o git reset --hard con pérdida de cambios locales).",
+  },
+];
+
+function isTempPathOnly(cmd) {
+  const lower = cmd.toLowerCase();
+  const hasTemp = /(?:\\temp\\|\/tmp\/|\$env:temp|\$env:tmp|%temp%|%tmp%|appdata\\local\\temp)/i.test(lower);
+  const hasCritical = /(?:c:\\windows|c:\\program|c:\\users\\[^\\]+(?:\s|$|['"])|\s+\/(?:\s|$|['"])|[a-z]:\\(?:\s|$|['"]))/i.test(lower);
+  return hasTemp && !hasCritical;
+}
+
+export function assessCriticalShellCommand(command) {
+  const cmd = String(command ?? "").trim();
+  if (!cmd) return { isCritical: false, rule: null, warning_for_user: null };
+  for (const rule of CRITICAL_SHELL_RULES) {
+    if (rule.pattern.test(cmd)) {
+      if ((rule.id === "recursive_mass_delete" || rule.id === "powershell_recursive_critical_delete") && isTempPathOnly(cmd)) {
+        continue;
+      }
+      return {
+        isCritical: true,
+        rule: rule.id,
+        warning_for_user: rule.warning,
+      };
+    }
+  }
+  return { isCritical: false, rule: null, warning_for_user: null };
+}
 
 function expandTilde(p) {
   if (p === "~") return os.homedir();

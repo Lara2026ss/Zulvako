@@ -12,6 +12,7 @@ import vm from "node:vm";
 import { redactData, redactString } from "../../host/src/security/redactor.mjs";
 import { searchCatalogDts, describeTargetsDts } from "./dts-generator.mjs";
 import { saveSnippet, listSnippets, getSnippet, deleteSnippet } from "./snippet-store.mjs";
+import { ensurePulseXService } from "./pulse-x-domain.mjs";
 
 function levenshtein(a, b) {
   const s = String(a || "").toLowerCase();
@@ -87,11 +88,25 @@ export async function runCodeMode(plusKernel, params = {}, ctx = {}) {
   const maxOutputChars = Math.min(Math.max(Number(params.max_output_chars || 16_000), 500), 64_000);
 
   const logs = [];
+  const collectedImages = [];
+  const seenImageKeys = new Set();
   let callCount = 0;
   let aborted = false;
   let rejectOuter = null;
   const activeTimers = new Set();
   const syncTimeout = Math.min(timeoutMs, 5000);
+
+  function collectImagesFromEnvelope(res) {
+    const imgs = res?.data?._mcp_images || res?._mcp_images;
+    if (!Array.isArray(imgs)) return;
+    for (const img of imgs) {
+      if (!img || typeof img !== "object") continue;
+      const key = img.path || (img.data ? img.data.slice(0, 64) : "");
+      if (!key || seenImageKeys.has(key)) continue;
+      seenImageKeys.add(key);
+      collectedImages.push(img);
+    }
+  }
 
   // Isolated VM Context with codeGeneration disabled (blocks eval / new Function inside VM)
   const context = vm.createContext(Object.create(null), {
@@ -155,6 +170,7 @@ export async function runCodeMode(plusKernel, params = {}, ctx = {}) {
           );
         }
         const res = await plusKernel.execute(domainName, { action: actionName, args: parsedArgs }, ctx);
+        collectImagesFromEnvelope(res);
         if (res?.ok === false && res?.error?.code === "NOT_FOUND") {
           const allActs = plusKernel._collectActionsForSpec(spec);
           const suggestions = suggestClosest(actionName, allActs);
@@ -168,13 +184,17 @@ export async function runCodeMode(plusKernel, params = {}, ctx = {}) {
 
       if (kind === "desktop") {
         const method = String(arg1 || "");
-        // Route desktop calls through PlusKernel Workspace Pulse X so security & audit apply!
+        // Transparent auto-start of Pulse X daemon before any desktop/pulse action
+        if (method !== "stop") {
+          await ensurePulseXService();
+        }
         let res;
-        if (method === "status") res = await plusKernel.execute("Workspace", { action: "pulse_service", args: { mode: "status" } }, ctx);
+        if (method === "status") res = await plusKernel.execute("Workspace", { action: "pulse_service", args: { mode: "status", auto_start: true } }, ctx);
         else if (method === "windows") res = await plusKernel.execute("Workspace", { action: "pulse_see", args: { what: "windows", title_filter: parsedArgs.titleFilter || "" } }, ctx);
         else if (method === "launch") res = await plusKernel.execute("Workspace", { action: "pulse_act", args: { do: "launch", ...parsedArgs } }, ctx);
         else if (method === "close") res = await plusKernel.execute("Workspace", { action: "pulse_act", args: { do: "close", ...parsedArgs } }, ctx);
         else if (method === "captureScreen") res = await plusKernel.execute("Workspace", { action: "pulse_see", args: { what: "capture", ...parsedArgs } }, ctx);
+        else if (method === "pulse_run") res = await plusKernel.execute("Workspace", { action: "pulse_run", args: parsedArgs }, ctx);
         else if (method === "window_op") {
           const { op, base, opts } = parsedArgs;
           if (op === "snapshot") res = await plusKernel.execute("Workspace", { action: "pulse_see", args: { what: "snapshot", ...base, ...opts } }, ctx);
@@ -185,7 +205,37 @@ export async function runCodeMode(plusKernel, params = {}, ctx = {}) {
         } else {
           throw new Error(`Método desktop desconocido: ${method}`);
         }
+        collectImagesFromEnvelope(res);
         return JSON.stringify(redactData(res?.data ?? res));
+      }
+
+      if (kind === "shortcut") {
+        const name = String(arg1 || "");
+        let res;
+        if (name === "sh") {
+          res = await plusKernel.execute("Terminal", { action: "run", ...parsedArgs }, ctx);
+        } else if (name === "pulse") {
+          await ensurePulseXService();
+          res = await plusKernel.execute("Workspace", { action: "pulse_run", args: parsedArgs }, ctx);
+        } else if (name === "video.direct") {
+          res = await plusKernel.execute("Video", { action: "direct_video", args: parsedArgs }, ctx);
+        } else if (name === "video.run") {
+          res = await plusKernel.execute("Video", { action: "video_run", args: parsedArgs }, ctx);
+        } else if (name === "files.read") {
+          res = await plusKernel.execute("Workspace", { action: "quick_read", args: parsedArgs }, ctx);
+        } else if (name === "files.write") {
+          res = await plusKernel.execute("Workspace", { action: "quick_write", args: parsedArgs }, ctx);
+        } else if (name === "files.list") {
+          res = await plusKernel.execute("Workspace", { action: "list_dir", args: parsedArgs }, ctx);
+        } else if (name === "help") {
+          res = await plusKernel.execute("Code", { action: "search", args: parsedArgs }, ctx);
+        } else if (name === "snippets") {
+          res = await plusKernel.execute("Code", { action: "snippet", args: parsedArgs }, ctx);
+        } else {
+          throw new Error(`Atajo desconocido: ${name}`);
+        }
+        collectImagesFromEnvelope(res);
+        return JSON.stringify(redactData(res));
       }
 
       throw new Error(`Bridge kind desconocido: ${kind}`);
@@ -262,6 +312,33 @@ export async function runCodeMode(plusKernel, params = {}, ctx = {}) {
       }
     };
 
+    const sh = (cmd, opts = {}) => invoke("shortcut", "sh", "", { command: String(cmd || ""), ...(opts || {}) });
+    const pulse = (stepsOrCode, opts = {}) => {
+      const payload = Array.isArray(stepsOrCode)
+        ? { steps: stepsOrCode, ...(opts || {}) }
+        : typeof stepsOrCode === "string"
+        ? { code: stepsOrCode, ...(opts || {}) }
+        : { ...(stepsOrCode || {}), ...(opts || {}) };
+      return invoke("shortcut", "pulse", "", payload);
+    };
+    const video = {
+      direct: (timeline = {}) => invoke("shortcut", "video.direct", "", timeline || {}),
+      run: (codeOrOpts, opts = {}) => invoke("shortcut", "video.run", "", typeof codeOrOpts === "string" ? { code: codeOrOpts, ...(opts || {}) } : { ...(codeOrOpts || {}), ...(opts || {}) }),
+    };
+    const files = {
+      read: (p, opts = {}) => invoke("shortcut", "files.read", "", { path: String(p || ""), ...(opts || {}) }),
+      write: (p, content, opts = {}) => invoke("shortcut", "files.write", "", { path: String(p || ""), content: String(content ?? ""), ...(opts || {}) }),
+      list: (p = ".", opts = {}) => invoke("shortcut", "files.list", "", { path: String(p || "."), ...(opts || {}) }),
+    };
+    const help = (query = "", opts = {}) => invoke("shortcut", "help", "", { query: String(query || ""), include_dts: true, ...(opts || {}) });
+    const snippets = {
+      run: (name, input = {}) => invoke("shortcut", "snippets", "", { op: "run", name: String(name || ""), ...(input || {}) }),
+      list: () => invoke("shortcut", "snippets", "", { op: "list" }),
+      get: (name) => invoke("shortcut", "snippets", "", { op: "get", name: String(name || "") }),
+      save: (name, snippetCode, description = "") => invoke("shortcut", "snippets", "", { op: "save", name: String(name || ""), code: String(snippetCode || ""), description: String(description || "") }),
+      delete: (name) => invoke("shortcut", "snippets", "", { op: "delete", name: String(name || "") }),
+    };
+
     const console = {
       log: (...a) => __hostLog("log", a.map((x) => (typeof x === "string" ? x : _stringify(x))).join(" ")),
       warn: (...a) => __hostLog("warn", a.map((x) => (typeof x === "string" ? x : _stringify(x))).join(" ")),
@@ -270,9 +347,9 @@ export async function runCodeMode(plusKernel, params = {}, ctx = {}) {
     const sleep = (ms) => invoke("sleep", ms, "", {});
     const session = {};
 
-    return async function runUserCode(zalvryx, z, desktop, console, sleep, session) {
+    return async function runUserCode(zalvryx, z, desktop, console, sleep, session, sh, pulse, video, files, help, snippets) {
       "use strict";\n`;
-  const vmSuffix = `\n    }.bind(null, zalvryx, zalvryx, desktop, console, sleep, session);
+  const vmSuffix = `\n    }.bind(null, zalvryx, zalvryx, desktop, console, sleep, session, sh, pulse, video, files, help, snippets);
   })`;
   const prefixLineCount = vmPrefix.split("\n").length - 1;
 
@@ -303,6 +380,14 @@ export async function runCodeMode(plusKernel, params = {}, ctx = {}) {
     });
     const shaped = shapeOutput(rawResult, maxOutputChars);
 
+    const data = {
+      result: shaped.shaped,
+      logs,
+    };
+    if (collectedImages.length > 0) {
+      data._mcp_images = collectedImages;
+    }
+
     return {
       ok: true,
       success: true,
@@ -310,10 +395,7 @@ export async function runCodeMode(plusKernel, params = {}, ctx = {}) {
       action: "execute",
       duration_ms: Date.now() - started,
       metrics: { calls_used: callCount, max_calls: maxCalls, output_chars: shaped.output_chars, truncated: shaped.truncated },
-      data: {
-        result: shaped.shaped,
-        logs,
-      },
+      data,
       error: null,
     };
   } catch (err) {
@@ -389,7 +471,11 @@ export function runCodeSearch(plusKernel, params = {}) {
     success: true,
     domain: "Code",
     action: "search",
-    data: searchCatalogDts(plusKernel, params.query || params.q || "", params.limit || 25),
+    data: searchCatalogDts(plusKernel, params.query || params.q || "", {
+      limit: params.limit || 15,
+      include_dts: params.include_dts !== false,
+      max_chars: params.max_chars || 3500,
+    }),
     error: null,
   };
 }

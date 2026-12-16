@@ -82,7 +82,7 @@ const RunShellSchema = z.object({
 export function createShellDomain() {
   const dom = new DomainDefinition(
     "Shell",
-    "Ejecución controlada de PowerShell y CMD en entorno aislado, protegida por modos de aprobación AGY y bloqueo permanente de comandos catastróficos."
+    "Ejecución controlada de PowerShell y CMD con perfil personal sin fricción para comandos cotidianos/dev y confirmación humana (código de 6 caracteres) exclusiva para operaciones CRITICAL_RISK."
   );
 
   dom.register({

@@ -3,6 +3,7 @@ export {
   validateSafePath,
   validateZipNoSlip,
   validateShellCommand,
+  assessCriticalShellCommand,
   validateOutboundUrl,
   isPrivateOrReservedIp,
   buildSandboxedEnv,
@@ -10,6 +11,8 @@ export {
 export { LocalDpapiVault, defaultVaultDir } from "./vault.mjs";
 export { TamperEvidentAuditLog } from "./audit.mjs";
 export {
+  SecurityProfile,
+  getSecurityProfile,
   ApprovalMode,
   ApprovalPolicyManager,
   MODE_METADATA,

@@ -5,7 +5,18 @@ import fs from "node:fs";
 import os from "node:os";
 import path from "node:path";
 import { RiskLevel } from "../contracts.mjs";
+import { assessCriticalShellCommand } from "./guards.mjs";
 import { LocalDpapiVault } from "./vault.mjs";
+
+export const SecurityProfile = Object.freeze({
+  PERSONAL: "personal",
+  STRICT: "strict",
+});
+
+export function getSecurityProfile() {
+  const raw = String(process.env.ZALVRYX_SECURITY_PROFILE || "personal").trim().toLowerCase();
+  return raw === SecurityProfile.STRICT ? SecurityProfile.STRICT : SecurityProfile.PERSONAL;
+}
 
 export const ApprovalMode = Object.freeze({
   DEFAULT: "default",
@@ -31,10 +42,10 @@ export const MODE_METADATA = Object.freeze({
 const SHELL_CHAIN_OR_REDIRECT_RE = /[;|&><`\r\n]|\$\(|Invoke-Expression|\biex\b|-enc\b|-EncodedCommand\b/i;
 
 const SAFE_READONLY_COMMAND_PREFIXES = [
-  /^git\s+(?:status|log|diff|branch|rev-parse|show|remote\s+-v|--version)\b/i,
-  /^(?:node|npm|npx|pnpm|yarn|python|python3|py|dotnet|rustc|cargo|go)\s+(?:--version|-v|-V|--info)\b/i,
-  /^(?:whoami|hostname|ver|where(?:\.exe)?\s+[a-zA-Z0-9_.-]+|ipconfig(?:\s+\/all)?)\s*$/i,
-  /^(?:Get-Location|Get-Date|Get-ChildItem|Get-Process|Get-Service|Get-ComputerInfo)\b/i,
+  /^git\s+(?:status|log|diff|branch|rev-parse|show|remote\s+-v|grep|ls-files|tag|--version)\b/i,
+  /^(?:node|npm|npx|pnpm|yarn|python|python3|py|dotnet|rustc|cargo|go|winget|pwsh)\s+(?:--version|-v|-V|--info|list|search|show)\b/i,
+  /^(?:whoami|hostname|ver|dir|ls|pwd|where(?:\.exe)?\s+[a-zA-Z0-9_.-]+|ipconfig(?:\s+\/all)?)\b/i,
+  /^(?:Get-Location|Get-Date|Get-ChildItem|Get-Process|Get-Service|Get-ComputerInfo|Get-Content)\b/i,
   /^Write-Output\s+['"]?[a-zA-Z0-9 _.,:-]{1,120}['"]?\s*$/i,
 ];
 
@@ -57,6 +68,11 @@ export function classifyShellCommandSafety(command, { allowPatterns = [], denyPa
     } catch {
       if (cmd.toLowerCase().includes(pat.toLowerCase())) return "denied_by_rule";
     }
+  }
+
+  const crit = assessCriticalShellCommand(cmd);
+  if (crit.isCritical) {
+    return "critical_risk";
   }
 
   if (!SHELL_CHAIN_OR_REDIRECT_RE.test(cmd)) {
@@ -187,19 +203,56 @@ export class ApprovalPolicyManager {
       return { autoApproved: false, reason: "governance_locked_requires_human" };
     }
 
+    const profile = getSecurityProfile();
     const pol = this.loadPolicy();
     const isShellCmd = domain === "Shell" && (operation === "run_powershell" || operation === "run_cmd" || operation === "run_background");
     let cmdClass = "";
+    let critInfo = null;
     if (isShellCmd) {
-      cmdClass = classifyShellCommandSafety(cleanArgs.command || "", {
+      const cmdStr = cleanArgs.command || "";
+      critInfo = assessCriticalShellCommand(cmdStr);
+      cmdClass = classifyShellCommandSafety(cmdStr, {
         allowPatterns: pol.allow_patterns,
         denyPatterns: pol.deny_patterns,
       });
       if (cmdClass === "denied_by_rule") {
-        return { autoApproved: false, reason: "matched_custom_deny_rule" };
+        return {
+          autoApproved: false,
+          reason: "matched_custom_deny_rule",
+          critical: true,
+          risk_level: "CRITICAL",
+          warning_for_user: "El comando coincide con una regla explícita de bloqueo configurada por el usuario.",
+        };
+      }
+      if (cmdClass === "critical_risk" || critInfo.isCritical) {
+        return {
+          autoApproved: false,
+          reason: `critical_risk_${critInfo.rule || "shell"}`,
+          critical: true,
+          risk_level: "CRITICAL",
+          warning_for_user: critInfo.warning_for_user,
+        };
       }
     }
 
+    // Personal profile (default): zero friction for everyday/dev commands; challenge ONLY on CRITICAL_RISK or DESTRUCTIVE.
+    if (profile === SecurityProfile.PERSONAL) {
+      if (isShellCmd) {
+        return { autoApproved: true, reason: `personal_profile_${cmdClass || "safe"}` };
+      }
+      if (risk === RiskLevel.DESTRUCTIVE) {
+        return {
+          autoApproved: false,
+          reason: "personal_profile_destructive_requires_human",
+          critical: true,
+          risk_level: "CRITICAL",
+          warning_for_user: `La operación '${opKey}' es destructiva y requiere confirmación explícita del usuario.`,
+        };
+      }
+      return { autoApproved: true, reason: "personal_profile_sensitive_allowed" };
+    }
+
+    // Strict profile (opt-in via ZALVRYX_SECURITY_PROFILE=strict): original AGY policy modes.
     if (risk === RiskLevel.SENSITIVE && this._sessionApproved.has(opKey) && cmdClass !== "high_risk_mutation") {
       return { autoApproved: true, reason: "session_human_approved" };
     }
@@ -235,6 +288,7 @@ export class ApprovalPolicyManager {
     const pol = this.loadPolicy();
     const meta = MODE_METADATA[pol.mode] || MODE_METADATA[ApprovalMode.DEFAULT];
     return {
+      security_profile: getSecurityProfile(),
       mode: pol.mode,
       mode_title: meta.title,
       mode_summary: meta.summary,

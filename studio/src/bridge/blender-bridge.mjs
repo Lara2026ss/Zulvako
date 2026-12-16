@@ -216,6 +216,10 @@ export class BlenderBridge {
     return null;
   }
 
+  resolveBlenderPath() {
+    return this.findExecutable()?.path || null;
+  }
+
   getVersion(found) {
     if (!found?.path) return null;
     if (found.isStoreLauncher || /blender-launcher\.exe$/i.test(found.path)) {
