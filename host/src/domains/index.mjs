@@ -4,7 +4,6 @@ import { createCreativeDomain } from "./creative.mjs";
 import { createDevDomain } from "./dev.mjs";
 import { createDocumentsDomain } from "./documents.mjs";
 import { createFilesDomain } from "./files.mjs";
-import { createGuideDomain } from "./guide.mjs";
 import { createHostsDomain } from "./hosts.mjs";
 import { createLinkedInDomain } from "./linkedin.mjs";
 import { createNetworkDomain } from "./network.mjs";
@@ -27,7 +26,6 @@ export const CANONICAL_DOMAINS = [
   "Dev",
   "Shortcuts",
   "Orbit",
-  "Guide",
   "Security",
   "WindowControl",
   "Workflows",
@@ -47,7 +45,6 @@ export function registerAllDomains(engine) {
     createDevDomain,
     createShortcutsDomain,
     createOrbitDomain,
-    createGuideDomain,
     createSecurityDomain,
     createWindowControlDomain,
     createWorkflowsDomain,

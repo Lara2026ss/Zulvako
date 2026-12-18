@@ -2,7 +2,6 @@ import { registerCoreDomains } from "./core-domains.mjs";
 import { registerWorldDomains } from "./world-domains.mjs";
 import { registerExpertDomains } from "./expert-domains.mjs";
 import { registerBlenderDomains } from "./blender-domains.mjs";
-import { registerGuideDomain } from "./guide-domain.mjs";
 import { registerVideoEditorDomain } from "./video-editor-domain.mjs";
 import { registerTikTokPipelineDomain } from "./tiktok-pipeline-domain.mjs";
 import { registerAnimationFacialDomains } from "./animation-facial-domain.mjs";
@@ -37,7 +36,6 @@ export function registerAllDomains(kernel) {
   registerWorldDomains(kernel);
   registerExpertDomains(kernel);
   registerBlenderDomains(kernel);
-  registerGuideDomain(kernel);
   registerVideoEditorDomain(kernel);
   registerTikTokPipelineDomain(kernel);
   registerAnimationFacialDomains(kernel);
@@ -78,7 +76,7 @@ export function registerAllDomains(kernel) {
     name: "StudioPipeline",
     description:
       "Pipeline unificado Blender ↔ Roblox Studio + Guía/Doctor MCP + TTS gratuito ($0), diálogo expresivo por beats con emociones/SFX/ASS (generate_expressive_dialogue) y orquestación completa de TikTok/Shorts (build_tiktok_short).",
-    subdomains: ["Pipeline", "Guide", "TikTokPipeline", "ScreenSim", "MotionWeb"],
+    subdomains: ["Pipeline", "TikTokPipeline", "ScreenSim", "MotionWeb"],
     includeStudioRoutingParams: true,
   });
 }

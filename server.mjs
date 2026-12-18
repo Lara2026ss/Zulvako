@@ -1,6 +1,6 @@
 #!/usr/bin/env node
 /**
- * ZALVRYX PLUS v7.5.0 — UNIFIED MCP SERVER
+ * ZALVRYX PLUS v8.0.0 — UNIFIED MCP SERVER
  * Pure Cloudflare Code Mode by default (2 tools: search + execute, >90% token reduction),
  * with opt-in compact (4 tools) and full (9 Mega-Domains) modes via ZALVRYX_TOOL_MODE.
  */
@@ -156,6 +156,12 @@ export async function createPlusServer(options = {}) {
         mimeType: "application/json",
         description: "Metadatos en vivo de sesiones efímeras en RAM (session_id, keys_count, bytes_used, ttl_left_sec; sin valores crudos).",
       },
+      {
+        uri: "zalvryx://plugins/loaded",
+        name: "Zalvryx Loaded User Plugins",
+        mimeType: "application/json",
+        description: "Plugins ESM de usuario cargados desde ZALVRYX_PLUGINS_DIR o ~/.zalvryx/plugins y reporte de fallos aislados.",
+      },
     ],
   }));
 
@@ -219,6 +225,9 @@ export async function createPlusServer(options = {}) {
     }
     if (uri === "zalvryx://sessions/active") {
       return { contents: [{ uri, mimeType: "application/json", text: JSON.stringify(kernel.sessionStore.listActiveMetadata(), null, 2) }] };
+    }
+    if (uri === "zalvryx://plugins/loaded") {
+      return { contents: [{ uri, mimeType: "application/json", text: JSON.stringify(kernel.getPluginsMetadata(), null, 2) }] };
     }
     const jobMatch = uri.match(/^zalvryx:\/\/jobs\/([^/]+)$/);
     if (jobMatch) {

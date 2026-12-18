@@ -194,14 +194,15 @@ export async function runCodeMode(plusKernel, params = {}, ctx = {}) {
     }
 
     const execPromise = (async () => {
-      if (kind === "zalvryx") {
+      if (kind === "zalvryx" || kind === "plugin") {
         const domainName = String(arg1 || "");
         const actionName = String(arg2 || "");
         const spec = plusKernel.domains.get(domainName);
-        if (!spec) {
-          const suggestions = suggestClosest(domainName, plusKernel.domains.keys());
+        if (!spec || (kind === "plugin" && !spec.isPlugin)) {
+          const candidates = kind === "plugin" ? plusKernel.plugins.keys() : plusKernel.domains.keys();
+          const suggestions = suggestClosest(domainName, candidates);
           throw new Error(
-            `Dominio desconocido '${domainName}'.${suggestions.length ? ` ¿Quisiste decir: ${suggestions.join(", ")}?` : ""}`
+            `${kind === "plugin" ? "Plugin" : "Dominio"} desconocido '${domainName}'.${suggestions.length ? ` ¿Quisiste decir: ${suggestions.join(", ")}?` : ""}`
           );
         }
         const preCheck = validateActionArgs(plusKernel, domainName, actionName, parsedArgs);
@@ -388,6 +389,18 @@ export async function runCodeMode(plusKernel, params = {}, ctx = {}) {
       }
     });
 
+    const plugins = new _Proxy({}, {
+      get(_t, plugName) {
+        const p = String(plugName);
+        return new _Proxy({}, {
+          get(_t2, act) {
+            const a = String(act);
+            return (args = {}) => invoke("plugin", p, a, args);
+          }
+        });
+      }
+    });
+
     const desktop = {
       status: () => invoke("desktop", "status", "", {}),
       windows: (titleFilter = "") => invoke("desktop", "windows", "", { titleFilter }),
@@ -474,9 +487,9 @@ export async function runCodeMode(plusKernel, params = {}, ctx = {}) {
     const sleep = (ms) => invoke("sleep", ms, "", {});
     const session = {};
 
-    return async function runUserCode(zalvryx, z, desktop, console, sleep, session, sh, pulse, video, files, help, snippets, jobs, state, browser) {
+    return async function runUserCode(zalvryx, z, desktop, console, sleep, session, sh, pulse, video, files, help, snippets, jobs, state, browser, plugins) {
       "use strict";\n`;
-  const vmSuffix = `\n    }.bind(null, zalvryx, zalvryx, desktop, console, sleep, session, sh, pulse, video, files, help, snippets, jobs, state, browser);
+  const vmSuffix = `\n    }.bind(null, zalvryx, zalvryx, desktop, console, sleep, session, sh, pulse, video, files, help, snippets, jobs, state, browser, plugins);
   })`;
   const prefixLineCount = vmPrefix.split("\n").length - 1;
 

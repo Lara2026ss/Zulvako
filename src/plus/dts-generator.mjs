@@ -7,104 +7,7 @@
 
 import { SIMPLE_ACTIONS } from "./simple-actions.mjs";
 import { PULSE_X_ACTIONS } from "./pulse-x-domain.mjs";
-
-const SYNONYM_GROUPS = [
-  ["git", "status", "diff", "commit", "branch", "repo", "repositorio", "cambios", "git_inspect", "inspect_git_repo", "terminal", "shell", "run"],
-  ["pantalla", "screen", "click", "clic", "ventana", "window", "windows", "ui", "desktop", "escritorio", "automatizar", "teclado", "mouse", "pulse", "pulse_run", "pulse_see", "pulse_act", "snapshot", "capture", "captura", "ocr", "click_text", "texto"],
-  ["editar", "edit", "video", "clip", "mp4", "render", "remotion", "short", "tiktok", "subtitulos", "subtitles", "srt", "audio", "foley", "bgm", "timeline", "direct_video", "video_run", "edit_patch", "quick_edit", "quick_short", "render_vector", "voz", "voice", "tts", "narracion", "voice_synthesize", "cache", "cache_stats", "cache_clear", "camara", "camera", "zoom", "screencast", "pulse_to_camera", "diff", "codigo", "code_diff", "diagrama", "flujo", "diagram_flow", "recibo", "receipt_scroll", "subtitle_burner"],
-  ["archivo", "archivos", "file", "files", "leer", "read", "escribir", "write", "carpeta", "folder", "dir", "ls", "quick_read", "quick_write", "list_dir", "read_text", "write_text", "docx", "pdf", "xlsx", "excel", "word"],
-  ["comando", "command", "cmd", "powershell", "pwsh", "shell", "terminal", "ejecutar", "exec", "sh", "npm", "node", "python", "dotnet", "winget", "build", "test", "run", "run_powershell", "run_cmd", "run_bg", "project_check"],
-  ["blender", "3d", "modelo", "model", "escena", "scene", "material", "pbr", "mesh", "animacion", "animate", "quick_scene", "quick_model", "quick_animate", "quick_render"],
-  ["roblox", "robloxstudio", "luau", "studio", "script", "scripts", "terreno", "terrain", "part", "instances", "pipeline"],
-  ["sistema", "system", "ram", "cpu", "memoria", "memory", "telemetria", "telemetry", "proceso", "procesos", "process", "portapapeles", "clipboard", "get_telemetry", "list_processes", "get_clipboard"],
-  ["juegos", "juego", "game", "games", "gog", "mod", "mods", "steam", "load_order"],
-  ["doctor", "diagnostico", "diagnose", "salud", "health", "estado", "status", "overview", "recipes", "recetas", "pulse_service"],
-  ["web", "http", "https", "dns", "red", "network", "navegador", "browser", "chrome", "edge", "cdp", "dom", "pagina", "page", "orbit", "linkedin", "conexion", "connection", "test_connection", "dns_resolve", "cdp_status", "cdp_dom", "cdp_open", "cdp_click", "cdp_fill", "cdp_eval", "cdp_screenshot"],
-  ["codigo", "code", "snippet", "snippets", "macro", "batch", "describe", "search", "execute", "help", "sesion", "session", "memoria", "memory", "estado", "state"],
-];
-
-const RUNTIME_HELPERS = [
-  {
-    domain: "Runtime",
-    action: "sh",
-    description: "Atajo de primera clase en execute: ejecuta comandos en Terminal.run (soporta Promise.all).",
-    tags: ["terminal", "shell", "git", "status", "npm", "node", "python", "dotnet", "pwsh", "dir", "ls", "cmd", "comando"],
-    dts: "sh(command: string, opts?: { cwd?: string; shell?: 'powershell'|'cmd'; timeout_sec?: number; dry_run?: boolean }): Promise<Envelope>;",
-    example: 'const res = await sh("git status --short");',
-  },
-  {
-    domain: "Runtime",
-    action: "pulse",
-    description: "Atajo de primera clase en execute: ejecuta ráfagas Pulse X en 2º plano con auto-arranque transparente.",
-    tags: ["pantalla", "screen", "click", "clic", "ventana", "window", "ui", "desktop", "pulse_run", "automatizar"],
-    dts: "pulse(stepsOrCode: PulseStep[] | string, opts?: { task_label?: string; hud?: boolean; capture_at_end?: boolean }): Promise<Envelope>;",
-    example: 'const res = await pulse([{ verb: "attach", window_title: "Bloc" }, { verb: "read" }]);',
-  },
-  {
-    domain: "Runtime",
-    action: "desktop",
-    description: "SDK fluido de escritorio en 2º plano (status, windows, launch, close, captureScreen, window(sel)) con auto-arranque Pulse X.",
-    tags: ["pantalla", "screen", "click", "ventana", "window", "desktop", "pulse_see", "pulse_act", "captura"],
-    dts: "declare const desktop: { status(): Promise<any>; windows(filter?: string): Promise<any>; launch(exe: string, opts?: any): Promise<any>; captureScreen(opts?: any): Promise<any>; window(sel: string | number): WindowHandle };",
-    example: 'const wins = await desktop.windows();',
-  },
-  {
-    domain: "Runtime",
-    action: "video",
-    description: "Atajo de primera clase en execute para Video Director: video.direct(timeline), video.run(code), video.voice(opts) y video.pulseToCamera(trace, opts).",
-    tags: ["editar", "video", "mp4", "render", "remotion", "direct_video", "video_run", "short", "foley", "voz", "tts", "narracion", "subtitulos", "srt", "cache", "camara", "zoom", "screencast"],
-    dts: "declare const video: { direct(timeline: Record<string, unknown>): Promise<Envelope>; run(code: string, opts?: Record<string, unknown>): Promise<Envelope>; voice(opts: { text: string; provider?: 'auto'|'sapi'|'edge-tts'|'mock'; voice?: string; rate?: number; marker_words?: Record<string, string>; no_cache?: boolean }): Promise<Envelope>; pulseToCamera(trace: Record<string, unknown>, opts?: { zoom?: number; min_step_sec?: number }): Promise<Envelope> };",
-    example: 'const v = await video.voice({ text: "Hola mundo", provider: "sapi", marker_words: { hi: "Hola" } });',
-  },
-  {
-    domain: "Runtime",
-    action: "files",
-    description: "Atajo de primera clase en execute para archivos: files.read(p), files.write(p, content), files.list(p).",
-    tags: ["archivo", "file", "files", "leer", "escribir", "read", "write", "list", "carpeta", "dir", "ls"],
-    dts: "declare const files: { read(path: string, opts?: any): Promise<Envelope>; write(path: string, content: string, opts?: any): Promise<Envelope>; list(path?: string, opts?: any): Promise<Envelope> };",
-    example: 'const pkg = await files.read("package.json");',
-  },
-  {
-    domain: "Runtime",
-    action: "help",
-    description: "Busca acciones y firmas .d.ts directamente desde dentro del código en execute.",
-    tags: ["search", "buscar", "ayuda", "help", "dts", "describe"],
-    dts: "help(query: string, opts?: { limit?: number; include_dts?: boolean; max_chars?: number }): Promise<Envelope>;",
-    example: 'const docs = await help("git status");',
-  },
-  {
-    domain: "Runtime",
-    action: "snippets",
-    description: "Ejecuta, lista o guarda macros JS reutilizables desde execute: snippets.run(name, input), snippets.list(), snippets.save(...).",
-    tags: ["snippet", "snippets", "macro", "reutilizar"],
-    dts: "declare const snippets: { run(name: string, input?: Record<string, unknown>): Promise<Envelope>; list(): Promise<Envelope>; save(name: string, code: string, description?: string): Promise<Envelope> };",
-    example: 'await snippets.run("health_snapshot");',
-  },
-  {
-    domain: "Runtime",
-    action: "jobs",
-    description: "JobManager asíncrono para tareas largas (Remotion/Blender): jobs.start(domain, action, args, label), status(id), list(), logs(id), cancel(id).",
-    tags: ["jobs", "job", "async", "cancel", "status", "logs", "background", "remotion", "blender"],
-    dts: "declare const jobs: { start(domain: string, action: string, args?: Record<string, unknown>, label?: string): Promise<{ ok: boolean; job_id: string; status: string }>; status(id: string): Promise<any>; list(): Promise<any>; logs(id: string): Promise<any>; cancel(id: string): Promise<any> };",
-    example: 'const j = await jobs.start("Video", "direct_video", { preview: false, scenes: [...] }, "master");',
-  },
-  {
-    domain: "Runtime",
-    action: "state",
-    description: "Memoria efímera en RAM entre llamadas execute (pasando session_id; si se omite usa estado temporal de un turno): state.set/get/del/keys/clear/stats.",
-    tags: ["state", "estado", "session", "sesion", "memoria", "memory", "ram", "cache"],
-    dts: "declare const state: { set(key: string, value: unknown): Promise<{ ok: boolean; bytes: number }>; get<T = unknown>(key: string, fallback?: T): Promise<T>; del(key: string): Promise<{ ok: boolean; deleted: boolean }>; keys(): Promise<string[]>; clear(): Promise<{ ok: boolean }>; stats(): Promise<{ session_id: string; keys_count: number; bytes_used: number; ttl_left_sec: number; ephemeral_turn?: boolean }> };",
-    example: 'await state.set("step", 1); const v = await state.get("step");',
-  },
-  {
-    domain: "Runtime",
-    action: "browser",
-    description: "Conector Chrome/Edge CDP nativo sin Playwright (loopback-only): browser.status/launch/targets/open/dom/click/fill/eval/screenshot.",
-    tags: ["browser", "navegador", "chrome", "edge", "cdp", "dom", "pagina", "web", "shadow", "screenshot"],
-    dts: "declare const browser: { status(opts?: { port?: number }): Promise<any>; launch(opts?: { browser?: 'edge'|'chrome'; port?: number; url?: string; profile_dir?: string }): Promise<any>; targets(opts?: { port?: number }): Promise<any>; open(opts: { url: string; target_id?: string; new_tab?: boolean; wait_ms?: number; port?: number }): Promise<any>; dom(opts?: { selector?: string; max_chars?: number; target_id?: string; port?: number }): Promise<any>; click(opts: { selector?: string; text?: string; target_id?: string; port?: number }): Promise<any>; fill(opts: { selector: string; value: string; press_enter?: boolean; target_id?: string; port?: number }): Promise<any>; eval(opts: { expr: string; target_id?: string; await_promise?: boolean; port?: number }): Promise<any>; screenshot(opts?: { target_id?: string; full_page?: boolean; port?: number }): Promise<any> };",
-    example: 'const d = await browser.dom({ port: 9222 });',
-  },
-];
+import { SYNONYM_GROUPS, RUNTIME_HELPERS } from "./dts-synonyms.mjs";
 
 function normalizeText(str) {
   return String(str || "")
@@ -186,6 +89,18 @@ function safeIdent(name) {
 function getActionMeta(plusKernel, domainName, actionName) {
   const spec = plusKernel.domains.get(domainName);
   if (!spec) return { description: "", aliases: [], tags: [] };
+
+  if (spec.isPlugin && plusKernel.plugins?.has(domainName)) {
+    const plug = plusKernel.plugins.get(domainName);
+    const act = plug.actions[actionName];
+    if (act) {
+      return {
+        description: act.description || "",
+        aliases: [],
+        tags: ["plugin", domainName.toLowerCase()],
+      };
+    }
+  }
 
   if (domainName === "Workspace" && PULSE_X_ACTIONS[actionName]) {
     return {
@@ -274,6 +189,21 @@ export function buildActionDtsLine(plusKernel, domainName, actionName) {
   const spec = plusKernel.domains.get(domainName);
   if (!spec) return null;
 
+  if (spec.isPlugin && plusKernel.plugins?.has(domainName)) {
+    const plug = plusKernel.plugins.get(domainName);
+    const act = plug.actions[actionName];
+    if (act) {
+      const entries = Object.entries(act.params || {});
+      const fields = entries.map(([k, pDef]) => {
+        const t = typeof pDef === "object" && pDef ? (pDef.type || "unknown") : "unknown";
+        const opt = typeof pDef === "object" && pDef?.required ? "" : "?";
+        return `${k}${opt}: ${t}`;
+      });
+      const sig = fields.length > 0 ? `args: { ${fields.join("; ")} }` : "args?: Record<string, unknown>";
+      return `/** [plugin:${plug.name}@${plug.version} ${act.risk}] ${act.description.slice(0, 110)} */\n${safeIdent(actionName)}(${sig}): Promise<Envelope>;`;
+    }
+  }
+
   if (domainName === "Workspace" && PULSE_X_ACTIONS[actionName]) {
     const sigMap = {
       pulse_run: "(args: { code?: string; steps?: Array<{ verb?: 'launch'|'attach'|'find'|'click'|'click_text'|'double_click'|'right_click'|'fill'|'type'|'hotkey'|'scroll'|'wait_until'|'assert'|'read'|'close'; [k: string]: unknown }>; window_title?: string; hwnd?: number; hud?: boolean; capture_at_end?: boolean; screenshot_on_fail?: boolean; timeout_ms?: number }) => Promise<PulseRunResult>",
@@ -290,6 +220,10 @@ export function buildActionDtsLine(plusKernel, domainName, actionName) {
       return `/** Compila TimelineProjectV7 -> Remotion 1080p60/preview + TTS word-sync + Auto-Foley + -14 LUFS + 11 primitivas (incl. code_diff, diagram_flow, receipt_scroll, subtitle_burner) */\ndirect_video(args: { style?: 'editorial-explainer'|'kinetic-short'|'dev-screencast-pro'|'documentary-clean'|'product-showcase'; preview?: boolean; no_cache?: boolean; contact_sheet?: boolean; output_path?: string; markers?: Record<string, number>; srt_path?: string; audio?: { voice_path?: string; voice_script?: string | { text: string; provider?: 'auto'|'sapi'|'edge-tts'|'mock'; voice?: string; rate?: number; marker_words?: Record<string, string> }; subtitles?: boolean; music_mood?: string; auto_foley?: boolean; target_lufs?: number }; scenes: Array<{ id?: string; type?: 'chapter_card'|'wireframe_app'|'odometer_counter'|'waffle_chart'|'bar_chart'|'callout_chip'|'stamp_badge'|'cutaway_frame'|'code_diff'|'diagram_flow'|'receipt_scroll'|'subtitle_burner'; duration_sec: number; chapter_card?: { number: string; title: string; subtitle?: string }; camera_keyframes?: Array<{ at_sec: number; zoom?: number; x?: number; y?: number }>; elements?: Array<{ kind: 'chapter_card'|'wireframe_app'|'odometer'|'waffle_chart'|'bar_chart'|'callout_chip'|'stamp'|'cutaway_frame'|'code_diff'|'diagram_flow'|'receipt_scroll'|'subtitle_burner'|'svg'|'screencast'; at_sec?: number; at_marker?: string; dur_sec?: number; sfx?: string; x?: number; y?: number; props?: Record<string, unknown> }> }> }): Promise<Envelope>;`;
     }
     return `/** ${simpleMap[actionName].description.slice(0, 120)} */\n${safeIdent(actionName)}(args?: Record<string, unknown>): Promise<Envelope>;`;
+  }
+
+  if (domainName === "Guide" && actionName === "plugins") {
+    return `/** Administra plugins ESM de usuario (list, reload en caliente, scaffold). */\nplugins(args?: { op?: 'list'|'reload'|'scaffold'; name?: string; target_dir?: string; overwrite?: boolean }): Promise<Envelope>;`;
   }
 
   if (domainName === "Code") {
@@ -632,6 +566,32 @@ export function validateActionArgs(plusKernel, domainName, actionName, args) {
   const obj = args || {};
   const spec = plusKernel.domains.get(domainName);
   if (!spec) return { ok: true };
+
+  // 0. User plugin explicit required params
+  if (spec.isPlugin && plusKernel.plugins?.has(domainName)) {
+    const act = plusKernel.plugins.get(domainName).actions[actionName];
+    if (act && act.params && typeof act.params === "object") {
+      const missing = [];
+      for (const [k, pDef] of Object.entries(act.params)) {
+        if (typeof pDef === "object" && pDef?.required && (obj[k] === undefined || obj[k] === "")) {
+          missing.push(k);
+        }
+      }
+      if (missing.length > 0) {
+        return {
+          ok: false,
+          error: {
+            code: "INVALID_ARGUMENT",
+            message: `Faltan parámetros requeridos en ${domainName}.${actionName}: ${missing.join(", ")}.`,
+            missing_fields: missing,
+            dts: buildActionDtsLine(plusKernel, domainName, actionName) || "",
+            hint: `Usa: ${buildUsageExample(domainName, actionName)}`,
+          },
+        };
+      }
+    }
+    return { ok: true };
+  }
 
   // 1. Known simple-action required groups (any alias in each group satisfies it)
   const knownGroups = KNOWN_REQUIRED_ALIASES[`${domainName}.${actionName}`];
