@@ -42,7 +42,7 @@ test("Guide, Workspace quick_read, Terminal and Web routing work cleanly", async
   try {
     const ov = await kernel.execute("Guide", { action: "overview" });
     assert.equal(ov.ok, true);
-    assert.equal(ov.data.version, "7.3.0");
+    assert.equal(ov.data.version, "7.4.0");
     assert.equal(ov.data.domains.length, 9);
 
     const exPulse = await kernel.execute("Guide", { action: "explain", operation: "pulse_run" });
@@ -87,11 +87,19 @@ test("MCP Protocol v7.3: Resources, Resource Templates (jobs/snippets), Prompts,
     // 1. Static Resources
     const resList = await client.listResources();
     const uris = resList.resources.map((r) => r.uri);
-    for (const u of ["zalvryx://plus/overview", "zalvryx://pulse/windows", "zalvryx://security/status", "zalvryx://jobs/active"]) {
+    for (const u of ["zalvryx://plus/overview", "zalvryx://pulse/windows", "zalvryx://security/status", "zalvryx://jobs/active", "zalvryx://sessions/active"]) {
       assert.ok(uris.includes(u), `Missing resource ${u}`);
     }
     const ov = JSON.parse((await client.readResource({ uri: "zalvryx://plus/overview" })).contents[0].text);
-    assert.equal(ov.version, "7.3.0");
+    assert.equal(ov.version, "7.4.0");
+    const sessRes = JSON.parse((await client.readResource({ uri: "zalvryx://sessions/active" })).contents[0].text);
+    assert.equal(sessRes.ok, true);
+    assert.ok(Array.isArray(sessRes.sessions));
+
+    const srCdp = await kernel.execute("search", { query: "chrome dom" });
+    assert.ok(srCdp.data.dts.includes("declare const browser") || srCdp.data.dts.includes("cdp_dom"));
+    const srState = await kernel.execute("search", { query: "session state" });
+    assert.ok(srState.data.dts.includes("declare const state"));
     const sec = JSON.parse((await client.readResource({ uri: "zalvryx://security/status" })).contents[0].text);
     assert.equal(sec.critical_guards_active, true);
 

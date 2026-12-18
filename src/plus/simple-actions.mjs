@@ -7,6 +7,7 @@ import path from "node:path";
 import net from "node:net";
 import { VIDEO_CRAFT_ACTIONS } from "./video-craft-engine.mjs";
 import { directEditorialVideo } from "./video-director.mjs";
+import { CDP_ACTIONS } from "./cdp-bridge.mjs";
 
 function okEnvelope(domain, action, data) {
   return { ok: true, success: true, domain, action, operation: action, data, error: null };
@@ -321,6 +322,7 @@ export const SIMPLE_ACTIONS = {
   },
 
   Web: {
+    ...CDP_ACTIONS,
     test_connection: {
       description: "Prueba rápida de conectividad TCP o HTTP/HTTPS (url o host+port) devolviendo latencia en ms y estado.",
       handler: async (_engines, params) => {

@@ -1,6 +1,6 @@
 #!/usr/bin/env node
 /**
- * ZALVRYX PLUS v7.3.0 — UNIFIED MCP SERVER
+ * ZALVRYX PLUS v7.4.0 — UNIFIED MCP SERVER
  * Pure Cloudflare Code Mode by default (2 tools: search + execute, >90% token reduction),
  * with opt-in compact (4 tools) and full (9 Mega-Domains) modes via ZALVRYX_TOOL_MODE.
  */
@@ -150,6 +150,12 @@ export async function createPlusServer(options = {}) {
         mimeType: "application/json",
         description: "Lista y estado en vivo de trabajos largos en JobManager.",
       },
+      {
+        uri: "zalvryx://sessions/active",
+        name: "Zalvryx Active Code Mode Sessions",
+        mimeType: "application/json",
+        description: "Metadatos en vivo de sesiones efímeras en RAM (session_id, keys_count, bytes_used, ttl_left_sec; sin valores crudos).",
+      },
     ],
   }));
 
@@ -210,6 +216,9 @@ export async function createPlusServer(options = {}) {
     }
     if (uri === "zalvryx://jobs/active") {
       return { contents: [{ uri, mimeType: "application/json", text: JSON.stringify(kernel.jobManager.list(), null, 2) }] };
+    }
+    if (uri === "zalvryx://sessions/active") {
+      return { contents: [{ uri, mimeType: "application/json", text: JSON.stringify(kernel.sessionStore.listActiveMetadata(), null, 2) }] };
     }
     const jobMatch = uri.match(/^zalvryx:\/\/jobs\/([^/]+)$/);
     if (jobMatch) {

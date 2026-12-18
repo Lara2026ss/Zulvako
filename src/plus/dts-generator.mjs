@@ -19,8 +19,8 @@ const SYNONYM_GROUPS = [
   ["sistema", "system", "ram", "cpu", "memoria", "memory", "telemetria", "telemetry", "proceso", "procesos", "process", "portapapeles", "clipboard", "get_telemetry", "list_processes", "get_clipboard"],
   ["juegos", "juego", "game", "games", "gog", "mod", "mods", "steam", "load_order"],
   ["doctor", "diagnostico", "diagnose", "salud", "health", "estado", "status", "overview", "recipes", "recetas", "pulse_service"],
-  ["web", "http", "https", "dns", "red", "network", "navegador", "browser", "orbit", "linkedin", "conexion", "connection", "test_connection", "dns_resolve"],
-  ["codigo", "code", "snippet", "snippets", "macro", "batch", "describe", "search", "execute", "help"],
+  ["web", "http", "https", "dns", "red", "network", "navegador", "browser", "chrome", "edge", "cdp", "dom", "pagina", "page", "orbit", "linkedin", "conexion", "connection", "test_connection", "dns_resolve", "cdp_status", "cdp_dom", "cdp_open", "cdp_click", "cdp_fill", "cdp_eval", "cdp_screenshot"],
+  ["codigo", "code", "snippet", "snippets", "macro", "batch", "describe", "search", "execute", "help", "sesion", "session", "memoria", "memory", "estado", "state"],
 ];
 
 const RUNTIME_HELPERS = [
@@ -87,6 +87,22 @@ const RUNTIME_HELPERS = [
     tags: ["jobs", "job", "async", "cancel", "status", "logs", "background", "remotion", "blender"],
     dts: "declare const jobs: { start(domain: string, action: string, args?: Record<string, unknown>, label?: string): Promise<{ ok: boolean; job_id: string; status: string }>; status(id: string): Promise<any>; list(): Promise<any>; logs(id: string): Promise<any>; cancel(id: string): Promise<any> };",
     example: 'const j = await jobs.start("Video", "direct_video", { preview: false, scenes: [...] }, "master");',
+  },
+  {
+    domain: "Runtime",
+    action: "state",
+    description: "Memoria efímera en RAM entre llamadas execute (pasando session_id; si se omite usa estado temporal de un turno): state.set/get/del/keys/clear/stats.",
+    tags: ["state", "estado", "session", "sesion", "memoria", "memory", "ram", "cache"],
+    dts: "declare const state: { set(key: string, value: unknown): Promise<{ ok: boolean; bytes: number }>; get<T = unknown>(key: string, fallback?: T): Promise<T>; del(key: string): Promise<{ ok: boolean; deleted: boolean }>; keys(): Promise<string[]>; clear(): Promise<{ ok: boolean }>; stats(): Promise<{ session_id: string; keys_count: number; bytes_used: number; ttl_left_sec: number; ephemeral_turn?: boolean }> };",
+    example: 'await state.set("step", 1); const v = await state.get("step");',
+  },
+  {
+    domain: "Runtime",
+    action: "browser",
+    description: "Conector Chrome/Edge CDP nativo sin Playwright (loopback-only): browser.status/launch/targets/open/dom/click/fill/eval/screenshot.",
+    tags: ["browser", "navegador", "chrome", "edge", "cdp", "dom", "pagina", "web", "shadow", "screenshot"],
+    dts: "declare const browser: { status(opts?: { port?: number }): Promise<any>; launch(opts?: { browser?: 'edge'|'chrome'; port?: number; url?: string; profile_dir?: string }): Promise<any>; targets(opts?: { port?: number }): Promise<any>; open(opts: { url: string; target_id?: string; new_tab?: boolean; wait_ms?: number; port?: number }): Promise<any>; dom(opts?: { selector?: string; max_chars?: number; target_id?: string; port?: number }): Promise<any>; click(opts: { selector?: string; text?: string; target_id?: string; port?: number }): Promise<any>; fill(opts: { selector: string; value: string; press_enter?: boolean; target_id?: string; port?: number }): Promise<any>; eval(opts: { expr: string; target_id?: string; await_promise?: boolean; port?: number }): Promise<any>; screenshot(opts?: { target_id?: string; full_page?: boolean; port?: number }): Promise<any> };",
+    example: 'const d = await browser.dom({ port: 9222 });',
   },
 ];
 
@@ -585,4 +601,103 @@ export function describeTargetsDts(plusKernel, targetInput, { maxChars = 6000 } 
     char_count: blocks.join("\n\n").length,
     dts: blocks.join("\n\n"),
   };
+}
+
+const KNOWN_REQUIRED_ALIASES = {
+  "Workspace.quick_read": [["path", "file_path", "file"]],
+  "Workspace.quick_write": [["path", "file_path", "file"]],
+  "Terminal.run": [["command", "cmd", "script"]],
+  "Terminal.run_bg": [["command", "cmd"]],
+  "Terminal.job_stop": [["job_id", "id"]],
+  "Terminal.run_pipeline": [["steps"]],
+  "Code.execute": [["code", "script"]],
+  "Web.cdp_open": [["url"]],
+  "Web.cdp_fill": [["selector"]],
+  "Web.cdp_eval": [["expr", "expression"]],
+};
+
+export function validateActionArgs(plusKernel, domainName, actionName, args) {
+  if (args !== undefined && (args === null || typeof args !== "object" || Array.isArray(args))) {
+    const dts = buildActionDtsLine(plusKernel, domainName, actionName) || "";
+    return {
+      ok: false,
+      error: {
+        code: "INVALID_ARGUMENT",
+        message: `Los argumentos de ${domainName}.${actionName} deben ser un objeto JSON.`,
+        dts,
+        hint: `Usa: ${buildUsageExample(domainName, actionName)}`,
+      },
+    };
+  }
+  const obj = args || {};
+  const spec = plusKernel.domains.get(domainName);
+  if (!spec) return { ok: true };
+
+  // 1. Known simple-action required groups (any alias in each group satisfies it)
+  const knownGroups = KNOWN_REQUIRED_ALIASES[`${domainName}.${actionName}`];
+  if (knownGroups) {
+    const missing = [];
+    for (const group of knownGroups) {
+      if (!group.some((k) => obj[k] !== undefined && obj[k] !== "")) {
+        missing.push(group[0]);
+      }
+    }
+    if (missing.length > 0) {
+      return {
+        ok: false,
+        error: {
+          code: "INVALID_ARGUMENT",
+          message: `Faltan parámetros requeridos en ${domainName}.${actionName}: ${missing.join(", ")}.`,
+          missing_fields: missing,
+          dts: buildActionDtsLine(plusKernel, domainName, actionName) || "",
+          hint: `Usa: ${buildUsageExample(domainName, actionName)}`,
+        },
+      };
+    }
+    return { ok: true };
+  }
+
+  // 2. Host Zod schema required fields
+  let hostSub = null;
+  let hostOp = actionName;
+  if (spec.prefixMap) {
+    for (const [pfx, mapped] of Object.entries(spec.prefixMap)) {
+      if (actionName.startsWith(pfx)) {
+        hostSub = mapped;
+        hostOp = actionName.slice(pfx.length);
+        break;
+      }
+    }
+  }
+  const candidateHosts = hostSub ? [hostSub] : spec.hostDomains;
+  for (const hName of candidateHosts) {
+    const hd = plusKernel.hostEngine.domains.get(hName);
+    const opDef = hd?.operations.get(hostOp);
+    if (opDef?.inputSchema?._def?.typeName === "ZodObject") {
+      const shape = typeof opDef.inputSchema._def.shape === "function" ? opDef.inputSchema._def.shape() : opDef.inputSchema._def.shape;
+      const missing = [];
+      for (const [k, v] of Object.entries(shape || {})) {
+        const tn = v?._def?.typeName;
+        const isOpt = tn === "ZodOptional" || tn === "ZodDefault" || tn === "ZodNullable";
+        if (!isOpt && obj[k] === undefined) {
+          missing.push(k);
+        }
+      }
+      if (missing.length > 0) {
+        return {
+          ok: false,
+          error: {
+            code: "INVALID_ARGUMENT",
+            message: `Faltan parámetros requeridos en ${domainName}.${actionName}: ${missing.join(", ")}.`,
+            missing_fields: missing,
+            dts: buildActionDtsLine(plusKernel, domainName, actionName) || "",
+            hint: `Usa: ${buildUsageExample(domainName, actionName)}`,
+          },
+        };
+      }
+      return { ok: true };
+    }
+  }
+
+  return { ok: true };
 }

@@ -21,6 +21,7 @@ import { SIMPLE_ACTIONS } from "./simple-actions.mjs";
 import { runCodeMode, runBatchMode, runCodeSearch, runCodeDescribe, runCodeSnippet } from "./code-mode.mjs";
 import { PULSE_X_ACTIONS, PULSE_X_LEGACY_ALIASES } from "./pulse-x-domain.mjs";
 import { JobManager } from "./job-manager.mjs";
+import { SessionStore } from "./session-store.mjs";
 import { getSnippetsDir } from "./snippet-store.mjs";
 import { cleanStaleTempArtifacts } from "./temp-gc.mjs";
 
@@ -29,9 +30,9 @@ const __plusDir = path.dirname(fileURLToPath(import.meta.url));
 const PKG_VERSION = (() => {
   try {
     const pkg = JSON.parse(fs.readFileSync(path.resolve(__plusDir, "..", "..", "package.json"), "utf8"));
-    return String(pkg.version || "7.3.0");
+    return String(pkg.version || "7.4.0");
   } catch {
-    return "7.3.0";
+    return "7.4.0";
   }
 })();
 
@@ -346,6 +347,7 @@ export class PlusKernel {
       this.domains.set(spec.name, spec);
     }
     this.jobManager = new JobManager();
+    this.sessionStore = new SessionStore(options.sessionOpts || {});
     this._studioInited = false;
   }
 
@@ -363,6 +365,7 @@ export class PlusKernel {
 
   async shutdown() {
     this.jobManager?.shutdown();
+    this.sessionStore?.shutdown();
     if (this._studioInited) {
       await this.studioKernel.shutdown();
     }
@@ -410,12 +413,13 @@ export class PlusKernel {
         },
         {
           name: "execute",
-          description: "Ejecuta JS async en sandbox con sh(), pulse(), desktop.*, video.*, files.*, help(), snippets.* y zalvryx.<Dominio>.<accion>().",
+          description: "Ejecuta JS async en sandbox con sh(), pulse(), desktop.*, browser.*, state.*, video.*, files.*, jobs.*, help(), snippets.* y zalvryx.<Dominio>.<accion>().",
           inputSchema: {
             type: "object",
             required: ["code"],
             properties: {
               code: { type: "string", description: "Bloque JS async a ejecutar." },
+              session_id: { type: "string" },
               timeout_ms: { type: "number" },
               max_calls: { type: "number" },
               max_output_chars: { type: "number" },
@@ -891,7 +895,15 @@ export class PlusKernel {
     // 1. Check Simple Actions first (audited via _runWithSecurity for Video/Blender/etc.)
     const simpleMap = SIMPLE_ACTIONS[toolName];
     if (simpleMap && simpleMap[resolvedAction]) {
-      const simpleRisk = resolvedAction === "quick_inspect" || resolvedAction === "render_vector" ? RiskLevel.READ : RiskLevel.WRITE;
+      const simpleRisk =
+        resolvedAction === "quick_inspect" ||
+        resolvedAction === "render_vector" ||
+        resolvedAction === "cdp_status" ||
+        resolvedAction === "cdp_targets" ||
+        resolvedAction === "cdp_dom" ||
+        resolvedAction === "cdp_screenshot"
+          ? RiskLevel.READ
+          : RiskLevel.WRITE;
       const runSimple = () =>
         simpleMap[resolvedAction].handler(
           { hostEngine: this.hostEngine, studioKernel: this.studioKernel, plusKernel: this },

@@ -1,0 +1,562 @@
+/**
+ * ZALVRYX PLUS v7.4.0 — LIGHTWEIGHT CHROME/EDGE CDP BRIDGE (ZERO PLAYWRIGHT/PUPPETEER)
+ * Uses only native Node.js 22+ `fetch` + global `WebSocket`.
+ * Security:
+ * - Strictly loopback-only (127.0.0.1 / localhost / ::1) to prevent SSRF.
+ * - All results redacted via `redactData`, supports `AbortSignal`, closes all sockets & timers cleanly.
+ */
+
+import fs from "node:fs";
+import os from "node:os";
+import path from "node:path";
+import { spawn } from "node:child_process";
+import { ErrorCode, ZalvryxError } from "../../host/src/contracts.mjs";
+import { redactData } from "../../host/src/security/redactor.mjs";
+
+const DEFAULT_CDP_PORT = 9222;
+const LOOPBACK_HOSTS = new Set(["127.0.0.1", "localhost", "::1", "[::1]"]);
+
+function assertLoopbackHost(host = "127.0.0.1") {
+  const clean = String(host || "127.0.0.1").trim().toLowerCase();
+  if (!LOOPBACK_HOSTS.has(clean)) {
+    throw new ZalvryxError(
+      ErrorCode.SECURITY_VIOLATION,
+      `[SECURITY_VIOLATION] CDP solo permite endpoints loopback (127.0.0.1/localhost). Host bloqueado: '${clean}'.`
+    );
+  }
+  return clean === "localhost" || clean === "::1" || clean === "[::1]" ? "127.0.0.1" : clean;
+}
+
+function assertLoopbackUrl(rawUrl) {
+  let parsed;
+  try {
+    parsed = new URL(String(rawUrl));
+  } catch {
+    throw new ZalvryxError(ErrorCode.SECURITY_VIOLATION, "[SECURITY_VIOLATION] URL de WebSocket CDP inválida.");
+  }
+  assertLoopbackHost(parsed.hostname);
+  return parsed.toString();
+}
+
+function resolvePort(port) {
+  const p = Number(port ?? DEFAULT_CDP_PORT);
+  if (!Number.isInteger(p) || p < 1 || p > 65535) {
+    throw new ZalvryxError(ErrorCode.INVALID_ARGUMENT, `Puerto CDP inválido: ${port}`);
+  }
+  return p;
+}
+
+async function fetchLoopbackJson(url, { method = "GET", timeoutMs = 4000, signal = null } = {}) {
+  assertLoopbackUrl(url);
+  const ctrl = new AbortController();
+  const timer = setTimeout(() => ctrl.abort(new Error("CDP HTTP timeout")), timeoutMs);
+  timer.unref?.();
+  const onAbort = () => ctrl.abort(signal?.reason);
+  if (signal) {
+    if (signal.aborted) ctrl.abort(signal.reason);
+    else signal.addEventListener("abort", onAbort, { once: true });
+  }
+  try {
+    const res = await fetch(url, { method, signal: ctrl.signal });
+    if (!res.ok) throw new Error(`CDP HTTP ${res.status}`);
+    const text = await res.text();
+    return text ? JSON.parse(text) : null;
+  } finally {
+    clearTimeout(timer);
+    if (signal) signal.removeEventListener("abort", onAbort);
+  }
+}
+
+async function withCdpSocket(wsUrl, fn, { timeoutMs = 15_000, signal = null } = {}) {
+  const safeUrl = assertLoopbackUrl(wsUrl);
+  const ws = new WebSocket(safeUrl);
+  let nextId = 1;
+  const pending = new Map();
+  const eventWaiters = [];
+
+  const cleanup = () => {
+    for (const [, p] of pending.entries()) {
+      clearTimeout(p.timer);
+      p.reject(new Error("CDP WebSocket cerrado."));
+    }
+    pending.clear();
+    while (eventWaiters.length > 0) {
+      const w = eventWaiters.pop();
+      clearTimeout(w.timer);
+      w.reject(new Error("CDP WebSocket cerrado."));
+    }
+    try {
+      if (ws.readyState === WebSocket.OPEN || ws.readyState === WebSocket.CONNECTING) {
+        ws.close();
+      }
+    } catch {}
+  };
+
+  const onAbort = () => cleanup();
+  if (signal) {
+    if (signal.aborted) {
+      cleanup();
+      throw new ZalvryxError(ErrorCode.CANCELLED, "Operación CDP cancelada.");
+    }
+    signal.addEventListener("abort", onAbort, { once: true });
+  }
+
+  try {
+    await new Promise((resolve, reject) => {
+      const openTimer = setTimeout(() => reject(new Error("Timeout abriendo WebSocket CDP")), Math.min(timeoutMs, 6000));
+      openTimer.unref?.();
+      ws.addEventListener("open", () => {
+        clearTimeout(openTimer);
+        resolve();
+      }, { once: true });
+      ws.addEventListener("error", () => {
+        clearTimeout(openTimer);
+        reject(new Error("Error conectando al WebSocket CDP."));
+      }, { once: true });
+    });
+
+    ws.addEventListener("message", (ev) => {
+      let msg;
+      try {
+        msg = JSON.parse(String(ev.data));
+      } catch {
+        return;
+      }
+      if (msg.id && pending.has(msg.id)) {
+        const entry = pending.get(msg.id);
+        pending.delete(msg.id);
+        clearTimeout(entry.timer);
+        if (msg.error) entry.reject(new Error(msg.error.message || JSON.stringify(msg.error)));
+        else entry.resolve(msg.result ?? {});
+        return;
+      }
+      if (msg.method) {
+        for (let i = eventWaiters.length - 1; i >= 0; i--) {
+          if (eventWaiters[i].method === msg.method) {
+            const w = eventWaiters.splice(i, 1)[0];
+            clearTimeout(w.timer);
+            w.resolve(msg.params ?? {});
+          }
+        }
+      }
+    });
+
+    const send = (method, params = {}, cmdTimeoutMs = timeoutMs) =>
+      new Promise((resolve, reject) => {
+        if (ws.readyState !== WebSocket.OPEN) {
+          reject(new Error("WebSocket CDP no está abierto."));
+          return;
+        }
+        const id = nextId++;
+        const timer = setTimeout(() => {
+          pending.delete(id);
+          reject(new Error(`CDP timeout en ${method} (${cmdTimeoutMs}ms)`));
+        }, cmdTimeoutMs);
+        timer.unref?.();
+        pending.set(id, { resolve, reject, timer });
+        ws.send(JSON.stringify({ id, method, params }));
+      });
+
+    const waitForEvent = (method, waitMs = 5000) =>
+      new Promise((resolve, reject) => {
+        const timer = setTimeout(() => {
+          const idx = eventWaiters.findIndex((w) => w.timer === timer);
+          if (idx >= 0) eventWaiters.splice(idx, 1);
+          resolve({ timedOut: true });
+        }, waitMs);
+        timer.unref?.();
+        eventWaiters.push({ method, resolve, reject, timer });
+      });
+
+    return await fn({ send, waitForEvent });
+  } finally {
+    if (signal) signal.removeEventListener("abort", onAbort);
+    cleanup();
+  }
+}
+
+async function listPageTargets({ host = "127.0.0.1", port = DEFAULT_CDP_PORT, signal = null } = {}) {
+  const safeHost = assertLoopbackHost(host);
+  const safePort = resolvePort(port);
+  const raw = await fetchLoopbackJson(`http://${safeHost}:${safePort}/json/list`, { signal });
+  const arr = Array.isArray(raw) ? raw : [];
+  return arr
+    .filter((t) => t && t.type === "page")
+    .map((t) => ({
+      id: t.id,
+      title: t.title || "",
+      url: t.url || "",
+      webSocketDebuggerUrl: t.webSocketDebuggerUrl || "",
+    }));
+}
+
+async function resolveTarget({ host = "127.0.0.1", port = DEFAULT_CDP_PORT, target_id = null, signal = null } = {}) {
+  const pages = await listPageTargets({ host, port, signal });
+  if (pages.length === 0) {
+    throw new ZalvryxError(ErrorCode.NOT_FOUND, `No hay pestañas abiertas en CDP (${host}:${port}).`);
+  }
+  if (target_id) {
+    const found = pages.find((p) => p.id === target_id);
+    if (!found) throw new ZalvryxError(ErrorCode.NOT_FOUND, `Pestaña CDP '${target_id}' no encontrada.`);
+    return found;
+  }
+  return pages[0];
+}
+
+function findBrowserExecutable(preferred = "edge") {
+  const pref = String(preferred || "edge").toLowerCase();
+  const localApp = process.env.LOCALAPPDATA || path.join(os.homedir(), "AppData", "Local");
+  const edgePaths = [
+    "C:\\Program Files (x86)\\Microsoft\\Edge\\Application\\msedge.exe",
+    "C:\\Program Files\\Microsoft\\Edge\\Application\\msedge.exe",
+    path.join(localApp, "Microsoft", "Edge", "Application", "msedge.exe"),
+  ];
+  const chromePaths = [
+    "C:\\Program Files\\Google\\Chrome\\Application\\chrome.exe",
+    "C:\\Program Files (x86)\\Google\\Chrome\\Application\\chrome.exe",
+    path.join(localApp, "Google", "Chrome", "Application", "chrome.exe"),
+  ];
+  const ordered = pref === "chrome" ? [...chromePaths, ...edgePaths] : [...edgePaths, ...chromePaths];
+  for (const p of ordered) {
+    if (fs.existsSync(p)) return p;
+  }
+  return null;
+}
+
+const SHADOW_DOM_HELPER = `
+function __zCollectAll(root, out = []) {
+  const walker = document.createTreeWalker(root, NodeFilter.SHOW_ELEMENT);
+  let node = walker.nextNode();
+  while (node) {
+    out.push(node);
+    if (node.shadowRoot) __zCollectAll(node.shadowRoot, out);
+    node = walker.nextNode();
+  }
+  return out;
+}
+function __zQuery(selector, root = document) {
+  if (!selector) return null;
+  const direct = root.querySelector(selector);
+  if (direct) return direct;
+  for (const el of __zCollectAll(root)) {
+    if (el.shadowRoot) {
+      const hit = el.shadowRoot.querySelector(selector);
+      if (hit) return hit;
+    }
+  }
+  return null;
+}
+`;
+
+export async function cdpStatus(params = {}, ctx = {}) {
+  const host = assertLoopbackHost(params.host);
+  const port = resolvePort(params.port);
+  try {
+    const version = await fetchLoopbackJson(`http://${host}:${port}/json/version`, { timeoutMs: 1200, signal: ctx?.signal });
+    const pages = await listPageTargets({ host, port, signal: ctx?.signal });
+    return {
+      ok: true,
+      running: true,
+      host,
+      port,
+      browser: version?.Browser || "unknown",
+      tabs_count: pages.length,
+      tabs: pages.map(({ id, title, url }) => ({ id, title, url })),
+    };
+  } catch {
+    return { ok: true, running: false, host, port, tabs_count: 0, tabs: [] };
+  }
+}
+
+export async function cdpLaunch(params = {}, ctx = {}) {
+  const host = assertLoopbackHost(params.host);
+  const port = resolvePort(params.port);
+  const existing = await cdpStatus({ host, port }, ctx);
+  if (existing.running) {
+    return { ok: true, already_running: true, ...existing };
+  }
+  const exe = findBrowserExecutable(params.browser || "edge");
+  if (!exe) {
+    throw new ZalvryxError(ErrorCode.NOT_FOUND, "No se encontró Microsoft Edge ni Google Chrome instalado en Windows.");
+  }
+  const profileDir = params.profile_dir
+    ? path.resolve(String(params.profile_dir))
+    : path.join(os.tmpdir(), `zalvryx_cdp_profile_${port}`);
+  fs.mkdirSync(profileDir, { recursive: true });
+
+  const args = [
+    `--remote-debugging-port=${port}`,
+    `--user-data-dir=${profileDir}`,
+    "--no-first-run",
+    "--no-default-browser-check",
+  ];
+  if (params.url) args.push(String(params.url));
+
+  const child = spawn(exe, args, { detached: true, stdio: "ignore", windowsHide: false });
+  child.unref();
+
+  for (let i = 0; i < 30; i++) {
+    if (ctx?.signal?.aborted) throw new ZalvryxError(ErrorCode.CANCELLED, "Lanzamiento CDP cancelado.");
+    await new Promise((r) => {
+      const t = setTimeout(r, 150);
+      t.unref?.();
+    });
+    const st = await cdpStatus({ host, port }, ctx);
+    if (st.running) {
+      return { ok: true, launched: true, executable: exe, profile_dir: profileDir, pid: child.pid, ...st };
+    }
+  }
+  throw new ZalvryxError(ErrorCode.TIMEOUT, `Timeout esperando a que CDP responda en ${host}:${port}.`);
+}
+
+export async function cdpTargets(params = {}, ctx = {}) {
+  const host = assertLoopbackHost(params.host);
+  const port = resolvePort(params.port);
+  const pages = await listPageTargets({ host, port, signal: ctx?.signal });
+  return {
+    ok: true,
+    host,
+    port,
+    count: pages.length,
+    targets: pages.map(({ id, title, url }) => ({ id, title, url })),
+  };
+}
+
+export async function cdpOpen(params = {}, ctx = {}) {
+  const url = String(params.url || "").trim();
+  if (!url || !/^https?:\/\//i.test(url)) {
+    throw new ZalvryxError(ErrorCode.INVALID_ARGUMENT, "cdp_open requiere 'url' http(s) válida.");
+  }
+  const host = assertLoopbackHost(params.host);
+  const port = resolvePort(params.port);
+  const waitMs = Math.min(Math.max(Number(params.wait_ms ?? 3000), 100), 20_000);
+
+  let target;
+  if (params.new_tab) {
+    const created = await fetchLoopbackJson(`http://${host}:${port}/json/new?${encodeURIComponent(url)}`, {
+      method: "PUT",
+      signal: ctx?.signal,
+    }).catch(() =>
+      fetchLoopbackJson(`http://${host}:${port}/json/new?${encodeURIComponent(url)}`, {
+        method: "GET",
+        signal: ctx?.signal,
+      })
+    );
+    target = { id: created?.id, title: created?.title || "", url: created?.url || url, webSocketDebuggerUrl: created?.webSocketDebuggerUrl };
+    return { ok: true, target_id: target.id, url: target.url, title: target.title, new_tab: true };
+  }
+
+  target = await resolveTarget({ host, port, target_id: params.target_id, signal: ctx?.signal });
+  return await withCdpSocket(
+    target.webSocketDebuggerUrl,
+    async ({ send, waitForEvent }) => {
+      await send("Page.enable");
+      const loadPromise = waitForEvent("Page.loadEventFired", waitMs);
+      const nav = await send("Page.navigate", { url });
+      await loadPromise;
+      return { ok: true, target_id: target.id, url, frame_id: nav?.frameId || null };
+    },
+    { signal: ctx?.signal }
+  );
+}
+
+export async function cdpDom(params = {}, ctx = {}) {
+  const host = assertLoopbackHost(params.host);
+  const port = resolvePort(params.port);
+  const maxChars = Math.min(Math.max(Number(params.max_chars || 8000), 400), 32_000);
+  const selector = params.selector ? String(params.selector) : "";
+  const target = await resolveTarget({ host, port, target_id: params.target_id, signal: ctx?.signal });
+
+  const expr = `(() => {
+    ${SHADOW_DOM_HELPER}
+    const root = ${selector ? `__zQuery(${JSON.stringify(selector)}) || document.body` : "document.body || document.documentElement"};
+    const all = __zCollectAll(root);
+    const interactive = [];
+    for (const el of all) {
+      const tag = (el.tagName || "").toLowerCase();
+      if (!["a","button","input","textarea","select"].includes(tag) && el.getAttribute("role") !== "button") continue;
+      const sel = el.id ? "#" + el.id : el.getAttribute("name") ? tag + '[name="' + el.getAttribute("name") + '"]' : tag;
+      interactive.push({
+        tag,
+        selector: sel,
+        text: (el.innerText || el.value || el.getAttribute("aria-label") || el.getAttribute("placeholder") || "").trim().slice(0, 80),
+        href: tag === "a" ? (el.getAttribute("href") || "") : undefined,
+        type: tag === "input" ? (el.getAttribute("type") || "text") : undefined
+      });
+      if (interactive.length >= 80) break;
+    }
+    const text = (root.innerText || root.textContent || "").replace(/\\s+/g, " ").trim().slice(0, ${maxChars});
+    return { title: document.title, url: location.href, interactive_count: interactive.length, interactive, text };
+  })()`;
+
+  return await withCdpSocket(
+    target.webSocketDebuggerUrl,
+    async ({ send }) => {
+      const res = await send("Runtime.evaluate", { expression: expr, returnByValue: true, awaitPromise: false });
+      return { ok: true, target_id: target.id, ...redactData(res?.result?.value || {}) };
+    },
+    { signal: ctx?.signal }
+  );
+}
+
+export async function cdpClick(params = {}, ctx = {}) {
+  const host = assertLoopbackHost(params.host);
+  const port = resolvePort(params.port);
+  const selector = params.selector ? String(params.selector) : "";
+  const text = params.text ? String(params.text) : "";
+  if (!selector && !text) {
+    throw new ZalvryxError(ErrorCode.INVALID_ARGUMENT, "cdp_click requiere 'selector' o 'text'.");
+  }
+  const target = await resolveTarget({ host, port, target_id: params.target_id, signal: ctx?.signal });
+
+  const expr = `(() => {
+    ${SHADOW_DOM_HELPER}
+    let el = ${selector ? `__zQuery(${JSON.stringify(selector)})` : "null"};
+    if (!el && ${JSON.stringify(text)}) {
+      const needle = ${JSON.stringify(text.toLowerCase())};
+      for (const n of __zCollectAll(document)) {
+        const t = (n.innerText || n.textContent || n.getAttribute?.("aria-label") || "").trim().toLowerCase();
+        if (t === needle || (t.includes(needle) && ["A","BUTTON","INPUT"].includes(n.tagName))) { el = n; break; }
+      }
+    }
+    if (!el) return { clicked: false, error: "Elemento no encontrado" };
+    el.click();
+    return { clicked: true, tag: (el.tagName || "").toLowerCase(), text: (el.innerText || el.value || "").trim().slice(0, 80) };
+  })()`;
+
+  return await withCdpSocket(
+    target.webSocketDebuggerUrl,
+    async ({ send }) => {
+      const res = await send("Runtime.evaluate", { expression: expr, returnByValue: true });
+      const val = res?.result?.value || { clicked: false };
+      return { ok: Boolean(val.clicked), target_id: target.id, ...val };
+    },
+    { signal: ctx?.signal }
+  );
+}
+
+export async function cdpFill(params = {}, ctx = {}) {
+  const host = assertLoopbackHost(params.host);
+  const port = resolvePort(params.port);
+  const selector = String(params.selector || "").trim();
+  if (!selector) throw new ZalvryxError(ErrorCode.INVALID_ARGUMENT, "cdp_fill requiere 'selector'.");
+  const value = String(params.value ?? "");
+  const pressEnter = Boolean(params.press_enter);
+  const target = await resolveTarget({ host, port, target_id: params.target_id, signal: ctx?.signal });
+
+  const expr = `(() => {
+    ${SHADOW_DOM_HELPER}
+    const el = __zQuery(${JSON.stringify(selector)});
+    if (!el) return { filled: false, error: "Selector no encontrado: " + ${JSON.stringify(selector)} };
+    el.focus();
+    el.value = ${JSON.stringify(value)};
+    el.dispatchEvent(new Event("input", { bubbles: true }));
+    el.dispatchEvent(new Event("change", { bubbles: true }));
+    if (${JSON.stringify(pressEnter)}) {
+      el.dispatchEvent(new KeyboardEvent("keydown", { key: "Enter", code: "Enter", keyCode: 13, bubbles: true }));
+      el.dispatchEvent(new KeyboardEvent("keyup", { key: "Enter", code: "Enter", keyCode: 13, bubbles: true }));
+    }
+    return { filled: true, selector: ${JSON.stringify(selector)}, length: ${value.length} };
+  })()`;
+
+  return await withCdpSocket(
+    target.webSocketDebuggerUrl,
+    async ({ send }) => {
+      const res = await send("Runtime.evaluate", { expression: expr, returnByValue: true });
+      const val = res?.result?.value || { filled: false };
+      return { ok: Boolean(val.filled), target_id: target.id, ...val };
+    },
+    { signal: ctx?.signal }
+  );
+}
+
+export async function cdpEval(params = {}, ctx = {}) {
+  const host = assertLoopbackHost(params.host);
+  const port = resolvePort(params.port);
+  const expr = String(params.expr || params.expression || "").trim();
+  if (!expr) throw new ZalvryxError(ErrorCode.INVALID_ARGUMENT, "cdp_eval requiere 'expr'.");
+  const awaitPromise = params.await_promise !== false;
+  const target = await resolveTarget({ host, port, target_id: params.target_id, signal: ctx?.signal });
+
+  return await withCdpSocket(
+    target.webSocketDebuggerUrl,
+    async ({ send }) => {
+      const res = await send("Runtime.evaluate", { expression: expr, returnByValue: true, awaitPromise });
+      if (res?.exceptionDetails) {
+        return {
+          ok: false,
+          target_id: target.id,
+          error: res.exceptionDetails.text || "Error en Runtime.evaluate",
+        };
+      }
+      return { ok: true, target_id: target.id, value: redactData(res?.result?.value ?? null) };
+    },
+    { signal: ctx?.signal }
+  );
+}
+
+export async function cdpScreenshot(params = {}, ctx = {}) {
+  const host = assertLoopbackHost(params.host);
+  const port = resolvePort(params.port);
+  const fullPage = Boolean(params.full_page);
+  const target = await resolveTarget({ host, port, target_id: params.target_id, signal: ctx?.signal });
+
+  return await withCdpSocket(
+    target.webSocketDebuggerUrl,
+    async ({ send }) => {
+      const res = await send("Page.captureScreenshot", {
+        format: "png",
+        ...(fullPage ? { captureBeyondViewport: true } : {}),
+      });
+      const b64 = String(res?.data || "");
+      if (!b64) return { ok: false, target_id: target.id, error: "Page.captureScreenshot devolvió vacío." };
+      return {
+        ok: true,
+        target_id: target.id,
+        full_page: fullPage,
+        bytes: Buffer.from(b64, "base64").length,
+        _mcp_images: [{ data: b64, mimeType: "image/png" }],
+      };
+    },
+    { signal: ctx?.signal }
+  );
+}
+
+export const CDP_ACTIONS = {
+  cdp_status: {
+    description: "Detecta si Chrome/Edge responde en el puerto CDP loopback y lista pestañas sin lanzar nada.",
+    handler: async (_engines, params, ctx) => ({ ok: true, success: true, domain: "Web", action: "cdp_status", data: await cdpStatus(params, ctx), error: null }),
+  },
+  cdp_launch: {
+    description: "Lanza Edge o Chrome en Windows con --remote-debugging-port y perfil temporal aislado.",
+    handler: async (_engines, params, ctx) => ({ ok: true, success: true, domain: "Web", action: "cdp_launch", data: await cdpLaunch(params, ctx), error: null }),
+  },
+  cdp_targets: {
+    description: "Lista pestañas abiertas de tipo 'page' en el navegador CDP local.",
+    handler: async (_engines, params, ctx) => ({ ok: true, success: true, domain: "Web", action: "cdp_targets", data: await cdpTargets(params, ctx), error: null }),
+  },
+  cdp_open: {
+    description: "Navega a una URL http(s) en la pestaña CDP objetivo (o abre nueva pestaña).",
+    handler: async (_engines, params, ctx) => ({ ok: true, success: true, domain: "Web", action: "cdp_open", data: await cdpOpen(params, ctx), error: null }),
+  },
+  cdp_dom: {
+    description: "Extrae resumen compacto del DOM (incluyendo Shadow DOM abierto) y elementos interactivos.",
+    handler: async (_engines, params, ctx) => ({ ok: true, success: true, domain: "Web", action: "cdp_dom", data: await cdpDom(params, ctx), error: null }),
+  },
+  cdp_click: {
+    description: "Hace clic en un elemento del DOM (incluyendo Shadow DOM) por selector CSS o texto.",
+    handler: async (_engines, params, ctx) => ({ ok: true, success: true, domain: "Web", action: "cdp_click", data: await cdpClick(params, ctx), error: null }),
+  },
+  cdp_fill: {
+    description: "Rellena un input/textarea (incluyendo Shadow DOM) y opcionalmente pulsa Enter.",
+    handler: async (_engines, params, ctx) => ({ ok: true, success: true, domain: "Web", action: "cdp_fill", data: await cdpFill(params, ctx), error: null }),
+  },
+  cdp_eval: {
+    description: "Evalúa una expresión JS en la página CDP y devuelve el resultado redactado.",
+    handler: async (_engines, params, ctx) => ({ ok: true, success: true, domain: "Web", action: "cdp_eval", data: await cdpEval(params, ctx), error: null }),
+  },
+  cdp_screenshot: {
+    description: "Captura pantalla PNG vía CDP (Page.captureScreenshot) y la adjunta en _mcp_images.",
+    handler: async (_engines, params, ctx) => ({ ok: true, success: true, domain: "Web", action: "cdp_screenshot", data: await cdpScreenshot(params, ctx), error: null }),
+  },
+};

@@ -1,4 +1,4 @@
-# Zalvryx Plus v7.3.0
+# Zalvryx Plus v7.4.0
 
 Servidor MCP unificado (**Node.js ESM + `.NET 10` Windows + Remotion 4 + FFmpeg**) que consolida **Zalvryx Host** y **Studio Suite** sobre 4 pilares diseñados para agentes rápidos, deterministas y de mínimo consumo de tokens:
 
@@ -9,17 +9,16 @@ Servidor MCP unificado (**Node.js ESM + `.NET 10` Windows + Remotion 4 + FFmpeg*
 
 ---
 
-## Novedades v7.3.0 y Auditoría (`npm run audit:all`)
+## Novedades v7.4.0 y Auditoría (`npm run audit:all`)
 
-- **Purga Automática de Temporales (`src/plus/temp-gc.mjs`):** Limpieza no bloqueante al arrancar `server.mjs` de `_zalvryx_tmp/` y huérfanos `zalvryx_*` en `os.tmpdir()`, más invocación manual vía `Guide.doctor({ fix: true })`.
-- **Protocolo MCP Completo (`server.mjs`):** `logging: {}` (`notifications/message` en hitos de `JobManager` y `directEditorialVideo`) + **MCP Resource Templates** (`zalvryx://jobs/{id}`, `zalvryx://snippets/{name}`), además de Resources y Prompts dinámicos.
-- **Video `quick_short` / `quick_edit` Modernizados:** Compilan directamente hacia `video-director.mjs` (`kinetic-short` / `editorial-explainer`) cuando reciben escenas/título/estilo, manteniendo compatibilidad FFmpeg legada.
-- **`Guide.doctor({ fix: true })`:** Auto-reparación local segura (GC de temporales, directorios de snippets/auditoría y reporte de `repair_commands[]`).
-- **Suites de Pruebas Modulares (`tests/*.test.mjs`):** `mcp-protocol.test.mjs`, `security.test.mjs`, `code-mode.test.mjs`, `pulse-x.test.mjs` y `video.test.mjs` verificadas con `npm run audit:all`.
+- **Sesiones Efímeras en RAM (`src/plus/session-store.mjs` + `state.*`):** `execute({ code, session_id })` comparte estado JSON seguro entre llamadas (TTL deslizante `10 min`, cap LRU `50` sesiones, límite `2 MB`/sesión, barrera `deliverInVm` intacta) + Resource `zalvryx://sessions/active` (solo metadatos).
+- **Pre-validación `.d.ts` + Telemetría:** `validateActionArgs` falla en `<1 ms` si faltan parámetros requeridos devolviendo la firma `.d.ts` exacta, y `execute` reporta `metrics: { calls_made, duration_ms, truncated, session_id? }`.
+- **Conector Chrome/Edge CDP Sin Playwright (`src/plus/cdp-bridge.mjs` + `browser.*`):** Cliente nativo Node 22+ (`fetch` + `WebSocket`), estrictamente loopback-only (anti-SSRF), con soporte de Shadow DOM abierto: `browser.status/launch/targets/open/dom/click/fill/eval/screenshot` (`_mcp_images`).
+- **Base v7.3.0 conservada:** Purga automática `temp-gc.mjs`, MCP Resource Templates + Logging, `Guide.doctor({ fix: true })` y suites modulares (`tests/*.test.mjs`).
 
 ---
 
-## Arquitectura General (v7.3.0)
+## Arquitectura General (v7.4.0)
 
 ```text
 zalvryx-plus/

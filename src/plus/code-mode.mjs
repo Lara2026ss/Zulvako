@@ -10,9 +10,10 @@
 
 import vm from "node:vm";
 import { redactData, redactString } from "../../host/src/security/redactor.mjs";
-import { searchCatalogDts, describeTargetsDts } from "./dts-generator.mjs";
+import { searchCatalogDts, describeTargetsDts, validateActionArgs } from "./dts-generator.mjs";
 import { saveSnippet, listSnippets, getSnippet, deleteSnippet } from "./snippet-store.mjs";
 import { ensurePulseXService } from "./pulse-x-domain.mjs";
+import { SessionStore } from "./session-store.mjs";
 
 function levenshtein(a, b) {
   const s = String(a || "").toLowerCase();
@@ -86,6 +87,10 @@ export async function runCodeMode(plusKernel, params = {}, ctx = {}) {
   const timeoutMs = Math.min(Math.max(Number(params.timeout_ms || 30_000), 300), 120_000);
   const maxCalls = Math.min(Math.max(Number(params.max_calls || 50), 1), 200);
   const maxOutputChars = Math.min(Math.max(Number(params.max_output_chars || 16_000), 500), 64_000);
+  const sessionId = params.session_id ? String(params.session_id).trim() : null;
+  const ephemeralStore = sessionId ? null : new SessionStore({ ttlMs: 60_000, maxSessions: 1 });
+  const activeSessionStore = sessionId ? plusKernel.sessionStore : ephemeralStore;
+  const effectiveSessionId = sessionId || "__ephemeral_turn__";
 
   const logs = [];
   const collectedImages = [];
@@ -199,6 +204,16 @@ export async function runCodeMode(plusKernel, params = {}, ctx = {}) {
             `Dominio desconocido '${domainName}'.${suggestions.length ? ` ¿Quisiste decir: ${suggestions.join(", ")}?` : ""}`
           );
         }
+        const preCheck = validateActionArgs(plusKernel, domainName, actionName, parsedArgs);
+        if (!preCheck.ok) {
+          return JSON.stringify({
+            ok: false,
+            success: false,
+            domain: domainName,
+            action: actionName,
+            error: preCheck.error,
+          });
+        }
         const res = await plusKernel.execute(domainName, { action: actionName, args: parsedArgs }, execCtx);
         const vmRes = collectImagesFromEnvelope(res);
         if (vmRes?.ok === false && vmRes?.error?.code === "NOT_FOUND") {
@@ -235,6 +250,40 @@ export async function runCodeMode(plusKernel, params = {}, ctx = {}) {
         } else {
           throw new Error(`Método desktop desconocido: ${method}`);
         }
+        const vmRes = collectImagesFromEnvelope(res);
+        return JSON.stringify(redactData(vmRes?.data ?? vmRes));
+      }
+
+      if (kind === "state") {
+        const op = String(arg1 || "");
+        if (!activeSessionStore) throw new Error("SessionStore no disponible.");
+        if (op === "set") return JSON.stringify(activeSessionStore.set(effectiveSessionId, parsedArgs.key, parsedArgs.value));
+        if (op === "get") {
+          const fbJson = parsedArgs.hasFallback ? JSON.stringify(parsedArgs.fallback) : "null";
+          return activeSessionStore.getJson(effectiveSessionId, parsedArgs.key, fbJson);
+        }
+        if (op === "del") return JSON.stringify(activeSessionStore.del(effectiveSessionId, parsedArgs.key));
+        if (op === "keys") return JSON.stringify(activeSessionStore.keys(effectiveSessionId));
+        if (op === "clear") return JSON.stringify(activeSessionStore.clear(effectiveSessionId));
+        if (op === "stats") {
+          const st = activeSessionStore.stats(effectiveSessionId);
+          return JSON.stringify(
+            sessionId
+              ? st
+              : { ...st, ephemeral_turn: true, warning: "Sin session_id: estado efímero válido solo en esta ejecución." }
+          );
+        }
+        throw new Error(`Operación state desconocida: ${op}`);
+      }
+
+      if (kind === "browser") {
+        const method = String(arg1 || "");
+        const actionName = `cdp_${method}`;
+        const preCheck = validateActionArgs(plusKernel, "Web", actionName, parsedArgs);
+        if (!preCheck.ok) {
+          return JSON.stringify({ ok: false, success: false, domain: "Web", action: actionName, error: preCheck.error });
+        }
+        const res = await plusKernel.execute("Web", { action: actionName, args: parsedArgs }, execCtx);
         const vmRes = collectImagesFromEnvelope(res);
         return JSON.stringify(redactData(vmRes?.data ?? vmRes));
       }
@@ -391,6 +440,25 @@ export async function runCodeMode(plusKernel, params = {}, ctx = {}) {
       logs: (id) => invoke("jobs", "logs", "", { job_id: String(id || "") }),
       cancel: (id) => invoke("jobs", "cancel", "", { job_id: String(id || "") }),
     };
+    const state = {
+      set: (key, value) => invoke("state", "set", "", { key: String(key ?? ""), value }),
+      get: function(key, fallback) { return invoke("state", "get", "", { key: String(key ?? ""), hasFallback: arguments.length > 1, fallback }); },
+      del: (key) => invoke("state", "del", "", { key: String(key ?? "") }),
+      keys: () => invoke("state", "keys", "", {}),
+      clear: () => invoke("state", "clear", "", {}),
+      stats: () => invoke("state", "stats", "", {}),
+    };
+    const browser = {
+      status: (opts = {}) => invoke("browser", "status", "", opts || {}),
+      launch: (opts = {}) => invoke("browser", "launch", "", opts || {}),
+      targets: (opts = {}) => invoke("browser", "targets", "", opts || {}),
+      open: (opts = {}) => invoke("browser", "open", "", typeof opts === "string" ? { url: opts } : (opts || {})),
+      dom: (opts = {}) => invoke("browser", "dom", "", opts || {}),
+      click: (opts = {}) => invoke("browser", "click", "", typeof opts === "string" ? { selector: opts } : (opts || {})),
+      fill: (opts = {}) => invoke("browser", "fill", "", opts || {}),
+      eval: (opts = {}) => invoke("browser", "eval", "", typeof opts === "string" ? { expr: opts } : (opts || {})),
+      screenshot: (opts = {}) => invoke("browser", "screenshot", "", opts || {}),
+    };
 
     const console = {
       log: (...a) => __hostLog("log", a.map((x) => (typeof x === "string" ? x : _stringify(x))).join(" ")),
@@ -400,9 +468,9 @@ export async function runCodeMode(plusKernel, params = {}, ctx = {}) {
     const sleep = (ms) => invoke("sleep", ms, "", {});
     const session = {};
 
-    return async function runUserCode(zalvryx, z, desktop, console, sleep, session, sh, pulse, video, files, help, snippets, jobs) {
+    return async function runUserCode(zalvryx, z, desktop, console, sleep, session, sh, pulse, video, files, help, snippets, jobs, state, browser) {
       "use strict";\n`;
-  const vmSuffix = `\n    }.bind(null, zalvryx, zalvryx, desktop, console, sleep, session, sh, pulse, video, files, help, snippets, jobs);
+  const vmSuffix = `\n    }.bind(null, zalvryx, zalvryx, desktop, console, sleep, session, sh, pulse, video, files, help, snippets, jobs, state, browser);
   })`;
   const prefixLineCount = vmPrefix.split("\n").length - 1;
 
@@ -453,13 +521,22 @@ export async function runCodeMode(plusKernel, params = {}, ctx = {}) {
       data._mcp_images = collectedImages;
     }
 
+    const durationMs = Date.now() - started;
     return {
       ok: true,
       success: true,
       domain: "Code",
       action: "execute",
-      duration_ms: Date.now() - started,
-      metrics: { calls_used: callCount, max_calls: maxCalls, output_chars: shaped.output_chars, truncated: shaped.truncated },
+      duration_ms: durationMs,
+      metrics: {
+        calls_made: callCount,
+        calls_used: callCount,
+        max_calls: maxCalls,
+        duration_ms: durationMs,
+        output_chars: shaped.output_chars,
+        truncated: shaped.truncated,
+        ...(sessionId ? { session_id: sessionId } : {}),
+      },
       data,
       error: null,
     };
@@ -490,6 +567,7 @@ export async function runCodeMode(plusKernel, params = {}, ctx = {}) {
   } finally {
     for (const t of activeTimers) clearTimeout(t);
     activeTimers.clear();
+    ephemeralStore?.shutdown();
   }
 }
 

@@ -114,3 +114,78 @@ test("Code Mode search (.d.ts ES/EN + ocr/jobs), batch, shortcuts and snippets C
     fs.rmSync(tmpSnippets, { recursive: true, force: true });
   }
 });
+
+test("Code Mode v7.4: ephemeral RAM sessions (state.*), realm barrier, TTL/quota, .d.ts pre-validation & metrics", async () => {
+  const { kernel } = await createPlusServer({
+    lazyRobloxBridge: true,
+    sessionOpts: { ttlMs: 120, maxBytesPerSession: 512 },
+  });
+  try {
+    // 1. Persistence across 2 execute calls with same session_id + isolation
+    const r1 = await kernel.execute("execute", {
+      session_id: "sess_alpha",
+      code: `await state.set("counter", { n: 42 }); return await state.stats();`,
+    });
+    assert.equal(r1.ok, true);
+    assert.equal(r1.metrics.session_id, "sess_alpha");
+    assert.ok(r1.metrics.calls_made >= 2);
+    assert.ok(Number.isFinite(r1.metrics.duration_ms));
+
+    const r2 = await kernel.execute("execute", {
+      session_id: "sess_alpha",
+      code: `
+        const v = await state.get("counter");
+        const keys = await state.keys();
+        // Verify realm barrier on object returned by state.get()
+        let escaped = false;
+        try { v.constructor.constructor("return process")(); escaped = true; } catch {}
+        return { n: v.n, keys, escaped };
+      `,
+    });
+    assert.equal(r2.ok, true);
+    assert.equal(r2.data.result.n, 42);
+    assert.deepEqual([...r2.data.result.keys], ["counter"]);
+    assert.equal(r2.data.result.escaped, false);
+
+    // Session isolation
+    const rOther = await kernel.execute("execute", {
+      session_id: "sess_beta",
+      code: `return await state.get("counter", "missing");`,
+    });
+    assert.equal(rOther.ok, true);
+    assert.equal(rOther.data.result, "missing");
+
+    // Metadata resource never exposes raw values
+    const meta = kernel.sessionStore.listActiveMetadata();
+    assert.ok(!JSON.stringify(meta).includes("42"));
+
+    // Quota enforcement (maxBytesPerSession: 512)
+    const rQuota = await kernel.execute("execute", {
+      session_id: "sess_alpha",
+      code: `await state.set("huge", "x".repeat(600)); return true;`,
+    });
+    assert.equal(rQuota.ok, false);
+    assert.match(rQuota.error.message, /SESSION_QUOTA_EXCEEDED/);
+
+    // TTL expiration
+    await new Promise((r) => setTimeout(r, 160));
+    const rExpired = await kernel.execute("execute", {
+      session_id: "sess_alpha",
+      code: `return await state.get("counter", "expired");`,
+    });
+    assert.equal(rExpired.ok, true);
+    assert.equal(rExpired.data.result, "expired");
+
+    // Pre-validation against .d.ts returns structured error with exact .d.ts signature
+    const preVal = await kernel.execute("execute", {
+      code: `return await zalvryx.Workspace.quick_read({});`,
+    });
+    assert.equal(preVal.ok, true);
+    assert.equal(preVal.data.result.ok, false);
+    assert.equal(preVal.data.result.error.code, "INVALID_ARGUMENT");
+    assert.ok(preVal.data.result.error.missing_fields.includes("path"));
+    assert.ok(preVal.data.result.error.dts.includes("quick_read"));
+  } finally {
+    await kernel.shutdown();
+  }
+});
