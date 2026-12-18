@@ -1,7 +1,7 @@
 {
   "name": "zalvryx-plus",
-  "version": "7.4.0",
-  "description": "Zalvryx Plus v7.4.0 — Unified MCP Server with Pure Cloudflare Code Mode (2-tool default, ephemeral RAM sessions `state.*`, .d.ts pre-validation), Native Chrome/Edge CDP Bridge (`browser.*`, zero Playwright), Personal Terminal Security Policy, Pulse X (.NET 10 + Windows.Media.Ocr), JobManager + MCP Resource Templates/Logging/Cancellation, and Multi-Style Editorial Video Director.",
+  "version": "7.5.0",
+  "description": "Zalvryx Plus v7.5.0 — Unified MCP Server with Pure Cloudflare Code Mode (2-tool default, ephemeral RAM sessions `state.*`, .d.ts pre-validation), Native Chrome/Edge CDP Bridge (`browser.*`), Studio Video Engine (word-synced TTS `sapi`/`edge-tts`, SHA-256 cache, `pulse_to_camera`, 11 Remotion editorial primitives), Personal Terminal Policy, and Pulse X (.NET 10 + Windows.Media.Ocr).",
   "type": "module",
   "main": "server.mjs",
   "engines": {

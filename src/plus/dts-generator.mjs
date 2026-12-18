@@ -11,7 +11,7 @@ import { PULSE_X_ACTIONS } from "./pulse-x-domain.mjs";
 const SYNONYM_GROUPS = [
   ["git", "status", "diff", "commit", "branch", "repo", "repositorio", "cambios", "git_inspect", "inspect_git_repo", "terminal", "shell", "run"],
   ["pantalla", "screen", "click", "clic", "ventana", "window", "windows", "ui", "desktop", "escritorio", "automatizar", "teclado", "mouse", "pulse", "pulse_run", "pulse_see", "pulse_act", "snapshot", "capture", "captura", "ocr", "click_text", "texto"],
-  ["editar", "edit", "video", "clip", "mp4", "render", "remotion", "short", "tiktok", "subtitulos", "subtitles", "audio", "foley", "bgm", "timeline", "direct_video", "video_run", "edit_patch", "quick_edit", "quick_short", "render_vector"],
+  ["editar", "edit", "video", "clip", "mp4", "render", "remotion", "short", "tiktok", "subtitulos", "subtitles", "srt", "audio", "foley", "bgm", "timeline", "direct_video", "video_run", "edit_patch", "quick_edit", "quick_short", "render_vector", "voz", "voice", "tts", "narracion", "voice_synthesize", "cache", "cache_stats", "cache_clear", "camara", "camera", "zoom", "screencast", "pulse_to_camera", "diff", "codigo", "code_diff", "diagrama", "flujo", "diagram_flow", "recibo", "receipt_scroll", "subtitle_burner"],
   ["archivo", "archivos", "file", "files", "leer", "read", "escribir", "write", "carpeta", "folder", "dir", "ls", "quick_read", "quick_write", "list_dir", "read_text", "write_text", "docx", "pdf", "xlsx", "excel", "word"],
   ["comando", "command", "cmd", "powershell", "pwsh", "shell", "terminal", "ejecutar", "exec", "sh", "npm", "node", "python", "dotnet", "winget", "build", "test", "run", "run_powershell", "run_cmd", "run_bg", "project_check"],
   ["blender", "3d", "modelo", "model", "escena", "scene", "material", "pbr", "mesh", "animacion", "animate", "quick_scene", "quick_model", "quick_animate", "quick_render"],
@@ -51,10 +51,10 @@ const RUNTIME_HELPERS = [
   {
     domain: "Runtime",
     action: "video",
-    description: "Atajo de primera clase en execute para Video Director v7: video.direct(timeline) y video.run(code).",
-    tags: ["editar", "video", "mp4", "render", "remotion", "direct_video", "video_run", "short", "foley"],
-    dts: "declare const video: { direct(timeline: Record<string, unknown>): Promise<Envelope>; run(code: string, opts?: Record<string, unknown>): Promise<Envelope> };",
-    example: 'await video.direct({ style: "editorial-explainer", preview: true, scenes: [...] });',
+    description: "Atajo de primera clase en execute para Video Director: video.direct(timeline), video.run(code), video.voice(opts) y video.pulseToCamera(trace, opts).",
+    tags: ["editar", "video", "mp4", "render", "remotion", "direct_video", "video_run", "short", "foley", "voz", "tts", "narracion", "subtitulos", "srt", "cache", "camara", "zoom", "screencast"],
+    dts: "declare const video: { direct(timeline: Record<string, unknown>): Promise<Envelope>; run(code: string, opts?: Record<string, unknown>): Promise<Envelope>; voice(opts: { text: string; provider?: 'auto'|'sapi'|'edge-tts'|'mock'; voice?: string; rate?: number; marker_words?: Record<string, string>; no_cache?: boolean }): Promise<Envelope>; pulseToCamera(trace: Record<string, unknown>, opts?: { zoom?: number; min_step_sec?: number }): Promise<Envelope> };",
+    example: 'const v = await video.voice({ text: "Hola mundo", provider: "sapi", marker_words: { hi: "Hola" } });',
   },
   {
     domain: "Runtime",
@@ -287,7 +287,7 @@ export function buildActionDtsLine(plusKernel, domainName, actionName) {
   const simpleMap = SIMPLE_ACTIONS[domainName];
   if (simpleMap && simpleMap[actionName]) {
     if (domainName === "Video" && actionName === "direct_video") {
-      return `/** Compila TimelineProjectV7 -> Remotion 1080p60/preview + Auto-Foley + -14 LUFS */\ndirect_video(args: { style?: 'editorial-explainer'|'kinetic-short'|'dev-screencast-pro'|'documentary-clean'|'product-showcase'; preview?: boolean; contact_sheet?: boolean; output_path?: string; markers?: Record<string, number>; srt_path?: string; audio?: { voice_path?: string; music_mood?: string; auto_foley?: boolean; target_lufs?: number }; scenes: Array<{ id?: string; duration_sec: number; chapter_card?: { number: string; title: string; subtitle?: string }; camera_keyframes?: Array<{ at_sec: number; zoom?: number; x?: number; y?: number }>; elements: Array<{ kind: string; at_sec?: number; at_marker?: string; dur_sec?: number; sfx?: string; x?: number; y?: number; props?: Record<string, unknown> }> }> }): Promise<Envelope>;`;
+      return `/** Compila TimelineProjectV7 -> Remotion 1080p60/preview + TTS word-sync + Auto-Foley + -14 LUFS + 11 primitivas (incl. code_diff, diagram_flow, receipt_scroll, subtitle_burner) */\ndirect_video(args: { style?: 'editorial-explainer'|'kinetic-short'|'dev-screencast-pro'|'documentary-clean'|'product-showcase'; preview?: boolean; no_cache?: boolean; contact_sheet?: boolean; output_path?: string; markers?: Record<string, number>; srt_path?: string; audio?: { voice_path?: string; voice_script?: string | { text: string; provider?: 'auto'|'sapi'|'edge-tts'|'mock'; voice?: string; rate?: number; marker_words?: Record<string, string> }; subtitles?: boolean; music_mood?: string; auto_foley?: boolean; target_lufs?: number }; scenes: Array<{ id?: string; type?: 'chapter_card'|'wireframe_app'|'odometer_counter'|'waffle_chart'|'bar_chart'|'callout_chip'|'stamp_badge'|'cutaway_frame'|'code_diff'|'diagram_flow'|'receipt_scroll'|'subtitle_burner'; duration_sec: number; chapter_card?: { number: string; title: string; subtitle?: string }; camera_keyframes?: Array<{ at_sec: number; zoom?: number; x?: number; y?: number }>; elements?: Array<{ kind: 'chapter_card'|'wireframe_app'|'odometer'|'waffle_chart'|'bar_chart'|'callout_chip'|'stamp'|'cutaway_frame'|'code_diff'|'diagram_flow'|'receipt_scroll'|'subtitle_burner'|'svg'|'screencast'; at_sec?: number; at_marker?: string; dur_sec?: number; sfx?: string; x?: number; y?: number; props?: Record<string, unknown> }> }> }): Promise<Envelope>;`;
     }
     return `/** ${simpleMap[actionName].description.slice(0, 120)} */\n${safeIdent(actionName)}(args?: Record<string, unknown>): Promise<Envelope>;`;
   }

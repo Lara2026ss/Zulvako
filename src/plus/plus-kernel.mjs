@@ -30,9 +30,9 @@ const __plusDir = path.dirname(fileURLToPath(import.meta.url));
 const PKG_VERSION = (() => {
   try {
     const pkg = JSON.parse(fs.readFileSync(path.resolve(__plusDir, "..", "..", "package.json"), "utf8"));
-    return String(pkg.version || "7.4.0");
+    return String(pkg.version || "7.5.0");
   } catch {
-    return "7.4.0";
+    return "7.5.0";
   }
 })();
 

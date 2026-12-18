@@ -684,6 +684,7 @@ internal static class BackgroundDispatcher
                 }
 
                 object r;
+                Rectangle? stepBox = null;
 
                 if (op == "launch")
                 {
@@ -752,6 +753,7 @@ internal static class BackgroundDispatcher
                     }
                     else
                     {
+                        stepBox = new Rectangle(box.X, box.Y, box.Width, box.Height);
                         var clickObj = new JsonObject
                         {
                             ["hwnd"] = (long)targetHwnd,
@@ -770,12 +772,12 @@ internal static class BackgroundDispatcher
                 else if (s["ref"] != null)
                 {
                     s["act"] = op;
-                    r = ActOnRef(s, out _);
+                    r = ActOnRef(s, out stepBox);
                 }
                 else if (s["target"] != null || s["query"] != null || s["name"] != null)
                 {
                     s["act"] = op;
-                    r = FindAndActBackground(s, out _);
+                    r = FindAndActBackground(s, out stepBox);
                 }
                 else if (op == "fill")
                 {
@@ -797,7 +799,10 @@ internal static class BackgroundDispatcher
                 }
 
                 perStepMs.Add(stepSw.ElapsedMilliseconds);
-                results.Add(new { step = i + 1, op, label = stepLabel, elapsed_ms = stepSw.ElapsedMilliseconds, result = r });
+                object bboxObj = stepBox.HasValue
+                    ? new { x = stepBox.Value.X, y = stepBox.Value.Y, width = stepBox.Value.Width, height = stepBox.Value.Height }
+                    : null;
+                results.Add(new { step = i + 1, op, label = stepLabel, elapsed_ms = stepSw.ElapsedMilliseconds, bbox = bboxObj, result = r });
 
                 bool stepOk = IsResultOk(r);
                 if (useHud && activeHudEntry != null)
@@ -854,6 +859,12 @@ internal static class BackgroundDispatcher
             ? $"Completé '{taskLabel}' en {results.Count} pasos ({totalSw.ElapsedMilliseconds} ms)."
             : $"La tarea '{taskLabel}' se detuvo en el paso {results.Count}.";
 
+        object winRectObj = null;
+        if (activeHwnd != 0 && Win32.GetWindowRect(new IntPtr(activeHwnd), out var finalWr) && finalWr.Width > 0 && finalWr.Height > 0)
+        {
+            winRectObj = new { x = finalWr.left, y = finalWr.top, width = finalWr.Width, height = finalWr.Height };
+        }
+
         return new
         {
             ok = allOk,
@@ -863,6 +874,7 @@ internal static class BackgroundDispatcher
             live_summary = liveSummary,
             hud_active = useHud,
             wda_exclude_from_capture = useHud ? Hud.DisplayAffinityApplied : (bool?)null,
+            window_rect = winRectObj,
             latencies_ms = new { total = totalSw.ElapsedMilliseconds, per_step = perStepMs },
             snapshot_diff = snapDiff,
             reads,

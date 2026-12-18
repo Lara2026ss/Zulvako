@@ -35,6 +35,12 @@ export interface CameraKeyframe {
   y?: number;
 }
 
+export interface WordTiming {
+  word: string;
+  start_sec: number;
+  end_sec: number;
+}
+
 export interface TimelineElement {
   kind:
     | "wireframe_app"
@@ -45,6 +51,10 @@ export interface TimelineElement {
     | "stamp"
     | "cutaway_frame"
     | "chapter_card"
+    | "code_diff"
+    | "diagram_flow"
+    | "receipt_scroll"
+    | "subtitle_burner"
     | "svg"
     | "screencast";
   at_sec: number;
@@ -75,4 +85,6 @@ export interface EditorialExplainerProps {
   fps: number;
   durationInFrames: number;
   scenes: EditorialScene[];
+  wordTimings?: WordTiming[];
+  subtitlesEnabled?: boolean;
 }

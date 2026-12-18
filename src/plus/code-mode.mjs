@@ -316,6 +316,10 @@ export async function runCodeMode(plusKernel, params = {}, ctx = {}) {
           res = await plusKernel.execute("Video", { action: "direct_video", args: parsedArgs }, execCtx);
         } else if (name === "video.run") {
           res = await plusKernel.execute("Video", { action: "video_run", args: parsedArgs }, execCtx);
+        } else if (name === "video.voice") {
+          res = await plusKernel.execute("Video", { action: "voice_synthesize", args: parsedArgs }, execCtx);
+        } else if (name === "video.pulseToCamera") {
+          res = await plusKernel.execute("Video", { action: "pulse_to_camera", args: parsedArgs }, execCtx);
         } else if (name === "files.read") {
           res = await plusKernel.execute("Workspace", { action: "quick_read", args: parsedArgs }, execCtx);
         } else if (name === "files.write") {
@@ -419,6 +423,8 @@ export async function runCodeMode(plusKernel, params = {}, ctx = {}) {
     const video = {
       direct: (timeline = {}) => invoke("shortcut", "video.direct", "", timeline || {}),
       run: (codeOrOpts, opts = {}) => invoke("shortcut", "video.run", "", typeof codeOrOpts === "string" ? { code: codeOrOpts, ...(opts || {}) } : { ...(codeOrOpts || {}), ...(opts || {}) }),
+      voice: (opts = {}) => invoke("shortcut", "video.voice", "", typeof opts === "string" ? { text: opts } : (opts || {})),
+      pulseToCamera: (trace, opts = {}) => invoke("shortcut", "video.pulseToCamera", "", { trace, opts }),
     };
     const files = {
       read: (p, opts = {}) => invoke("shortcut", "files.read", "", { path: String(p || ""), ...(opts || {}) }),

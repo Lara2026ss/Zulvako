@@ -8,6 +8,10 @@ import { CalloutChip } from "./components/CalloutChip";
 import { StampBadge } from "./components/StampBadge";
 import { ChapterCard } from "./components/ChapterCard";
 import { CutawayFrame } from "./components/CutawayFrame";
+import { CodeDiffBlock } from "./components/CodeDiffBlock";
+import { DiagramFlow } from "./components/DiagramFlow";
+import { ReceiptScroll } from "./components/ReceiptScroll";
+import { SubtitleBurner } from "./components/SubtitleBurner";
 import { EditorialExplainerProps, TimelineElement } from "./components/types";
 
 const ElementRenderer: React.FC<{
@@ -50,6 +54,18 @@ const ElementRenderer: React.FC<{
     case "cutaway_frame":
       node = <CutawayFrame mediaSrc={el.mediaSrc || p.mediaSrc} caption={p.caption} width={el.width} height={el.height} styleSpec={styleSpec} />;
       break;
+    case "code_diff":
+      node = <CodeDiffBlock filename={p.filename} language={p.language} lines={p.lines} startLine={p.startLine} styleSpec={styleSpec} />;
+      break;
+    case "diagram_flow":
+      node = <DiagramFlow title={p.title} nodes={p.nodes} edges={p.edges} direction={p.direction} activeNodeId={p.activeNodeId} styleSpec={styleSpec} />;
+      break;
+    case "receipt_scroll":
+      node = <ReceiptScroll title={p.title} subtitle={p.subtitle} items={p.items} totalLabel={p.totalLabel} totalValue={p.totalValue} styleSpec={styleSpec} />;
+      break;
+    case "subtitle_burner":
+      node = <SubtitleBurner wordTimings={p.wordTimings} wordsPerChunk={p.wordsPerChunk} bottomOffset={p.bottomOffset} styleSpec={styleSpec} />;
+      break;
     case "svg":
       node = el.mediaSrc ? (
         <Img src={el.mediaSrc.startsWith("http") ? el.mediaSrc : staticFile(el.mediaSrc)} style={{ width: el.width || "auto", height: el.height || "auto" }} />
@@ -86,6 +102,8 @@ const ElementRenderer: React.FC<{
 export const EditorialExplainer: React.FC<EditorialExplainerProps> = ({
   styleSpec,
   scenes = [],
+  wordTimings = [],
+  subtitlesEnabled = true,
 }) => {
   const { fps } = useVideoConfig();
   const { palette } = styleSpec;
@@ -142,6 +160,15 @@ export const EditorialExplainer: React.FC<EditorialExplainerProps> = ({
           </Sequence>
         );
       })}
+
+      {subtitlesEnabled && Array.isArray(wordTimings) && wordTimings.length > 0 && (
+        <SubtitleBurner
+          wordTimings={wordTimings}
+          wordsPerChunk={styleSpec.id === "kinetic-short" ? 3 : 5}
+          bottomOffset={styleSpec.id === "kinetic-short" ? 210 : 68}
+          styleSpec={styleSpec}
+        />
+      )}
     </AbsoluteFill>
   );
 };

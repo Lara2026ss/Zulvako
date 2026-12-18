@@ -1,4 +1,4 @@
-# Zalvryx Plus v7.4.0
+# Zalvryx Plus v7.5.0
 
 Servidor MCP unificado (**Node.js ESM + `.NET 10` Windows + Remotion 4 + FFmpeg**) que consolida **Zalvryx Host** y **Studio Suite** sobre 4 pilares diseñados para agentes rápidos, deterministas y de mínimo consumo de tokens:
 
@@ -9,16 +9,17 @@ Servidor MCP unificado (**Node.js ESM + `.NET 10` Windows + Remotion 4 + FFmpeg*
 
 ---
 
-## Novedades v7.4.0 y Auditoría (`npm run audit:all`)
+## Novedades v7.5.0 y Auditoría (`npm run audit:all`)
 
-- **Sesiones Efímeras en RAM (`src/plus/session-store.mjs` + `state.*`):** `execute({ code, session_id })` comparte estado JSON seguro entre llamadas (TTL deslizante `10 min`, cap LRU `50` sesiones, límite `2 MB`/sesión, barrera `deliverInVm` intacta) + Resource `zalvryx://sessions/active` (solo metadatos).
-- **Pre-validación `.d.ts` + Telemetría:** `validateActionArgs` falla en `<1 ms` si faltan parámetros requeridos devolviendo la firma `.d.ts` exacta, y `execute` reporta `metrics: { calls_made, duration_ms, truncated, session_id? }`.
-- **Conector Chrome/Edge CDP Sin Playwright (`src/plus/cdp-bridge.mjs` + `browser.*`):** Cliente nativo Node 22+ (`fetch` + `WebSocket`), estrictamente loopback-only (anti-SSRF), con soporte de Shadow DOM abierto: `browser.status/launch/targets/open/dom/click/fill/eval/screenshot` (`_mcp_images`).
-- **Base v7.3.0 conservada:** Purga automática `temp-gc.mjs`, MCP Resource Templates + Logging, `Guide.doctor({ fix: true })` y suites modulares (`tests/*.test.mjs`).
+- **Motor TTS Word-Sync (`src/plus/video-voice.mjs` + `video.voice`):** Síntesis offline nativa en Windows (`sapi` vía `SpeechSynthesizer.add_SpeakProgress`) y soporte opcional `edge-tts` + `mock`, generando `.wav`, `.srt`, `words[]` y `markers` (`marker_words`) integrados automáticamente vía `audio.voice_script`.
+- **Caché SHA-256 de Video (`src/plus/video-cache.mjs`):** Caché por contenido (`voice` / `foley` / `render`, LRU 500 MB) integrado en `video-director.mjs`, `temp-gc.mjs` y `Video.cache_stats`/`cache_clear`.
+- **Puente `pulse_to_camera` (`src/plus/pulse-to-camera.mjs` + `video.pulseToCamera`):** Convierte trazas de `pulse_run` (con `bbox` y `window_rect`) en `camera_keyframes`, `foley_events` y `callout_suggestions` para `dev-screencast-pro`.
+- **4 Nuevas Primitivas Remotion Editoriales:** `CodeDiffBlock` (`code_diff`), `DiagramFlow` (`diagram_flow`), `ReceiptScroll` (`receipt_scroll`) y `SubtitleBurner` (`subtitle_burner` con resaltado palabra por palabra automático en `EditorialExplainer.tsx`).
+- **Base v7.4.0 conservada:** Sesiones efímeras `state.*`, pre-validación `.d.ts`, conector Chrome/Edge CDP (`browser.*`), Pulse X + OCR y `npm run audit:all`.
 
 ---
 
-## Arquitectura General (v7.4.0)
+## Arquitectura General (v7.5.0)
 
 ```text
 zalvryx-plus/

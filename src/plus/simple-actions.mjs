@@ -7,6 +7,9 @@ import path from "node:path";
 import net from "node:net";
 import { VIDEO_CRAFT_ACTIONS } from "./video-craft-engine.mjs";
 import { directEditorialVideo } from "./video-director.mjs";
+import { synthesizeVoiceover } from "./video-voice.mjs";
+import { buildCameraFromPulseTrace } from "./pulse-to-camera.mjs";
+import { VideoCache, clearVideoCache } from "./video-cache.mjs";
 import { CDP_ACTIONS } from "./cdp-bridge.mjs";
 
 function okEnvelope(domain, action, data) {
@@ -243,6 +246,37 @@ export const SIMPLE_ACTIONS = {
 
   Video: {
     ...VIDEO_CRAFT_ACTIONS,
+    voice_synthesize: {
+      description: "Sintetiza voz TTS con timestamps exactos por palabra (sapi offline Windows, edge-tts opcional o mock), generando .wav, .srt, words[] y markers.",
+      handler: async (_engines, params = {}, ctx = {}) => {
+        try {
+          const res = await synthesizeVoiceover(params, ctx);
+          return okEnvelope("Video", "voice_synthesize", res);
+        } catch (e) {
+          return errEnvelope("Video", "voice_synthesize", e?.message || String(e));
+        }
+      },
+    },
+    pulse_to_camera: {
+      description: "Convierte una traza de pulse_run (pasos con bbox y latencies_ms) en camera_keyframes, foley_events y callout_suggestions para dev-screencast-pro.",
+      handler: async (_engines, params = {}) => {
+        const res = buildCameraFromPulseTrace(params.trace || params, params.opts || params);
+        return okEnvelope("Video", "pulse_to_camera", res);
+      },
+    },
+    cache_stats: {
+      description: "Devuelve estadísticas de uso del caché SHA-256 de video (voice, foley, render).",
+      handler: async (_engines, params = {}) => {
+        const cache = new VideoCache(params.cache_dir ? { cacheDir: params.cache_dir } : {});
+        return okEnvelope("Video", "cache_stats", cache.stats());
+      },
+    },
+    cache_clear: {
+      description: "Limpia el caché SHA-256 de video (todo o un namespace específico: voice, foley, render).",
+      handler: async (_engines, params = {}) => {
+        return okEnvelope("Video", "cache_clear", clearVideoCache({ cacheDir: params.cache_dir, namespace: params.namespace }));
+      },
+    },
     quick_short: {
       description: "Crea un Short/TikTok vertical 9:16 completo ($0, sin marca de agua). Con escenas/título/estilo compila vía Video Director ('kinetic-short', soporta preview: true); con parámetros legados delega en TikTokPipeline.",
       handler: async ({ studioKernel }, params, ctx) => {

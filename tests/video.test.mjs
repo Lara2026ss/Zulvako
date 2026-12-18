@@ -6,8 +6,11 @@ import path from "node:path";
 import { fileURLToPath } from "node:url";
 import { createPlusServer } from "../server.mjs";
 import { VIDEO_STYLES, resolveVideoStyle } from "../src/plus/video-styles.mjs";
-import { compileTimelineProject } from "../src/plus/video-director.mjs";
+import { compileTimelineProject, resolveTimelineVoiceScript } from "../src/plus/video-director.mjs";
 import { cleanStaleTempArtifacts } from "../src/plus/temp-gc.mjs";
+import { synthesizeVoiceover } from "../src/plus/video-voice.mjs";
+import { buildCameraFromPulseTrace } from "../src/plus/pulse-to-camera.mjs";
+import { VideoCache, clearVideoCache } from "../src/plus/video-cache.mjs";
 import { execBinary } from "../studio/src/media/ffmpeg-utils.mjs";
 
 const __dirname = path.dirname(fileURLToPath(import.meta.url));
@@ -117,6 +120,176 @@ test("Video vector render (~3ms), video_run, Temp GC & Guide.doctor({ fix: true 
   } finally {
     await kernel.shutdown();
   }
+});
+
+test("Phase 3A: TTS word-sync (mock + real Windows SAPI), SHA-256 cache, voice_script markers & pulse_to_camera", async () => {
+  const tmpCache = fs.mkdtempSync(path.join(os.tmpdir(), "zlv-vcache-"));
+  const tmpOut = fs.mkdtempSync(path.join(os.tmpdir(), "zlv-vout-"));
+  const prevCacheEnv = process.env.ZALVRYX_VIDEO_CACHE_DIR;
+  process.env.ZALVRYX_VIDEO_CACHE_DIR = tmpCache;
+
+  try {
+    // 1. Mock TTS + SHA-256 cache hit + invalidation + no_cache
+    const v1 = await synthesizeVoiceover({
+      provider: "mock",
+      text: "El lanzamiento alcanza diez millones hoy",
+      marker_words: { launch: "lanzamiento", peak: "millones" },
+      output_dir: tmpOut,
+    });
+    assert.equal(v1.ok, true);
+    assert.equal(v1.provider_used, "mock");
+    assert.equal(v1.cache_hit, false);
+    assert.ok(fs.existsSync(v1.audio_path));
+    assert.ok(fs.existsSync(v1.srt_path));
+    assert.equal(v1.words.length, 6);
+    assert.ok(Number.isFinite(v1.markers.launch) && Number.isFinite(v1.markers.peak));
+    assert.ok(v1.markers.peak > v1.markers.launch);
+
+    const v2 = await synthesizeVoiceover({
+      provider: "mock",
+      text: "El lanzamiento alcanza diez millones hoy",
+      marker_words: { launch: "lanzamiento", peak: "millones" },
+      output_dir: tmpOut,
+    });
+    assert.equal(v2.cache_hit, true);
+
+    const vChanged = await synthesizeVoiceover({
+      provider: "mock",
+      text: "El lanzamiento alcanza diez millones hoy",
+      rate: 2,
+      output_dir: tmpOut,
+    });
+    assert.equal(vChanged.cache_hit, false);
+
+    const vNoCache = await synthesizeVoiceover({
+      provider: "mock",
+      text: "El lanzamiento alcanza diez millones hoy",
+      no_cache: true,
+      output_dir: tmpOut,
+    });
+    assert.equal(vNoCache.cache_hit, false);
+
+    // 2. Real Windows SAPI offline TTS word timestamps
+    if (process.platform === "win32") {
+      const sapiRes = await synthesizeVoiceover({
+        provider: "sapi",
+        text: "Zalvryx Plus listo en segundos",
+        marker_words: { ready: "listo" },
+        output_dir: tmpOut,
+      });
+      assert.equal(sapiRes.ok, true);
+      assert.equal(sapiRes.provider_used, "sapi");
+      assert.ok(fs.existsSync(sapiRes.audio_path));
+      assert.ok(fs.existsSync(sapiRes.srt_path));
+      assert.ok(sapiRes.words.length >= 3, `Expected >=3 SAPI words, got ${sapiRes.words.length}`);
+      assert.ok(sapiRes.duration_sec > 0.2);
+      assert.ok(Number.isFinite(sapiRes.markers.ready));
+    }
+
+    // 3. resolveTimelineVoiceScript + compileTimelineProject with audio.voice_script
+    const { timeline: enriched } = await resolveTimelineVoiceScript({
+      style: "editorial-explainer",
+      audio: {
+        voice_script: {
+          provider: "mock",
+          text: "Primero abrimos el motor y luego vemos el resultado",
+          marker_words: { motor: "motor", result: "resultado" },
+          output_dir: tmpOut,
+        },
+      },
+      scenes: [
+        { type: "chapter_card", at_marker: "motor", duration_sec: 1.5, title: "Motor", foley: "whoosh" },
+        { type: "odometer_counter", at_marker: "result", duration_sec: 1.5, to: 100, foley: "pop" },
+      ],
+    });
+    const compiled = compileTimelineProject(enriched);
+    assert.ok(compiled.wordTimings.length >= 7);
+    assert.ok(compiled.sfxEvents[1].startSec > compiled.sfxEvents[0].startSec);
+
+    // 4. buildCameraFromPulseTrace
+    const cam = buildCameraFromPulseTrace({
+      window_rect: { x: 100, y: 100, width: 1200, height: 800 },
+      results: [
+        { step: 1, op: "click", label: "Pulsar Boton", elapsed_ms: 120, bbox: { x: 900, y: 500, width: 100, height: 40 } },
+        { step: 2, op: "fill", label: "Escribir texto", elapsed_ms: 200, bbox: { x: 400, y: 300, width: 220, height: 32 } },
+      ],
+    });
+    assert.equal(cam.ok, true);
+    assert.equal(cam.style, "dev-screencast-pro");
+    assert.ok(cam.camera_keyframes.length >= 4);
+    assert.ok(cam.foley_events.some((e) => e.preset === "click"));
+    assert.ok(cam.foley_events.some((e) => e.preset === "typing"));
+    assert.ok(cam.foley_events.some((e) => e.preset === "whoosh"));
+    assert.equal(cam.callout_suggestions.length, 2);
+
+    // 5. VideoCache stats & clear + execute helpers
+    const stBefore = new VideoCache({ cacheDir: tmpCache }).stats();
+    assert.ok(stBefore.entries_count >= 2);
+    const cleared = clearVideoCache({ cacheDir: tmpCache });
+    assert.equal(cleared.ok, true);
+    assert.equal(new VideoCache({ cacheDir: tmpCache }).stats().entries_count, 0);
+
+    const { kernel } = await createPlusServer({ lazyRobloxBridge: true });
+    try {
+      const ex = await kernel.execute("execute", {
+        code: `
+          const v = await video.voice({ provider: "mock", text: "Prueba de voz", output_dir: ${JSON.stringify(tmpOut)} });
+          const c = await video.pulseToCamera({ results: [{ op: "click", label: "OK", elapsed_ms: 80, bbox: { x: 500, y: 400, width: 60, height: 30 } }] });
+          return { vOk: v.ok, words: v.data.words.length, kfs: c.data.camera_keyframes.length };
+        `,
+      });
+      assert.equal(ex.ok, true);
+      assert.equal(ex.data.result.vOk, true);
+      assert.equal(ex.data.result.words, 3);
+      assert.ok(ex.data.result.kfs >= 3);
+    } finally {
+      await kernel.shutdown();
+    }
+  } finally {
+    if (prevCacheEnv === undefined) delete process.env.ZALVRYX_VIDEO_CACHE_DIR;
+    else process.env.ZALVRYX_VIDEO_CACHE_DIR = prevCacheEnv;
+    fs.rmSync(tmpCache, { recursive: true, force: true });
+    fs.rmSync(tmpOut, { recursive: true, force: true });
+  }
+});
+
+test("Phase 3B: 4 new Remotion primitives (code_diff, diagram_flow, receipt_scroll, subtitle_burner) compile in flat & elements[] forms", async () => {
+  const flatCompiled = compileTimelineProject({
+    style: "editorial-explainer",
+    scenes: [
+      { type: "code_diff", duration_sec: 2, filename: "guards.mjs", language: "js", lines: ["- old()", "+ new()"], foley: "click" },
+      { type: "diagram_flow", duration_sec: 2, title: "Pipeline", nodes: [{ id: "a", label: "A" }, { id: "b", label: "B" }], edges: [{ from: "a", to: "b" }], foley: "whoosh" },
+      { type: "receipt_scroll", duration_sec: 2, title: "Audit", items: [{ label: "TTS", value: "$0" }], totalLabel: "Total", totalValue: "$0", foley: "pop" },
+      { type: "subtitle_burner", duration_sec: 2, wordTimings: [{ word: "Hola", start_sec: 0, end_sec: 0.4 }] },
+    ],
+  });
+  assert.deepEqual(
+    flatCompiled.compiledScenes.map((s) => s.elements[0].kind),
+    ["code_diff", "diagram_flow", "receipt_scroll", "subtitle_burner"]
+  );
+  assert.equal(flatCompiled.compiledScenes[0].elements[0].props.filename, "guards.mjs");
+  assert.equal(flatCompiled.compiledScenes[1].elements[0].props.nodes.length, 2);
+  assert.equal(flatCompiled.compiledScenes[2].elements[0].props.totalValue, "$0");
+  assert.equal(flatCompiled.compiledScenes[3].elements[0].props.wordTimings.length, 1);
+
+  const nestedCompiled = compileTimelineProject({
+    style: "kinetic-short",
+    word_timings: [
+      { word: "Motor", start_sec: 0.1, end_sec: 0.4 },
+      { word: "editorial", start_sec: 0.45, end_sec: 0.9 },
+    ],
+    scenes: [
+      {
+        duration_sec: 3,
+        elements: [
+          { kind: "code_diff", at_sec: 0, dur_sec: 1.5, props: { filename: "a.ts", lines: ["+ ok"] } },
+          { kind: "receipt_scroll", at_sec: 1.5, dur_sec: 1.5, props: { title: "Resumen", items: [{ label: "Ahorro", value: "93%" }] } },
+        ],
+      },
+    ],
+  });
+  assert.equal(nestedCompiled.compiledScenes[0].elements.length, 2);
+  assert.equal(nestedCompiled.wordTimings.length, 2);
 });
 
 after(() => {

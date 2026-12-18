@@ -19,6 +19,8 @@ import {
 } from "../../studio/src/media/ffmpeg-utils.mjs";
 import { resolveVideoStyle } from "./video-styles.mjs";
 import { renderSvgToPng } from "./video-vector-engine.mjs";
+import { VideoCache, computeCacheKey } from "./video-cache.mjs";
+import { synthesizeVoiceover } from "./video-voice.mjs";
 
 const __dirname = path.dirname(fileURLToPath(import.meta.url));
 const PLUS_ROOT = path.resolve(__dirname, "..", "..");
@@ -63,20 +65,35 @@ function resolveMarkerTime(el, markerMap, fallbackSec = 0) {
   return fallbackSec;
 }
 
-async function generateBgmWav(mood, durationSec, outWav) {
+async function generateBgmWav(mood, durationSec, outWav, { noCache = false } = {}) {
+  const dur = Math.max(2, Number(durationSec) || 4);
+  const cache = new VideoCache();
+  const key = computeCacheKey("foley", { kind: "bgm", mood, durationSec: Math.round(dur * 10) / 10 });
+  if (!noCache) {
+    const hit = cache.get("foley", key);
+    if (hit?.artifact_path && fs.existsSync(hit.artifact_path)) {
+      fs.copyFileSync(hit.artifact_path, outWav);
+      return { ok: true, path: outWav, cache_hit: true };
+    }
+  }
+
   const jobJson = path.join(os.tmpdir(), `zmus_${Date.now()}.json`);
   fs.writeFileSync(
     jobJson,
     JSON.stringify({
       op: "compose_track",
-      params: { outputPath: outWav, mood, durationSec: Math.max(2, durationSec) },
+      params: { outputPath: outWav, mood, durationSec: dur },
     }),
     "utf8"
   );
   try {
     const res = await execBinary("python", [MUSICSTUDIO_ENGINE, jobJson], 60_000);
     if (!res.ok) return { ok: false, error: res.stderr || res.stdout };
-    return { ok: fs.existsSync(outWav), path: outWav };
+    const exists = fs.existsSync(outWav);
+    if (exists && !noCache) {
+      cache.put("foley", key, { artifactPath: outWav, meta: { mood, durationSec: dur } });
+    }
+    return { ok: exists, path: outWav, cache_hit: false };
   } finally {
     fs.rmSync(jobJson, { force: true });
   }
@@ -176,13 +193,66 @@ function normalizeFlatScene(sc) {
       mediaSrc: sc.mediaSrc,
       props: { caption: sc.caption },
     };
+  } else if (t === "code_diff") {
+    el = {
+      kind: "code_diff",
+      at_sec: 0,
+      dur_sec: durSec,
+      sfx: foley,
+      props: { filename: sc.filename, language: sc.language, lines: sc.lines, startLine: sc.startLine },
+    };
+  } else if (t === "diagram_flow") {
+    el = {
+      kind: "diagram_flow",
+      at_sec: 0,
+      dur_sec: durSec,
+      sfx: foley,
+      props: { title: sc.title, nodes: sc.nodes, edges: sc.edges, direction: sc.direction, activeNodeId: sc.activeNodeId },
+    };
+  } else if (t === "receipt_scroll") {
+    el = {
+      kind: "receipt_scroll",
+      at_sec: 0,
+      dur_sec: durSec,
+      sfx: foley,
+      props: { title: sc.title, subtitle: sc.subtitle, items: sc.items, totalLabel: sc.totalLabel, totalValue: sc.totalValue },
+    };
+  } else if (t === "subtitle_burner") {
+    el = {
+      kind: "subtitle_burner",
+      at_sec: 0,
+      dur_sec: durSec,
+      sfx: foley,
+      props: { wordTimings: sc.wordTimings, wordsPerChunk: sc.wordsPerChunk, bottomOffset: sc.bottomOffset },
+    };
   }
 
   if (!el) return sc;
   return { ...sc, elements: [el] };
 }
 
-export function compileTimelineProject(timeline = {}, { stageMedia = false, jobId: customJobId } = {}) {
+export async function resolveTimelineVoiceScript(timeline = {}, ctx = {}) {
+  const vs = timeline?.audio?.voice_script;
+  if (!vs) return { timeline, voiceMeta: null };
+  const opts = typeof vs === "string"
+    ? { text: vs, provider: timeline.audio?.voice_provider || "auto", voice: timeline.audio?.voice || "", rate: timeline.audio?.rate || 0, marker_words: timeline.audio?.marker_words || {}, no_cache: Boolean(timeline.no_cache) }
+    : { no_cache: Boolean(timeline.no_cache), ...vs };
+  const voiceRes = await synthesizeVoiceover(opts, ctx);
+  const mergedMarkers = { ...(timeline.markers || {}), ...(voiceRes.markers || {}) };
+  const enriched = {
+    ...timeline,
+    markers: mergedMarkers,
+    word_timings: voiceRes.words || [],
+    audio: {
+      ...(timeline.audio || {}),
+      voice_path: voiceRes.audio_path,
+      srt_path: voiceRes.srt_path,
+    },
+  };
+  return { timeline: enriched, voiceMeta: voiceRes };
+}
+
+export function compileTimelineProject(timeline = {}, { stageMedia = false, jobId: customJobId, extraMarkers = null, wordTimings = null } = {}) {
   const styleSpec = resolveVideoStyle(timeline.style || "editorial-explainer");
   const isPreview = Boolean(timeline.preview);
   const baseRes = timeline.resolution || styleSpec.resolution;
@@ -198,7 +268,14 @@ export function compileTimelineProject(timeline = {}, { stageMedia = false, jobI
   const publicStageRel = path.posix.join("_zalvryx_tmp", jobId);
   const publicStageAbs = path.join(MOTIONWEB_DIR, "public", "_zalvryx_tmp", jobId);
 
-  const markerMap = buildMarkerLookup(timeline);
+  const markerMap = buildMarkerLookup(
+    extraMarkers ? { ...timeline, markers: { ...(timeline.markers || {}), ...extraMarkers } } : timeline
+  );
+  const resolvedWordTimings = Array.isArray(wordTimings)
+    ? wordTimings
+    : Array.isArray(timeline.word_timings)
+    ? timeline.word_timings
+    : [];
   const sfxEvents = [];
   let sceneStartSec = 0;
 
@@ -272,13 +349,14 @@ export function compileTimelineProject(timeline = {}, { stageMedia = false, jobI
     totalFrames,
     compiledScenes,
     sfxEvents,
+    wordTimings: resolvedWordTimings,
     publicStageRel,
     publicStageAbs,
     cleanupStage: () => fs.rmSync(publicStageAbs, { recursive: true, force: true }),
   };
 }
 
-export async function directEditorialVideo(timeline = {}, options = {}) {
+export async function directEditorialVideo(rawTimeline = {}, options = {}) {
   const signal = options?.signal || null;
   const emitLog = (level, msg) => {
     if (typeof options?.onLog === "function") {
@@ -288,6 +366,44 @@ export async function directEditorialVideo(timeline = {}, options = {}) {
   const totalSw = Date.now();
   const { ffmpeg } = findFfmpegBinaries();
   if (!ffmpeg) throw new Error("ffmpeg no encontrado en PATH.");
+
+  const { timeline, voiceMeta } = await resolveTimelineVoiceScript(rawTimeline, { signal });
+  const noCache = Boolean(timeline.no_cache);
+  const renderCache = new VideoCache(timeline.cache_dir ? { cacheDir: timeline.cache_dir } : {});
+  const externalFiles = [timeline.audio?.voice_path, timeline.srt_path].filter(Boolean);
+  const renderKey = computeCacheKey("render", {
+    style: timeline.style || "editorial-explainer",
+    preview: Boolean(timeline.preview),
+    resolution: timeline.resolution || null,
+    crf: timeline.crf || null,
+    markers: timeline.markers || null,
+    audio: timeline.audio || null,
+    scenes: timeline.scenes || [],
+  }, externalFiles);
+
+  const outPath = path.resolve(timeline.output_path || path.join(os.tmpdir(), `zalvryx_direct_${renderKey.slice(0, 10)}.mp4`));
+  ensureDir(outPath);
+
+  if (!noCache) {
+    const hit = renderCache.get("render", renderKey);
+    if (hit?.artifact_path && fs.existsSync(hit.artifact_path)) {
+      if (path.resolve(hit.artifact_path) !== outPath) {
+        fs.copyFileSync(hit.artifact_path, outPath);
+      }
+      return {
+        ok: true,
+        cache_hit: true,
+        style: hit.style || timeline.style || "editorial-explainer",
+        preview: Boolean(timeline.preview),
+        output_path: outPath,
+        resolution: hit.resolution || null,
+        duration_sec: hit.duration_sec || 0,
+        total_ms: Date.now() - totalSw,
+        voice_cache_hit: voiceMeta?.cache_hit ?? null,
+        _mcp_images: [],
+      };
+    }
+  }
 
   const compiled = compileTimelineProject(timeline, { stageMedia: true });
   const {
@@ -302,14 +418,13 @@ export async function directEditorialVideo(timeline = {}, options = {}) {
     totalFrames,
     compiledScenes,
     sfxEvents,
+    wordTimings,
     publicStageAbs,
   } = compiled;
 
   const tmpDir = fs.mkdtempSync(path.join(os.tmpdir(), "zdir-"));
   const propsFile = path.join(tmpDir, "props.json");
   const videoRawMp4 = path.join(tmpDir, "remotion_raw.mp4");
-  const outPath = path.resolve(timeline.output_path || path.join(os.tmpdir(), `zalvryx_direct_${jobId}.mp4`));
-  ensureDir(outPath);
 
   try {
     fs.writeFileSync(
@@ -321,6 +436,8 @@ export async function directEditorialVideo(timeline = {}, options = {}) {
         fps,
         durationInFrames: totalFrames,
         scenes: compiledScenes,
+        wordTimings,
+        subtitlesEnabled: timeline.audio?.subtitles !== false,
       }),
       "utf8"
     );
@@ -362,7 +479,7 @@ export async function directEditorialVideo(timeline = {}, options = {}) {
     const targetLufs = Number(audioCfg.target_lufs ?? styleSpec.audio.targetLufs ?? -14);
     const bgmWav = path.join(tmpDir, "bgm.wav");
     const bgmMood = audioCfg.music_mood || styleSpec.audio.musicMood;
-    const hasBgm = bgmMood ? (await generateBgmWav(bgmMood, totalDurSec, bgmWav)).ok : false;
+    const hasBgm = bgmMood ? (await generateBgmWav(bgmMood, totalDurSec, bgmWav, { noCache })).ok : false;
 
     let currentVideo = videoRawMp4;
 
@@ -446,8 +563,21 @@ export async function directEditorialVideo(timeline = {}, options = {}) {
       contactSheetPath = await buildContactSheet(outPath, csOut, totalDurSec);
     }
 
+    if (!noCache && fs.existsSync(outPath)) {
+      renderCache.put("render", renderKey, {
+        artifactPath: outPath,
+        meta: {
+          style: styleSpec.id,
+          preview: isPreview,
+          resolution: { width, height, fps },
+          duration_sec: finalProbe.duration || totalDurSec,
+        },
+      });
+    }
+
     return {
       ok: true,
+      cache_hit: false,
       style: styleSpec.id,
       preview: isPreview,
       output_path: outPath,
@@ -457,6 +587,9 @@ export async function directEditorialVideo(timeline = {}, options = {}) {
       total_ms: Date.now() - totalSw,
       foley_events_count: sfxEvents.length,
       bgm_included: hasBgm,
+      voice_provider: voiceMeta?.provider_used || null,
+      voice_cache_hit: voiceMeta?.cache_hit ?? null,
+      word_timings_count: wordTimings.length,
       target_lufs: targetLufs,
       measured_lufs: measuredLufs,
       contact_sheet_path: contactSheetPath,
