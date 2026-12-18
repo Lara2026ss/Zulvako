@@ -641,6 +641,7 @@ internal static class BackgroundDispatcher
 
         string hudEnv = (Environment.GetEnvironmentVariable("ZALVRYX_PULSE_HUD") ?? "").Trim().ToLowerInvariant();
         bool useHud = b["hud"] != null ? b["hud"].GetValue<bool>() : (hudEnv != "off");
+        int? hudHoldMs = b["hud_hold_ms"]?.GetValue<int>();
         string taskLabel = (b["task_label"]?.GetValue<string>() ?? "").Trim();
         if (string.IsNullOrEmpty(taskLabel)) taskLabel = "Pulse X";
 
@@ -655,7 +656,7 @@ internal static class BackgroundDispatcher
         object failedStep = null;
         bool abortedByEsc = false;
 
-        if (useHud) Hud.StartTask(taskLabel);
+        if (useHud) Hud.BeginTask(taskLabel);
 
         try
         {
@@ -824,7 +825,7 @@ internal static class BackgroundDispatcher
         }
         finally
         {
-            if (useHud) Hud.FinishTask(failedStep == null && !abortedByEsc, abortedByEsc);
+            if (useHud) Hud.FinishTask(failedStep == null && !abortedByEsc, abortedByEsc, hudHoldMs);
         }
 
         object snapDiff = null;

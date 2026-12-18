@@ -38,11 +38,13 @@ internal sealed class SkydiveHudWindow : IDisposable
     private volatile bool _disposed;
 
     // Animation state
-    private string _phase = "idle"; // idle | enter | active | collapse | fadeout
+    private string _phase = "idle"; // idle | enter | active | hold_expanded | collapse | fadeout
     private string _taskLabel = "Pulse X";
     private string _finishBadge = "Listo";
     private bool _finishOk = true;
+    private int _holdMs = 1600;
     private List<HudStepEntry> _steps = new();
+    private DateTime _taskStartUtc;
     private DateTime _phaseStartUtc;
     private DateTime _animOriginUtc;
     private float _curW = CompactW;
@@ -136,7 +138,17 @@ internal sealed class SkydiveHudWindow : IDisposable
         catch { }
     }
 
-    public void StartTask(string taskLabel)
+    private static int ResolveHoldMs(int? overrideMs)
+    {
+        if (overrideMs.HasValue) return Math.Clamp(overrideMs.Value, 200, 15000);
+        string raw = (Environment.GetEnvironmentVariable("ZALVRYX_PULSE_HUD_HOLD_MS") ?? "").Trim();
+        if (int.TryParse(raw, out int envVal)) return Math.Clamp(envVal, 200, 15000);
+        return 1600;
+    }
+
+    public void StartTask(string taskLabel) => BeginTask(taskLabel);
+
+    public void BeginTask(string taskLabel)
     {
         EnsureStarted();
         InvokeUi(() =>
@@ -144,12 +156,22 @@ internal sealed class SkydiveHudWindow : IDisposable
             _taskLabel = string.IsNullOrWhiteSpace(taskLabel) ? "Pulse X" : taskLabel.Trim();
             if (_taskLabel.Length > 26) _taskLabel = _taskLabel[..25] + "…";
             _steps = new List<HudStepEntry>();
-            _phase = "enter";
+            bool alreadyVisible = _phase == "hold_expanded" || _phase == "collapse" || _phase == "fadeout" || _phase == "active";
+            _taskStartUtc = DateTime.UtcNow;
             _phaseStartUtc = DateTime.UtcNow;
-            _animOriginUtc = DateTime.UtcNow;
-            _curW = CompactW * 0.88f;
-            _curH = CompactH * 0.88f;
-            _curAlpha = 0f;
+            if (alreadyVisible && _curAlpha > 0.25f)
+            {
+                _phase = "active";
+                _curAlpha = 1f;
+            }
+            else
+            {
+                _phase = "enter";
+                _animOriginUtc = DateTime.UtcNow;
+                _curW = CompactW * 0.88f;
+                _curH = CompactH * 0.88f;
+                _curAlpha = 0f;
+            }
             _animTimer?.Start();
         });
     }
@@ -164,7 +186,7 @@ internal sealed class SkydiveHudWindow : IDisposable
         });
     }
 
-    public void FinishTask(bool ok, bool abortedByEsc)
+    public void FinishTask(bool ok, bool abortedByEsc, int? hudHoldMs = null)
     {
         InvokeUi(() =>
         {
@@ -178,8 +200,17 @@ internal sealed class SkydiveHudWindow : IDisposable
             }
             _finishOk = ok;
             _finishBadge = ok ? "Listo" : "Error";
-            _phase = "collapse";
-            _phaseStartUtc = DateTime.UtcNow;
+            _holdMs = ResolveHoldMs(hudHoldMs);
+            var now = DateTime.UtcNow;
+            if ((now - _taskStartUtc).TotalMilliseconds < 900.0 && _steps.Count > 0)
+            {
+                _phase = "hold_expanded";
+            }
+            else
+            {
+                _phase = "collapse";
+                _phaseStartUtc = now;
+            }
             _animTimer?.Start();
         });
     }
@@ -225,7 +256,7 @@ internal sealed class SkydiveHudWindow : IDisposable
                 _curAlpha = ease;
                 if (t >= 1f) _phase = _steps.Count > 0 ? "active" : "enter";
             }
-            else if (_phase == "active")
+            else if (_phase == "active" || _phase == "hold_expanded")
             {
                 int visibleCount = Math.Min(4, _steps.Count);
                 float targetW = visibleCount > 0 ? ExpandedW : CompactW;
@@ -233,13 +264,18 @@ internal sealed class SkydiveHudWindow : IDisposable
                 _curW += (targetW - _curW) * 0.24f;
                 _curH += (targetH - _curH) * 0.24f;
                 _curAlpha += (1f - _curAlpha) * 0.30f;
+                if (_phase == "hold_expanded" && (now - _taskStartUtc).TotalMilliseconds >= 900.0)
+                {
+                    _phase = "collapse";
+                    _phaseStartUtc = now;
+                }
             }
             else if (_phase == "collapse")
             {
                 _curW += (CompactW - _curW) * 0.26f;
                 _curH += (CompactH - _curH) * 0.26f;
                 _curAlpha = 1f;
-                if (phaseMs >= 550)
+                if (phaseMs >= _holdMs)
                 {
                     _phase = "fadeout";
                     _phaseStartUtc = now;
@@ -247,7 +283,7 @@ internal sealed class SkydiveHudWindow : IDisposable
             }
             else if (_phase == "fadeout")
             {
-                float t = Math.Clamp((float)(phaseMs / 200.0), 0f, 1f);
+                float t = Math.Clamp((float)(phaseMs / 240.0), 0f, 1f);
                 _curAlpha = 1f - t;
                 _curW += (CompactW * 0.90f - _curW) * 0.25f;
                 if (t >= 1f)
@@ -318,7 +354,7 @@ internal sealed class SkydiveHudWindow : IDisposable
             g.DrawString(headerText, titleFont, titleBrush, x + 38f, y + 11f);
 
             // Discrete ESC badge (during active/enter) or status color
-            if (phase == "enter" || phase == "active")
+            if (phase == "enter" || phase == "active" || phase == "hold_expanded")
             {
                 float bx = x + w - 46f;
                 float by = y + 10f;
@@ -331,7 +367,7 @@ internal sealed class SkydiveHudWindow : IDisposable
             }
 
             // Live expanded steps (last 4)
-            if (phase == "active" && steps.Count > 0 && h > 56f)
+            if ((phase == "active" || phase == "hold_expanded") && steps.Count > 0 && h > 56f)
             {
                 using var divPen = new Pen(Color.FromArgb((int)(35 * alpha), 148, 163, 184), 1f);
                 g.DrawLine(divPen, x + 14f, y + 40f, x + w - 14f, y + 40f);
