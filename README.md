@@ -1,4 +1,4 @@
-# Zalvryx Plus v8.5.0
+# Zalvryx Plus v9.0.0
 
 Servidor MCP unificado y modular (**Node.js ESM + `.NET 10` Windows + Remotion 4 + FFmpeg**) que consolida **Zalvryx Host**, **Studio Suite**, **Gateway Remoto OAuth 2.1** y **Plugins ESM de Usuario** sobre 4 pilares diseñados para agentes rápidos, deterministas y de mínimo consumo de tokens:
 
@@ -8,6 +8,14 @@ Servidor MCP unificado y modular (**Node.js ESM + `.NET 10` Windows + Remotion 4
 4. **Motor de Video Estudio (`Video Director`) + Suite 3D/Roblox Modular:** Compilador `TimelineProjectV7` → Remotion 4 (11 primitivas editoriales) + TTS word-sync (`sapi`/`edge-tts`) + caché SHA-256 + `pulse_to_camera` + Auto-Foley + BGM `-14 LUFS`, y dominios Blender/Roblox Studio modulares con auto-detección de Blender (estándar, PATH y Microsoft Store).
 
 ---
+
+## Novedades v9.0.0
+
+- **CLI de Onboarding (`zalvryx-plus init` / `npm run init`):**
+  - Detección automática e inyección segura (merge idempotente + respaldo `.bak` + `--dry-run`) en **Antigravity**, **Claude Desktop**, **Cursor** y **Windsurf** sin sobrescribir servidores MCP existentes (`--profile personal|strict`, `--mode cloudflare|compact|full`).
+  - Subcomandos `zalvryx-plus status` (verifica clientes, `ZalvryxPulseX.exe`, `motionweb` y túneles) y `zalvryx-plus release-manifest`.
+- **Empaquetado y Verificación de Binarios (`npm run package:pulse`):**
+  - `scripts/package-pulse-x.mjs` genera `SHA256SUMS.txt` y `manifest.json` en `artifacts/pulse-x-v9.0.0/` (ignorado por Git) para distribución verificable de Pulse X `win-x64`.
 
 ## Novedades v8.5.0 (Pulse X Pro)
 
@@ -42,7 +50,7 @@ Servidor MCP unificado y modular (**Node.js ESM + `.NET 10` Windows + Remotion 4
 
 ---
 
-## Arquitectura General (v8.5.0)
+## Arquitectura General (v9.0.0)
 
 ```text
 zalvryx-plus/
@@ -133,6 +141,33 @@ zalvryx-plus/
 |---|---|---|
 | **`personal` (por defecto)** | `ZALVRYX_SECURITY_PROFILE=personal` | Comandos cotidianos y de desarrollo se ejecutan sin fricción. El desafío humano de 6 caracteres se dispara **solo en `CRITICAL_RISK`** (evaluando segmentos compuestos, aliases PowerShell, `RunAs` y decodificando `-EncodedCommand`). |
 | **`strict` (opt-in)** | `ZALVRYX_SECURITY_PROFILE=strict` | Aplica la política AGY estricta con confirmación humana para comandos mutables. |
+
+---
+
+## Inicio Rápido en 2 Minutos (`zalvryx-plus init`)
+
+1. **Instala dependencias y compila Pulse X (o descarga el asset precompilado):**
+   ```powershell
+   npm install
+   # Con .NET 10 SDK instalado:
+   npm run audit:all
+   ```
+   > **Sin SDK de `.NET 10`:** si descargas `ZalvryxPulseX` precompilado desde **GitHub Releases**, verifica su integridad con `SHA256SUMS.txt` (`Get-FileHash`) y colócalo en `services/pulse-x-service/bin/publish/`.
+2. **Previsualiza y configura tus clientes MCP en 1 comando (sin perder servidores previos):**
+   ```powershell
+   # Vista previa sin modificar archivos:
+   npx zalvryx-plus init --clients antigravity,claude,cursor,windsurf --profile personal --mode cloudflare --dry-run
+
+   # Aplicar merge seguro (crea respaldo .bak):
+   npm run init -- init --clients antigravity,claude --profile personal --mode cloudflare
+
+   # Verificar estado del entorno:
+   npm run init -- status
+   ```
+3. **Generar manifiesto SHA-256 de release (`artifacts/pulse-x-v9.0.0/`):**
+   ```powershell
+   npm run package:pulse
+   ```
 
 ---
 

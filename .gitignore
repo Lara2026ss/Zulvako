@@ -3,6 +3,7 @@ node_modules/
 studio/scripts/motionweb/node_modules/
 
 # .NET build artifacts & binaries
+artifacts/
 services/pulse-x-service/bin/
 services/pulse-x-service/obj/
 services/**/bin/
