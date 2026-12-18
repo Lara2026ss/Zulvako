@@ -9,6 +9,7 @@ using System.Threading.Tasks;
 using SWA = System.Windows.Automation;
 using ZalvryxPulseX.Capture;
 using ZalvryxPulseX.Native;
+using ZalvryxPulseX.Ocr;
 using ZalvryxPulseX.Overlay;
 using ZalvryxPulseX.Safety;
 using ZalvryxPulseX.Uia;
@@ -18,6 +19,7 @@ namespace ZalvryxPulseX.Input;
 internal static class BackgroundDispatcher
 {
     private static readonly SkydiveHudWindow Hud = new();
+    public static void DisposeHud() => Hud.Dispose();
 
     private static readonly Dictionary<string, ushort> VkMap = new(StringComparer.OrdinalIgnoreCase)
     {
@@ -138,7 +140,7 @@ internal static class BackgroundDispatcher
         if (Win32.IsTargetWindowElevated(hwnd))
             return new { ok = false, error_code = "UIPI_ELEVATED", error = "No se puede cerrar una ventana elevada desde un proceso estándar (UIPI)." };
 
-        UiaIndexerCache.Invalidate((long)hwnd);
+        UiaIndexerCache.Invalidate((long)hwnd, removeSnapshot: true);
         Win32.GetWindowThreadProcessId(hwnd, out uint pid);
         if (force && pid > 0)
         {
@@ -529,7 +531,7 @@ internal static class BackgroundDispatcher
                 elItem.Element.TryGetCurrentPattern(SWA.ValuePattern.Pattern, out object vpObj) && vpObj is SWA.ValuePattern vp && !vp.Current.IsReadOnly)
             {
                 vp.SetValue(b["text"]?.GetValue<string>() ?? "");
-                UiaIndexerCache.Invalidate((long)hwnd);
+                UiaIndexerCache.Invalidate((long)hwnd, removeSnapshot: true);
                 Win32.GetCursorPos(out var pa);
                 return new { ok = true, act, hwnd = (long)hwnd, matched = elItem.Name, backend_used = "background_uia_value_direct", physical_cursor_moved = pb.X != pa.X || pb.Y != pa.Y, foreground_window_changed = fb != Win32.GetForegroundWindow() };
             }
@@ -537,7 +539,7 @@ internal static class BackgroundDispatcher
                 elItem.Element.TryGetCurrentPattern(SWA.InvokePattern.Pattern, out object invObj) && invObj is SWA.InvokePattern inv)
             {
                 inv.Invoke();
-                UiaIndexerCache.Invalidate((long)hwnd);
+                UiaIndexerCache.Invalidate((long)hwnd, removeSnapshot: true);
                 Win32.GetCursorPos(out var pa);
                 return new { ok = true, act, hwnd = (long)hwnd, matched = elItem.Name, backend_used = "background_uia_invoke_direct", physical_cursor_moved = pb.X != pa.X || pb.Y != pa.Y, foreground_window_changed = fb != Win32.GetForegroundWindow() };
             }
@@ -670,7 +672,7 @@ internal static class BackgroundDispatcher
                 if (activeHwnd != 0 && s["hwnd"] == null) s["hwnd"] = activeHwnd;
                 if (!string.IsNullOrEmpty(activeTitle) && s["window_title"] == null) s["window_title"] = activeTitle;
 
-                string op = (s["op"]?.GetValue<string>() ?? s["action"]?.GetValue<string>() ?? s["act"]?.GetValue<string>() ?? "").ToLowerInvariant();
+                string op = (s["op"]?.GetValue<string>() ?? s["verb"]?.GetValue<string>() ?? s["action"]?.GetValue<string>() ?? s["act"]?.GetValue<string>() ?? "").ToLowerInvariant();
                 string stepLabel = HumanStepLabel(op, s);
                 HudStepEntry activeHudEntry = null;
                 if (useHud)
@@ -737,6 +739,28 @@ internal static class BackgroundDispatcher
                 else if (op == "scroll" || op == "mouse_scroll")
                 {
                     r = ScrollBackground(s);
+                }
+                else if (op == "click_text")
+                {
+                    string q = (s["text"]?.GetValue<string>() ?? s["query"]?.GetValue<string>() ?? s["target"]?.GetValue<string>() ?? "").Trim();
+                    IntPtr targetHwnd = UiaIndexerCache.ResolveTargetHwnd(s);
+                    var box = await WindowsOcrEngine.FindTextBoxAsync(targetHwnd, q).ConfigureAwait(false);
+                    if (box == null)
+                    {
+                        r = new { ok = false, error_code = "OCR_TEXT_NOT_FOUND", error = $"OCR no encontró texto '{q}'." };
+                    }
+                    else
+                    {
+                        var clickObj = new JsonObject
+                        {
+                            ["hwnd"] = (long)targetHwnd,
+                            ["x"] = box.CenterX,
+                            ["y"] = box.CenterY,
+                            ["button"] = s["button"]?.DeepClone(),
+                            ["clicks"] = s["clicks"]?.DeepClone()
+                        };
+                        r = ClickBackground(clickObj);
+                    }
                 }
                 else if (op == "close")
                 {

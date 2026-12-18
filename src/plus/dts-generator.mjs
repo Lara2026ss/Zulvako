@@ -10,7 +10,7 @@ import { PULSE_X_ACTIONS } from "./pulse-x-domain.mjs";
 
 const SYNONYM_GROUPS = [
   ["git", "status", "diff", "commit", "branch", "repo", "repositorio", "cambios", "git_inspect", "inspect_git_repo", "terminal", "shell", "run"],
-  ["pantalla", "screen", "click", "clic", "ventana", "window", "windows", "ui", "desktop", "escritorio", "automatizar", "teclado", "mouse", "pulse", "pulse_run", "pulse_see", "pulse_act", "snapshot", "capture", "captura"],
+  ["pantalla", "screen", "click", "clic", "ventana", "window", "windows", "ui", "desktop", "escritorio", "automatizar", "teclado", "mouse", "pulse", "pulse_run", "pulse_see", "pulse_act", "snapshot", "capture", "captura", "ocr", "click_text", "texto"],
   ["editar", "edit", "video", "clip", "mp4", "render", "remotion", "short", "tiktok", "subtitulos", "subtitles", "audio", "foley", "bgm", "timeline", "direct_video", "video_run", "edit_patch", "quick_edit", "quick_short", "render_vector"],
   ["archivo", "archivos", "file", "files", "leer", "read", "escribir", "write", "carpeta", "folder", "dir", "ls", "quick_read", "quick_write", "list_dir", "read_text", "write_text", "docx", "pdf", "xlsx", "excel", "word"],
   ["comando", "command", "cmd", "powershell", "pwsh", "shell", "terminal", "ejecutar", "exec", "sh", "npm", "node", "python", "dotnet", "winget", "build", "test", "run", "run_powershell", "run_cmd", "run_bg", "project_check"],
@@ -79,6 +79,14 @@ const RUNTIME_HELPERS = [
     tags: ["snippet", "snippets", "macro", "reutilizar"],
     dts: "declare const snippets: { run(name: string, input?: Record<string, unknown>): Promise<Envelope>; list(): Promise<Envelope>; save(name: string, code: string, description?: string): Promise<Envelope> };",
     example: 'await snippets.run("health_snapshot");',
+  },
+  {
+    domain: "Runtime",
+    action: "jobs",
+    description: "JobManager asíncrono para tareas largas (Remotion/Blender): jobs.start(domain, action, args, label), status(id), list(), logs(id), cancel(id).",
+    tags: ["jobs", "job", "async", "cancel", "status", "logs", "background", "remotion", "blender"],
+    dts: "declare const jobs: { start(domain: string, action: string, args?: Record<string, unknown>, label?: string): Promise<{ ok: boolean; job_id: string; status: string }>; status(id: string): Promise<any>; list(): Promise<any>; logs(id: string): Promise<any>; cancel(id: string): Promise<any> };",
+    example: 'const j = await jobs.start("Video", "direct_video", { preview: false, scenes: [...] }, "master");',
   },
 ];
 
@@ -167,7 +175,7 @@ function getActionMeta(plusKernel, domainName, actionName) {
     return {
       description: PULSE_X_ACTIONS[actionName].description || "",
       aliases: [actionName.replace(/^pulse_/, "desktop_")],
-      tags: ["pulse", "desktop", "pantalla", "screen", "window", "ventana", "click", "ui", "background"],
+      tags: ["pulse", "desktop", "pantalla", "screen", "window", "ventana", "click", "click_text", "ocr", "ui", "background"],
     };
   }
 
@@ -252,9 +260,9 @@ export function buildActionDtsLine(plusKernel, domainName, actionName) {
 
   if (domainName === "Workspace" && PULSE_X_ACTIONS[actionName]) {
     const sigMap = {
-      pulse_run: "(args: { code?: string; steps?: PulseStep[]; window_title?: string; hwnd?: number; hud?: boolean; capture_at_end?: boolean; timeout_ms?: number }) => Promise<PulseRunResult>",
-      pulse_see: "(args?: { what?: 'windows'|'snapshot'|'text'|'capture'|'all'; window_title?: string; hwnd?: number; compact?: boolean; query?: string }) => Promise<Envelope>",
-      pulse_act: "(args: { do?: 'click'|'double_click'|'right_click'|'type'|'fill'|'hotkey'|'scroll'|'wait'|'launch'|'close'; ref?: string; target?: string; x?: number; y?: number; text?: string; keys?: string|string[]; window_title?: string; hwnd?: number; hud?: boolean }) => Promise<Envelope>",
+      pulse_run: "(args: { code?: string; steps?: Array<{ verb?: 'launch'|'attach'|'find'|'click'|'click_text'|'double_click'|'right_click'|'fill'|'type'|'hotkey'|'scroll'|'wait_until'|'assert'|'read'|'close'; [k: string]: unknown }>; window_title?: string; hwnd?: number; hud?: boolean; capture_at_end?: boolean; screenshot_on_fail?: boolean; timeout_ms?: number }) => Promise<PulseRunResult>",
+      pulse_see: "(args?: { what?: 'windows'|'snapshot'|'text'|'ocr'|'capture'|'all'; window_title?: string; hwnd?: number; compact?: boolean; query?: string }) => Promise<Envelope>",
+      pulse_act: "(args: { do?: 'click'|'click_text'|'double_click'|'right_click'|'type'|'fill'|'hotkey'|'scroll'|'wait'|'launch'|'close'; ref?: string; target?: string; x?: number; y?: number; text?: string; keys?: string|string[]; window_title?: string; hwnd?: number; hud?: boolean }) => Promise<Envelope>",
       pulse_service: "(args?: { mode?: 'status'|'displays'|'launch_vdd'|'stop'; auto_start?: boolean }) => Promise<Envelope>",
     };
     return `/** ${PULSE_X_ACTIONS[actionName].description.slice(0, 120)} */\n${safeIdent(actionName)}${sigMap[actionName] || "(args?: Record<string, unknown>) => Promise<Envelope>"};`;

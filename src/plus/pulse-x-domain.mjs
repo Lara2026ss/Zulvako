@@ -106,11 +106,17 @@ export async function ensurePulseXService() {
   throw new Error("Timeout iniciando ZalvryxPulseX en 127.0.0.1:" + PULSE_X_PORT);
 }
 
-export async function callPulseXService(endpoint, payload = {}, timeoutMs = 20_000) {
+export async function callPulseXService(endpoint, payload = {}, timeoutMs = 20_000, signal = null) {
   await ensurePulseXService();
   const doFetch = async (token) => {
     const ctrl = new AbortController();
     const timer = setTimeout(() => ctrl.abort(), timeoutMs);
+    timer.unref?.();
+    const onAbort = () => ctrl.abort(signal?.reason);
+    if (signal) {
+      if (signal.aborted) ctrl.abort(signal.reason);
+      else signal.addEventListener("abort", onAbort, { once: true });
+    }
     try {
       return await fetch(`${PULSE_X_URL}${endpoint}`, {
         method: "POST",
@@ -123,6 +129,7 @@ export async function callPulseXService(endpoint, payload = {}, timeoutMs = 20_0
       });
     } finally {
       clearTimeout(timer);
+      if (signal) signal.removeEventListener("abort", onAbort);
     }
   };
 
@@ -130,7 +137,12 @@ export async function callPulseXService(endpoint, payload = {}, timeoutMs = 20_0
   if (res.status === 401) {
     res = await doFetch(readPulseToken());
   }
-  return await res.json();
+  const rawText = await res.text();
+  try {
+    return rawText ? JSON.parse(rawText) : { ok: res.ok, status: res.status };
+  } catch {
+    return { ok: false, status: res.status, error: `Respuesta no-JSON de Pulse X (${res.status}): ${rawText.slice(0, 200)}` };
+  }
 }
 
 function findVddControlPath() {
@@ -173,6 +185,10 @@ export const PULSE_X_ACTIONS = {
       if (what === "text") {
         const res = await callPulseXService("/read_text", params);
         return ok("pulse_see", res);
+      }
+      if (what === "ocr") {
+        const res = await callPulseXService("/ocr", params);
+        return res?.ok === false ? err("pulse_see", res.error || "OCR falló.", "OCR_ERROR") : ok("pulse_see", res);
       }
       if (what === "capture") {
         const res = await callPulseXService("/capture", params);

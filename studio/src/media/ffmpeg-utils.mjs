@@ -58,13 +58,35 @@ export function execBinary(bin, args, timeoutMs = 300_000, options = {}) {
       ...(options.env ? { env: options.env } : {}),
       ...(isWinCmd || options.shell ? { shell: true } : {}),
     };
-    execFile(bin, args, execOpts, (err, stdout, stderr) => {
+    const child = execFile(bin, args, execOpts, (err, stdout, stderr) => {
+      if (options.signal && onAbort) {
+        options.signal.removeEventListener("abort", onAbort);
+      }
       if (err) {
-        resolve({ ok: false, code: err.code ?? 1, stdout: stdout || "", stderr: stderr || err.message });
+        resolve({
+          ok: false,
+          aborted: Boolean(options.signal?.aborted),
+          code: err.code ?? 1,
+          stdout: stdout || "",
+          stderr: options.signal?.aborted ? "Aborted by signal" : (stderr || err.message),
+        });
       } else {
         resolve({ ok: true, code: 0, stdout: stdout || "", stderr: stderr || "" });
       }
     });
+    const onAbort = () => {
+      try {
+        if (process.platform === "win32" && child.pid) {
+          spawnSync("taskkill.exe", ["/PID", String(child.pid), "/T", "/F"], { stdio: "ignore", windowsHide: true });
+        } else {
+          child.kill("SIGKILL");
+        }
+      } catch {}
+    };
+    if (options.signal) {
+      if (options.signal.aborted) onAbort();
+      else options.signal.addEventListener("abort", onAbort, { once: true });
+    }
   });
 }
 

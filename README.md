@@ -1,15 +1,25 @@
-# Zalvryx Plus v7.1.0
+# Zalvryx Plus v7.2.0
 
 Servidor MCP unificado (**Node.js ESM + `.NET 10` Windows + Remotion 4 + FFmpeg**) que consolida **Zalvryx Host** y **Studio Suite** sobre 4 pilares diseñados para agentes rápidos, deterministas y de mínimo consumo de tokens:
 
-1. **Cloudflare Code Mode Puro (`cloudflare` por defecto — 2 herramientas):** Expone solo **`search`** y **`execute`** en `tools/list` (**~192 tokens**, **93.6 % de ahorro** frente al modo `full`), con búsqueda tokenizada ES/EN + firmas TypeScript (`.d.ts`) + ejemplos en 1 llamada y un runtime `node:vm` blindado con helpers de primera clase (`sh`, `pulse`, `desktop.*`, `video.*`, `files.*`, `help`, `snippets.*`, `zalvryx.*`). Mantiene `compact` (4 tools) y `full` (9 Mega-Dominios) como modos opt-in.
-2. **Política Personal de Terminal (`personal` por defecto):** Cero fricción en comandos cotidianos y de desarrollo (`git`, `npm`, `npx`, `node`, `python`, `dotnet`, `winget`, `dir`, `ls`, `pwsh`, builds, diagnósticos), reservando el desafío humano de 6 caracteres (`requires_user_confirmation` + `warning_for_user` + `challenge_code`) **exclusivamente** para operaciones `CRITICAL_RISK`. Mantiene `ZALVRYX_SECURITY_PROFILE=strict` como opt-in.
-3. **Pulse X v7 (`.NET 10` nativo Windows + auto-arranque transparente):** Automatización de escritorio 100 % en segundo plano sin mover el cursor físico ni robar foco, auto-arranque automático desde `execute` (`pulse()` / `desktop.*`), ráfagas deterministas (`steps`) en 1 llamada, Barra Dinámica *top-center* Win32 (`WS_EX_NOACTIVATE` + `WDA_EXCLUDEFROMCAPTURE`), soporte **Antigravity Live** (`live_summary` + `notifications/progress`), hardening HTTP local (`X-Pulse-Token` 256-bit + `Host`/`Origin`) y watchdog `--parent-pid`.
-4. **Motor de Video Multi-Estilo Editorial (`Video Director`) + Auto-Detección 3D:** Compilador `TimelineProjectV7` → Remotion 4 (`motionweb`) + SVG 2.0 (`@resvg/resvg-js`) + Auto-Foley SFX + BGM (`musicstudio`) + FFmpeg (`-14 LUFS`), 5 presets editoriales, `preview: true` (`720p24` + contact sheet PNG) y auto-detección de **Blender** en Windows (rutas estándar, PATH y **Microsoft Store** `blender-launcher.exe`).
+1. **Cloudflare Code Mode Puro (`cloudflare` por defecto — 2 herramientas):** Expone solo **`search`** y **`execute`** en `tools/list` (**~192 tokens**, **93.6 % de ahorro** frente al modo `full`), con búsqueda tokenizada ES/EN + firmas TypeScript (`.d.ts`), cancelación real vía `notifications/cancelled` (`AbortSignal`), `JobManager` asíncrono (`jobs.start/status/list/logs/cancel`), MCP Resources/Prompts dinámicos y un runtime `node:vm` blindado con helpers (`sh`, `pulse`, `desktop.*`, `video.*`, `files.*`, `help`, `snippets.*`, `jobs.*`, `zalvryx.*`).
+2. **Política Personal de Terminal (`personal` por defecto) + Anti-Bypass:** Cero fricción en comandos cotidianos/dev, reservando el desafío humano de 6 caracteres (`CRITICAL_RISK`) para operaciones destructivas con evaluación por segmento compuesto (`;`, `&&`, `||`, `|`, `$(...)`), decodificación `-EncodedCommand`, cobertura de aliases (`ri`, `erase`, `RunAs`) y `isTempPathOnly()` estricto.
+3. **Pulse X v7.2 (`.NET 10` + OCR Nativo + HUD STA/DPI v2):** Automatización de escritorio en 2º plano sin robar foco ni mover el cursor, Barra Dinámica *top-center* con marshaling STA real y `PerMonitorV2` DPI (`WS_EX_NOACTIVATE` + `WDA_EXCLUDEFROMCAPTURE`), fallback automático **OCR nativo `Windows.Media.Ocr`** + verbo `click_text`, y `screenshot_on_fail` en `_mcp_images` incluso en fallos.
+4. **Motor de Video Multi-Estilo Editorial (`Video Director`) + Auto-Detección 3D:** Compilador `TimelineProjectV7` (con normalización de escenas planas) → Remotion 4 + SVG 2.0 + Auto-Foley SFX + BGM + FFmpeg (`-14 LUFS`), y auto-detección de **Blender** (estándar, PATH y Microsoft Store con resolución de PID real).
 
 ---
 
-## Arquitectura General (v7.1.0)
+## Novedades v7.2.0 y Auditoría (`npm run audit:all`)
+
+- **Hardening Anti-Bypass (`guards.mjs`):** Evaluación por segmento compuesto, decodificación `-EncodedCommand`, `Start-Process -Verb RunAs`, `ri`/`erase` y `isTempPathOnly()` estricto.
+- **Pulse X Confiabilidad + OCR:** Marshaling STA en `SkydiveHudWindow.cs` + `DPI_AWARENESS_CONTEXT_PER_MONITOR_AWARE_V2`, `WindowsOcrEngine.cs` (`Windows.Media.Ocr` + `click_text`), cap LRU + singleflight en `UiaIndexerCache.cs` y límite HTTP de 4 MB.
+- **Cancelación y Jobs Largos:** `notifications/cancelled` (`AbortSignal` en `code-mode.mjs`, `ffmpeg-utils.mjs`, `video-director.mjs`, `pulse-x-domain.mjs`) y `JobManager` (`src/plus/job-manager.mjs`).
+- **MCP Resources y Prompts Dinámicos (`server.mjs`):** `zalvryx://plus/overview`, `zalvryx://plus/recipes`, `zalvryx://pulse/windows`, `zalvryx://security/status`, `zalvryx://jobs/active` y prompts `audit_security`, `create_editorial_video`, `automate_desktop`, `code_mode_workflow`.
+- **Auditoría Unificada:** `npm run audit:all` ejecuta `check-syntax.mjs` (sintaxis + higiene), `dotnet publish` (.NET 10), `tsc --noEmit`, `npm run smoke` y `npm test`.
+
+---
+
+## Arquitectura General (v7.2.0)
 
 ```text
 zalvryx-plus/

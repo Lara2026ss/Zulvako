@@ -6,6 +6,8 @@ using System.Threading.Tasks;
 using ZalvryxPulseX.Capture;
 using ZalvryxPulseX.Http;
 using ZalvryxPulseX.Input;
+using ZalvryxPulseX.Native;
+using ZalvryxPulseX.Ocr;
 using ZalvryxPulseX.Safety;
 using ZalvryxPulseX.Uia;
 
@@ -15,6 +17,7 @@ internal static class Program
 {
     private static async Task Main(string[] args)
     {
+        Win32.SetProcessDpiAwarenessContext(Win32.DPI_AWARENESS_CONTEXT_PER_MONITOR_AWARE_V2);
         int port = 44766;
         int parentPid = 0;
         for (int i = 0; i < args.Length - 1; i++)
@@ -59,6 +62,7 @@ internal static class Program
                 "/snapshot" => UiaIndexerCache.BuildSnapshotWithDiff(body),
                 "/ref_act" => BackgroundDispatcher.ActOnRef(body, out _),
                 "/read_text" => UiaIndexerCache.ReadWindowText(body),
+                "/ocr" => await WindowsOcrEngine.ReadWindowTextOcrAsync(UiaIndexerCache.ResolveTargetHwnd(body)).ConfigureAwait(false),
                 "/wait_for" => await BackgroundDispatcher.WaitForConditionAsync(body).ConfigureAwait(false),
                 "/capture" => ScreenCaptureEngine.Capture(body),
                 "/click" => BackgroundDispatcher.ClickBackground(body),
@@ -76,8 +80,13 @@ internal static class Program
 
     private static object Shutdown(CancellationTokenSource cts, HttpListener listener)
     {
-        try { cts.Cancel(); } catch { }
-        try { listener.Stop(); } catch { }
+        _ = Task.Run(async () =>
+        {
+            await Task.Delay(40).ConfigureAwait(false);
+            try { BackgroundDispatcher.DisposeHud(); } catch { }
+            try { cts.Cancel(); } catch { }
+            try { listener.Stop(); } catch { }
+        });
         return new { ok = true, shutting_down = true };
     }
 }

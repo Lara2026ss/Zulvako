@@ -1,4 +1,7 @@
-/** Domain 10: Guide — Live Self-Documentation generated directly from registered Zod schemas. */
+/**
+ * Domain 10: Guide — Live Self-Documentation generated directly from registered Zod schemas.
+ * @internal Fallback for PlusKernel._executeGuide (do not duplicate top-level counts).
+ */
 
 import { z } from "zod";
 import { ErrorCode, RiskLevel, ZalvryxError } from "../contracts.mjs";

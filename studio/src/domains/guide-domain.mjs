@@ -1,5 +1,6 @@
 /**
  * GUIDE DOMAIN v2.1 — Zalvryx-style self-documentation, atomic plugin & MCP client installation, and doctor diagnostics.
+ * @internal Fallback for PlusKernel._executeGuide (do not duplicate top-level counts).
  */
 import {
   getRobloxPluginsDir,

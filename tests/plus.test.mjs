@@ -4,11 +4,15 @@ import fs from "node:fs";
 import os from "node:os";
 import path from "node:path";
 import { fileURLToPath } from "node:url";
+import { execFileSync } from "node:child_process";
+import { Client } from "@modelcontextprotocol/sdk/client/index.js";
+import { InMemoryTransport } from "@modelcontextprotocol/sdk/inMemory.js";
 import { createPlusServer } from "../server.mjs";
 import { PULSE_X_URL } from "../src/plus/pulse-x-domain.mjs";
 import { VIDEO_STYLES, resolveVideoStyle } from "../src/plus/video-styles.mjs";
 import { compileTimelineProject } from "../src/plus/video-director.mjs";
 import { execBinary } from "../studio/src/media/ffmpeg-utils.mjs";
+import { assessCriticalShellCommand } from "../host/src/security/guards.mjs";
 
 const __dirname = path.dirname(fileURLToPath(import.meta.url));
 const ROOT = path.resolve(__dirname, "..");
@@ -50,7 +54,7 @@ test("Guide overview, list_actions, search, recipes, and doctor work", async () 
   try {
     const ov = await kernel.execute("Guide", { action: "overview" });
     assert.equal(ov.ok, true);
-    assert.equal(ov.data.version, "7.1.0");
+    assert.equal(ov.data.version, "7.2.0");
     assert.equal(ov.data.domains.length, 9);
 
     const exPulse = await kernel.execute("Guide", { action: "explain", operation: "pulse_run" });
@@ -575,8 +579,8 @@ test("Zalvryx Plus v7.1: search tokenized ES/EN, personal terminal policy (safe 
     // 5. System.get_telemetry reports Zalvryx Plus 7.1.0 and ram_installed_gb vs ram_usable_gb
     const tel = await kernel.execute("System", { action: "get_telemetry" });
     assert.equal(tel.ok, true);
-    assert.equal(tel.data.product, "Zalvryx Plus 7.1.0");
-    assert.equal(tel.data.version, "v7.1.0");
+    assert.equal(tel.data.product, "Zalvryx Plus 7.2.0");
+    assert.equal(tel.data.version, "v7.2.0");
     assert.ok(tel.data.ram_installed_gb >= tel.data.ram_usable_gb);
     assert.ok(tel.data.ram_usable_gb > 0);
     assert.ok(Number.isFinite(tel.data.ram_used_pct));
@@ -593,6 +597,144 @@ test("Zalvryx Plus v7.1: search tokenized ES/EN, personal terminal policy (safe 
     assert.equal(utilExec.data.result.pkgOk, true);
     assert.ok(utilExec.data.result.helpCount >= 1);
   } finally {
+    await kernel.shutdown();
+  }
+});
+
+test("Phase 2A regressions: guards bypasses, flat video scenes, Pulse X verb + screenshot_on_fail + OCR, JobManager & AbortSignal", async () => {
+  // 1. Guards.mjs bypass protections
+  const bypassSamples = [
+    "del /s /q C:\\Datos & echo %TEMP%",
+    "rm -rf C:\\Users\\x\\Desktop\\a # $env:TEMP",
+    "ri -r -fo C:\\Windows",
+    "del C:\\Windows /s",
+    "Start-Process powershell -Verb RunAs",
+    `powershell -enc ${Buffer.from("Remove-Item -Recurse -Force C:\\Windows", "utf16le").toString("base64")}`,
+    "powershell -EncodedCommand AAAA",
+  ];
+  for (const cmd of bypassSamples) {
+    const res = assessCriticalShellCommand(cmd);
+    assert.equal(res.isCritical, true, `Expected CRITICAL_RISK for: ${cmd}`);
+  }
+  assert.equal(assessCriticalShellCommand("Remove-Item -Recurse -Force $env:TEMP\\my_tmp").isCritical, false);
+
+  // 2. compileTimelineProject normalizes flat scenes (`type: "chapter_card"`, etc.)
+  const flatCompiled = compileTimelineProject({
+    style: "editorial-explainer",
+    markers: { intro: 0.0, demo: 1.5 },
+    scenes: [
+      { type: "chapter_card", at_marker: "intro", duration_sec: 1.5, chapter_number: "01", title: "Titulo", foley: "whoosh" },
+      { type: "odometer_counter", at_marker: "demo", duration_sec: 1.5, label: "KPI", to: 92, suffix: "%", foley: "pop" },
+    ],
+  });
+  assert.equal(flatCompiled.compiledScenes[0].elements.length, 1);
+  assert.equal(flatCompiled.compiledScenes[0].elements[0].kind, "chapter_card");
+  assert.equal(flatCompiled.compiledScenes[0].elements[0].props.number, "01");
+  assert.equal(flatCompiled.compiledScenes[1].elements[0].kind, "odometer");
+  assert.equal(flatCompiled.compiledScenes[1].elements[0].props.value, 92);
+  assert.deepEqual(flatCompiled.sfxEvents.map((e) => e.preset), ["whoosh", "pop"]);
+
+  // 3. Code Mode AbortSignal cancellation + JobManager + Pulse X verb/screenshot_on_fail/OCR
+  const { kernel } = await createPlusServer({ lazyRobloxBridge: true });
+  try {
+    const ac = new AbortController();
+    ac.abort(new Error("Client cancelled"));
+    const cancelRes = await kernel.execute("execute", { code: "await sleep(5000); return 1;" }, { signal: ac.signal });
+    assert.equal(cancelRes.ok, false);
+    assert.equal(cancelRes.error.code, "CANCELLED");
+
+    const jobExec = await kernel.execute("execute", {
+      code: `
+        const j = await jobs.start("Guide", "overview", {}, "test-job");
+        await sleep(50);
+        const st = await jobs.status(j.job_id);
+        const lst = await jobs.list();
+        return { started: j.ok, status: st.status, count: lst.count };
+      `,
+    });
+    assert.equal(jobExec.ok, true);
+    assert.equal(jobExec.data.result.started, true);
+    assert.equal(jobExec.data.result.status, "completed");
+    assert.ok(jobExec.data.result.count >= 1);
+
+    // Pulse X: verb alias + screenshot_on_fail on intentional failure
+    const failBurst = await kernel.execute("Workspace", {
+      action: "pulse_run",
+      task_label: "Test fail screenshot",
+      hud: false,
+      screenshot_on_fail: true,
+      steps: [
+        { verb: "assert", contains: "__DEFINITELY_NOT_PRESENT_99999__" },
+      ],
+    });
+    assert.equal(failBurst.ok, false);
+    assert.notEqual(failBurst.error?.code, "UNKNOWN_OP");
+    assert.ok(Array.isArray(failBurst.data?._mcp_images) && failBurst.data._mcp_images.length === 1);
+    assert.ok(fs.existsSync(failBurst.data._mcp_images[0].path));
+
+    // Pulse X: Windows.Media.Ocr endpoint
+    const ocrRes = await kernel.execute("Workspace", { action: "pulse_see", what: "ocr" });
+    assert.equal(ocrRes.ok, true);
+    assert.equal(ocrRes.data.backend_used, "windows_media_ocr");
+  } finally {
+    await kernel.shutdown();
+  }
+});
+
+test("Phase 2B regressions: MCP Resources & Prompts, .d.ts for ocr/jobs, and check-syntax.mjs", async () => {
+  const { server, kernel } = await createPlusServer({ lazyRobloxBridge: true });
+  const [clientTransport, serverTransport] = InMemoryTransport.createLinkedPair();
+  const client = new Client({ name: "test-client", version: "1.0.0" }, { capabilities: {} });
+
+  try {
+    await Promise.all([server.connect(serverTransport), client.connect(clientTransport)]);
+
+    // 1. ListResources & ReadResource
+    const resList = await client.listResources();
+    const uris = resList.resources.map((r) => r.uri);
+    assert.ok(uris.includes("zalvryx://plus/overview"));
+    assert.ok(uris.includes("zalvryx://pulse/windows"));
+    assert.ok(uris.includes("zalvryx://security/status"));
+    assert.ok(uris.includes("zalvryx://jobs/active"));
+
+    const ovRes = await client.readResource({ uri: "zalvryx://plus/overview" });
+    const ovJson = JSON.parse(ovRes.contents[0].text);
+    assert.equal(ovJson.version, "7.2.0");
+
+    const secRes = await client.readResource({ uri: "zalvryx://security/status" });
+    const secJson = JSON.parse(secRes.contents[0].text);
+    assert.equal(secJson.critical_guards_active, true);
+    assert.ok(secJson.security_profile === "personal" || secJson.security_profile === "strict");
+
+    const jobsRes = await client.readResource({ uri: "zalvryx://jobs/active" });
+    const jobsJson = JSON.parse(jobsRes.contents[0].text);
+    assert.equal(jobsJson.ok, true);
+
+    // 2. ListPrompts & GetPrompt
+    const prList = await client.listPrompts();
+    const pNames = prList.prompts.map((p) => p.name);
+    assert.ok(pNames.includes("audit_security"));
+    assert.ok(pNames.includes("create_editorial_video"));
+    assert.ok(pNames.includes("automate_desktop"));
+    assert.ok(pNames.includes("code_mode_workflow"));
+
+    const gotPrompt = await client.getPrompt({ name: "audit_security", arguments: { scope: "policy" } });
+    assert.ok(gotPrompt.messages[0].content.text.includes("policy"));
+
+    // 3. search("ocr") and search("jobs") return .d.ts signatures
+    const srOcr = await kernel.execute("search", { query: "ocr" });
+    assert.equal(srOcr.ok, true);
+    assert.ok(srOcr.data.dts.includes("ocr") || srOcr.data.dts.includes("click_text"));
+
+    const srJobs = await kernel.execute("search", { query: "jobs" });
+    assert.equal(srJobs.ok, true);
+    assert.ok(srJobs.data.dts.includes("declare const jobs"));
+
+    // 4. check-syntax.mjs passes with exit 0
+    execFileSync(process.execPath, [path.join(ROOT, "studio", "scripts", "check-syntax.mjs")], { stdio: "pipe" });
+  } finally {
+    await client.close();
+    await server.close();
     await kernel.shutdown();
   }
 });

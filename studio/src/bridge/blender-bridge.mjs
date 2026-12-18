@@ -509,12 +509,22 @@ foreach ($p in $procs) {
     if (blendFile && fs.existsSync(blendFile)) args.push(path.resolve(blendFile));
     args.push("--python", this.daemonScript);
 
+    const beforePids = new Set(this._queryRunningBlenderWindows().map((p) => Number(p.ProcessId)));
+    const logPath = !gui ? path.join(os.tmpdir(), `zalvryx_blender_${Date.now()}.log`) : null;
+    let logFd = null;
+    if (logPath) {
+      try { logFd = fs.openSync(logPath, "w"); } catch { logFd = null; }
+    }
+
     const child = spawn(found.path, args, {
       detached: true,
-      stdio: "ignore",
+      stdio: logFd !== null ? ["ignore", logFd, logFd] : "ignore",
       windowsHide: !gui,
       env: { ...process.env, BLENDER_MCP_HOST: this.host, BLENDER_MCP_PORT: String(this.port) },
     });
+    if (logFd !== null) {
+      try { fs.closeSync(logFd); } catch {}
+    }
     child.unref();
     this.managedChild = child;
 
@@ -524,13 +534,20 @@ foreach ($p in $procs) {
       await new Promise((r) => setTimeout(r, 300));
       const ping = await this.isAlive();
       if (ping) {
+        let resolvedPid = child.pid;
+        if (found.isStoreLauncher) {
+          const afterProcs = this._queryRunningBlenderWindows();
+          const realProc = afterProcs.find((p) => !beforePids.has(Number(p.ProcessId))) || afterProcs[0];
+          if (realProc?.ProcessId) resolvedPid = Number(realProc.ProcessId);
+        }
         if (gui && bringToFront && process.platform === "win32") {
           this.windowControl("focus");
         }
         return {
           ok: true,
           started: true,
-          pid: child.pid,
+          pid: resolvedPid,
+          launcherPid: found.isStoreLauncher ? child.pid : undefined,
           gui,
           executable: found.path,
           detectionSource: found.source,
@@ -538,10 +555,16 @@ foreach ($p in $procs) {
         };
       }
     }
+    let startupLogTail = "";
+    if (logPath && fs.existsSync(logPath)) {
+      try {
+        startupLogTail = fs.readFileSync(logPath, "utf8").split(/\r?\n/).slice(-12).join("\n");
+      } catch {}
+    }
     return {
       ok: false,
       errorCode: "BLENDER_DAEMON_TIMEOUT",
-      error: `Blender inició (pid=${child.pid}, exe=${found.path}) pero el daemon remoto no respondió en ${this.host}:${this.port}.`,
+      error: `Blender inició (pid=${child.pid}, exe=${found.path}) pero el daemon remoto no respondió en ${this.host}:${this.port}.${startupLogTail ? `\nLog:\n${startupLogTail}` : ""}`,
     };
   }
 

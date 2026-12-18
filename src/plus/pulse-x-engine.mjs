@@ -131,7 +131,7 @@ export async function runPulseXScript(callPulseX, params = {}, ctx = {}) {
     if (typeof ctx?.onProgress === "function") {
       await ctx.onProgress(0, total, params.task_label || "Iniciando Pulse X");
     }
-    const res = await callPulseX("/pipeline", { ...params, hud: hudEnabled }, 60_000);
+    const res = await callPulseX("/pipeline", { ...params, hud: hudEnabled }, 60_000, ctx?.signal);
     if (typeof ctx?.onProgress === "function" && Array.isArray(res?.results)) {
       for (const st of res.results) {
         await ctx.onProgress(st.step, total, st.label || st.op);

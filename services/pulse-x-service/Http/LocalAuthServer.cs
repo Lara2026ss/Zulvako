@@ -110,12 +110,31 @@ internal sealed class LocalAuthServer
                         return;
                     }
 
+                    const int MaxBodyBytes = 4 * 1024 * 1024;
                     string path = ctx.Request.Url?.AbsolutePath?.ToLowerInvariant() ?? "/";
                     JsonObject body = new();
                     if (ctx.Request.HasEntityBody)
                     {
-                        using var sr = new StreamReader(ctx.Request.InputStream, Encoding.UTF8);
-                        string raw = await sr.ReadToEndAsync().ConfigureAwait(false);
+                        if (ctx.Request.ContentLength64 > MaxBodyBytes)
+                        {
+                            await WriteJsonAsync(ctx.Response, 413, new { ok = false, error_code = "PAYLOAD_TOO_LARGE", error = "El cuerpo HTTP supera el límite de 4 MB." }).ConfigureAwait(false);
+                            return;
+                        }
+                        using var ms = new MemoryStream();
+                        byte[] buf = new byte[16384];
+                        int total = 0;
+                        int read;
+                        while ((read = await ctx.Request.InputStream.ReadAsync(buf, 0, buf.Length).ConfigureAwait(false)) > 0)
+                        {
+                            total += read;
+                            if (total > MaxBodyBytes)
+                            {
+                                await WriteJsonAsync(ctx.Response, 413, new { ok = false, error_code = "PAYLOAD_TOO_LARGE", error = "El cuerpo HTTP supera el límite de 4 MB." }).ConfigureAwait(false);
+                                return;
+                            }
+                            ms.Write(buf, 0, read);
+                        }
+                        string raw = Encoding.UTF8.GetString(ms.ToArray());
                         if (!string.IsNullOrWhiteSpace(raw))
                             try { body = JsonNode.Parse(raw)?.AsObject() ?? new JsonObject(); } catch { }
                     }

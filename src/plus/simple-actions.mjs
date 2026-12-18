@@ -87,11 +87,12 @@ export const SIMPLE_ACTIONS = {
     },
     run_pipeline: {
       description: "Ejecuta una secuencia de pasos de terminal (steps: [{command, cwd?, continue_on_error?}]) y devuelve resumen por paso.",
-      handler: async ({ hostEngine }, params) => {
+      handler: async ({ hostEngine }, params, ctx) => {
         const steps = Array.isArray(params.steps) ? params.steps : [];
         if (steps.length === 0) return errEnvelope("Terminal", "run_pipeline", "Falta array 'steps' con al menos 1 comando.", "INVALID_ARGUMENT");
         const results = [];
         let allOk = true;
+        const meta = ctx?.hostMeta || {};
         for (let i = 0; i < steps.length; i++) {
           const step = typeof steps[i] === "string" ? { command: steps[i] } : steps[i];
           const op = String(step.shell || "powershell").toLowerCase() === "cmd" ? "run_cmd" : "run_powershell";
@@ -103,6 +104,7 @@ export const SIMPLE_ACTIONS = {
               cwd: step.cwd || params.cwd,
               timeout_sec: step.timeout_sec || params.timeout_sec,
             },
+            ...meta,
           });
           results.push({ step: i + 1, command: step.command, ok: res.ok, data: res.data, error: res.error });
           if (!res.ok) {
@@ -117,11 +119,12 @@ export const SIMPLE_ACTIONS = {
     },
     git_inspect: {
       description: "Inspecciona estado del repositorio Git y vista previa del diff en una sola acción.",
-      handler: async ({ hostEngine }, params) => {
+      handler: async ({ hostEngine }, params, ctx) => {
         const repoPath = params.repo_path || params.cwd || params.path || process.cwd();
+        const meta = ctx?.hostMeta || {};
         const [statusRes, diffRes] = await Promise.all([
-          hostEngine.execute("Dev", { operation: "inspect_git_repo", args: { repo_path: repoPath } }),
-          hostEngine.execute("Dev", { operation: "git_diff_preview", args: { repo_path: repoPath, staged: Boolean(params.staged) } }),
+          hostEngine.execute("Dev", { operation: "inspect_git_repo", args: { repo_path: repoPath }, ...meta }),
+          hostEngine.execute("Dev", { operation: "git_diff_preview", args: { repo_path: repoPath, staged: Boolean(params.staged) }, ...meta }),
         ]);
         return okEnvelope("Terminal", "git_inspect", {
           repo: statusRes.ok ? statusRes.data : statusRes.error,
@@ -131,12 +134,14 @@ export const SIMPLE_ACTIONS = {
     },
     project_check: {
       description: "Detecta toolchains del proyecto y ejecuta pruebas o linter automáticamente.",
-      handler: async ({ hostEngine }, params) => {
+      handler: async ({ hostEngine }, params, ctx) => {
         const projectPath = params.project_path || params.cwd || params.path || process.cwd();
-        const tc = await hostEngine.execute("Dev", { operation: "detect_toolchains", args: {} });
+        const meta = ctx?.hostMeta || {};
+        const tc = await hostEngine.execute("Dev", { operation: "detect_toolchains", args: {}, ...meta });
         const testRes = await hostEngine.execute("Dev", {
           operation: "run_tests_or_linter",
           args: { project_path: projectPath, command: params.command },
+          ...meta,
         });
         return okEnvelope("Terminal", "project_check", {
           toolchains: tc.ok ? tc.data : tc.error,
@@ -286,11 +291,11 @@ export const SIMPLE_ACTIONS = {
       handler: async (_engines, params) => {
         const started = Date.now();
         if (params.url) {
+          const ctrl = new AbortController();
+          const timer = setTimeout(() => ctrl.abort(), Math.min(Number(params.timeout_ms || 5000), 30_000));
+          timer.unref?.();
           try {
-            const ctrl = new AbortController();
-            const timer = setTimeout(() => ctrl.abort(), Math.min(Number(params.timeout_ms || 5000), 30_000));
             const res = await fetch(params.url, { method: params.method || "HEAD", signal: ctrl.signal });
-            clearTimeout(timer);
             return okEnvelope("Web", "test_connection", {
               type: "http",
               url: params.url,
@@ -307,6 +312,8 @@ export const SIMPLE_ACTIONS = {
               error: err?.message || String(err),
               latency_ms: Date.now() - started,
             });
+          } finally {
+            clearTimeout(timer);
           }
         }
         const host = params.host || "127.0.0.1";

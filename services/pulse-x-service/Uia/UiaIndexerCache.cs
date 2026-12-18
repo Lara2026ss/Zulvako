@@ -1,4 +1,5 @@
 using System;
+using System.Collections.Concurrent;
 using System.Collections.Generic;
 using System.Diagnostics;
 using System.Text;
@@ -7,6 +8,7 @@ using System.Threading;
 using System.Threading.Tasks;
 using SWA = System.Windows.Automation;
 using ZalvryxPulseX.Native;
+using ZalvryxPulseX.Ocr;
 
 namespace ZalvryxPulseX.Uia;
 
@@ -59,12 +61,22 @@ internal static class UiaIndexerCache
     private static readonly object CacheLock = new();
     private static readonly Dictionary<long, CachedTreeEntry> TreeCache = new();
     private static readonly Dictionary<long, List<CachedSnapItem>> LastSnapshots = new();
+    private static readonly LinkedList<long> LastSnapshotsOrder = new();
+    private static readonly ConcurrentDictionary<long, object> WindowLocks = new();
     private const int MaxCachedWindows = 16;
     private static readonly TimeSpan DefaultTtl = TimeSpan.FromMilliseconds(900);
 
-    public static void Invalidate(long hwndKey)
+    public static void Invalidate(long hwndKey, bool removeSnapshot = false)
     {
-        lock (CacheLock) { TreeCache.Remove(hwndKey); }
+        lock (CacheLock)
+        {
+            TreeCache.Remove(hwndKey);
+            if (removeSnapshot)
+            {
+                LastSnapshots.Remove(hwndKey);
+                LastSnapshotsOrder.Remove(hwndKey);
+            }
+        }
     }
 
     public static CachedSnapItem GetRef(long hwndKey, int refId)
@@ -123,7 +135,7 @@ internal static class UiaIndexerCache
         if (!string.IsNullOrWhiteSpace(winTitle))
         {
             var wins = ListWindows(winTitle);
-            if (wins.Count > 0) return new IntPtr((long)wins[0]["hwnd"]);
+            return wins.Count > 0 ? new IntPtr((long)wins[0]["hwnd"]) : IntPtr.Zero;
         }
         if (b["x"] != null && b["y"] != null)
         {
@@ -135,12 +147,15 @@ internal static class UiaIndexerCache
 
     private static (string winTitle, List<CachedSnapItem> items) WalkWithWatchdog(IntPtr hwnd, int maxItems, int watchdogMs = 2500)
     {
+        using var cts = new CancellationTokenSource(watchdogMs);
+        var ct = cts.Token;
         var task = Task.Run(() =>
         {
             var items = new List<CachedSnapItem>();
             string winTitle = "";
             try
             {
+                if (ct.IsCancellationRequested) return (winTitle, items);
                 var root = SWA.AutomationElement.FromHandle(hwnd);
                 if (root != null)
                 {
@@ -149,7 +164,7 @@ internal static class UiaIndexerCache
                     int refIdx = 0;
                     foreach (SWA.AutomationElement el in all)
                     {
-                        if (items.Count >= maxItems) break;
+                        if (ct.IsCancellationRequested || items.Count >= maxItems) break;
                         try
                         {
                             var c = el.Current;
@@ -187,9 +202,10 @@ internal static class UiaIndexerCache
             }
             catch { }
             return (winTitle, items);
-        });
+        }, ct);
 
         if (task.Wait(watchdogMs)) return task.Result;
+        cts.Cancel();
         return ("", new List<CachedSnapItem>());
     }
 
@@ -205,13 +221,26 @@ internal static class UiaIndexerCache
             }
         }
 
-        var (winTitle, items) = WalkWithWatchdog(hwnd, maxItems);
-        lock (CacheLock)
+        var winLock = WindowLocks.GetOrAdd(key, _ => new object());
+        lock (winLock)
         {
-            if (TreeCache.Count >= MaxCachedWindows) TreeCache.Clear();
-            TreeCache[key] = new CachedTreeEntry { CapturedAtUtc = DateTime.UtcNow, WindowTitle = winTitle, Items = items };
+            if (!forceRefresh)
+            {
+                lock (CacheLock)
+                {
+                    if (TreeCache.TryGetValue(key, out var cached) && (DateTime.UtcNow - cached.CapturedAtUtc) <= DefaultTtl)
+                        return (cached.WindowTitle, cached.Items, true);
+                }
+            }
+
+            var (winTitle, items) = WalkWithWatchdog(hwnd, maxItems);
+            lock (CacheLock)
+            {
+                if (TreeCache.Count >= MaxCachedWindows) TreeCache.Clear();
+                TreeCache[key] = new CachedTreeEntry { CapturedAtUtc = DateTime.UtcNow, WindowTitle = winTitle, Items = items };
+            }
+            return (winTitle, items, false);
         }
-        return (winTitle, items, false);
     }
 
     public static SWA.AutomationElement FindUiaElementInWindowAt(IntPtr rootHwnd, int x, int y)
@@ -304,7 +333,15 @@ internal static class UiaIndexerCache
         lock (CacheLock)
         {
             LastSnapshots.TryGetValue(hwndKey, out prev);
+            LastSnapshotsOrder.Remove(hwndKey);
+            LastSnapshotsOrder.AddLast(hwndKey);
             LastSnapshots[hwndKey] = items;
+            while (LastSnapshotsOrder.Count > MaxCachedWindows)
+            {
+                long oldest = LastSnapshotsOrder.First!.Value;
+                LastSnapshotsOrder.RemoveFirst();
+                LastSnapshots.Remove(oldest);
+            }
         }
 
         var added = new List<string>();
@@ -381,6 +418,28 @@ internal static class UiaIndexerCache
                 : it.Name;
             if (!string.IsNullOrEmpty(line) && seen.Add(line)) lines.Add(line);
         }
-        return new { ok = true, window = winTitle, hwnd = (long)hwnd, read_ms = sw.ElapsedMilliseconds, line_count = lines.Count, text = string.Join("\n", lines) };
+        if (lines.Count == 0 && hwnd != IntPtr.Zero)
+        {
+            try
+            {
+                var ocr = WindowsOcrEngine.RecognizeWindowAsync(hwnd).GetAwaiter().GetResult();
+                if (ocr.ok && !string.IsNullOrWhiteSpace(ocr.text))
+                {
+                    return new
+                    {
+                        ok = true,
+                        window = winTitle,
+                        hwnd = (long)hwnd,
+                        backend_used = "windows_media_ocr",
+                        ocr_language = ocr.language,
+                        read_ms = sw.ElapsedMilliseconds,
+                        line_count = ocr.text.Split('\n').Length,
+                        text = ocr.text
+                    };
+                }
+            }
+            catch { }
+        }
+        return new { ok = true, window = winTitle, hwnd = (long)hwnd, backend_used = "uia", read_ms = sw.ElapsedMilliseconds, line_count = lines.Count, text = string.Join("\n", lines) };
     }
 }

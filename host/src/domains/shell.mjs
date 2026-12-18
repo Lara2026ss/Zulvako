@@ -172,6 +172,7 @@ export function createShellDomain() {
           job.stderr.push(`[TIMEOUT] Proceso terminado tras ${args.timeout_sec}s.`);
         }
       }, args.timeout_sec * 1000);
+      wd.unref?.();
       proc.on("close", (code) => {
         clearTimeout(wd);
         job.exitCode = code ?? 0;

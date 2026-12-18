@@ -34,8 +34,9 @@ internal static class ScreenCaptureEngine
     public static object Capture(JsonObject b)
     {
         var sw = Stopwatch.StartNew();
-        string outPath = b["output_path"]?.GetValue<string>()
+        string rawOutPath = b["output_path"]?.GetValue<string>()
             ?? Path.Combine(Path.GetTempPath(), $"pulsex_bg_{DateTimeOffset.UtcNow.ToUnixTimeMilliseconds()}.png");
+        string outPath = Path.GetFullPath(rawOutPath);
         Directory.CreateDirectory(Path.GetDirectoryName(outPath)!);
 
         bool targetWindow = b["hwnd"] != null || b["window_title"] != null || b["window"] != null;

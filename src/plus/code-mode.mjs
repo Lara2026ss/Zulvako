@@ -91,14 +91,42 @@ export async function runCodeMode(plusKernel, params = {}, ctx = {}) {
   const collectedImages = [];
   const seenImageKeys = new Set();
   let callCount = 0;
-  let aborted = false;
+  let aborted = Boolean(ctx?.signal?.aborted);
   let rejectOuter = null;
   const activeTimers = new Set();
   const syncTimeout = Math.min(timeoutMs, 5000);
+  const execAbortCtrl = new AbortController();
+  const execCtx = { ...ctx, signal: execAbortCtrl.signal };
+
+  if (aborted) {
+    return {
+      ok: false,
+      success: false,
+      domain: "Code",
+      action: "execute",
+      duration_ms: 0,
+      metrics: { calls_used: 0, max_calls: maxCalls },
+      data: { logs },
+      error: { code: "CANCELLED", message: "Ejecución cancelada por el cliente MCP." },
+    };
+  }
+
+  function stripImagesForVm(res) {
+    if (!res || typeof res !== "object") return res;
+    if (res.data && typeof res.data === "object" && "_mcp_images" in res.data) {
+      const { _mcp_images, ...restData } = res.data;
+      return { ...res, data: restData };
+    }
+    if ("_mcp_images" in res) {
+      const { _mcp_images, ...rest } = res;
+      return rest;
+    }
+    return res;
+  }
 
   function collectImagesFromEnvelope(res) {
     const imgs = res?.data?._mcp_images || res?._mcp_images;
-    if (!Array.isArray(imgs)) return;
+    if (!Array.isArray(imgs)) return res;
     for (const img of imgs) {
       if (!img || typeof img !== "object") continue;
       const key = img.path || (img.data ? img.data.slice(0, 64) : "");
@@ -106,6 +134,7 @@ export async function runCodeMode(plusKernel, params = {}, ctx = {}) {
       seenImageKeys.add(key);
       collectedImages.push(img);
     }
+    return stripImagesForVm(res);
   }
 
   // Isolated VM Context with codeGeneration disabled (blocks eval / new Function inside VM)
@@ -140,6 +169,7 @@ export async function runCodeMode(plusKernel, params = {}, ctx = {}) {
         activeTimers.delete(t);
         if (!aborted) deliverInVm(onResolve, "null");
       }, ms);
+      t.unref?.();
       activeTimers.add(t);
       return;
     }
@@ -169,17 +199,17 @@ export async function runCodeMode(plusKernel, params = {}, ctx = {}) {
             `Dominio desconocido '${domainName}'.${suggestions.length ? ` ¿Quisiste decir: ${suggestions.join(", ")}?` : ""}`
           );
         }
-        const res = await plusKernel.execute(domainName, { action: actionName, args: parsedArgs }, ctx);
-        collectImagesFromEnvelope(res);
-        if (res?.ok === false && res?.error?.code === "NOT_FOUND") {
+        const res = await plusKernel.execute(domainName, { action: actionName, args: parsedArgs }, execCtx);
+        const vmRes = collectImagesFromEnvelope(res);
+        if (vmRes?.ok === false && vmRes?.error?.code === "NOT_FOUND") {
           const allActs = plusKernel._collectActionsForSpec(spec);
           const suggestions = suggestClosest(actionName, allActs);
           if (suggestions.length) {
-            res.error.didYouMean = suggestions;
-            res.error.message = `${res.error.message} ¿Quisiste decir: ${suggestions.join(", ")}?`;
+            vmRes.error.didYouMean = suggestions;
+            vmRes.error.message = `${vmRes.error.message} ¿Quisiste decir: ${suggestions.join(", ")}?`;
           }
         }
-        return JSON.stringify(redactData(res));
+        return JSON.stringify(redactData(vmRes));
       }
 
       if (kind === "desktop") {
@@ -189,53 +219,69 @@ export async function runCodeMode(plusKernel, params = {}, ctx = {}) {
           await ensurePulseXService();
         }
         let res;
-        if (method === "status") res = await plusKernel.execute("Workspace", { action: "pulse_service", args: { mode: "status", auto_start: true } }, ctx);
-        else if (method === "windows") res = await plusKernel.execute("Workspace", { action: "pulse_see", args: { what: "windows", title_filter: parsedArgs.titleFilter || "" } }, ctx);
-        else if (method === "launch") res = await plusKernel.execute("Workspace", { action: "pulse_act", args: { do: "launch", ...parsedArgs } }, ctx);
-        else if (method === "close") res = await plusKernel.execute("Workspace", { action: "pulse_act", args: { do: "close", ...parsedArgs } }, ctx);
-        else if (method === "captureScreen") res = await plusKernel.execute("Workspace", { action: "pulse_see", args: { what: "capture", ...parsedArgs } }, ctx);
-        else if (method === "pulse_run") res = await plusKernel.execute("Workspace", { action: "pulse_run", args: parsedArgs }, ctx);
+        if (method === "status") res = await plusKernel.execute("Workspace", { action: "pulse_service", args: { mode: "status", auto_start: true } }, execCtx);
+        else if (method === "windows") res = await plusKernel.execute("Workspace", { action: "pulse_see", args: { what: "windows", title_filter: parsedArgs.titleFilter || "" } }, execCtx);
+        else if (method === "launch") res = await plusKernel.execute("Workspace", { action: "pulse_act", args: { do: "launch", ...parsedArgs } }, execCtx);
+        else if (method === "close") res = await plusKernel.execute("Workspace", { action: "pulse_act", args: { do: "close", ...parsedArgs } }, execCtx);
+        else if (method === "captureScreen") res = await plusKernel.execute("Workspace", { action: "pulse_see", args: { what: "capture", ...parsedArgs } }, execCtx);
+        else if (method === "pulse_run") res = await plusKernel.execute("Workspace", { action: "pulse_run", args: parsedArgs }, execCtx);
         else if (method === "window_op") {
           const { op, base, opts } = parsedArgs;
-          if (op === "snapshot") res = await plusKernel.execute("Workspace", { action: "pulse_see", args: { what: "snapshot", ...base, ...opts } }, ctx);
-          else if (op === "readText") res = await plusKernel.execute("Workspace", { action: "pulse_see", args: { what: "text", ...base } }, ctx);
-          else if (op === "capture") res = await plusKernel.execute("Workspace", { action: "pulse_see", args: { what: "capture", ...base, ...opts } }, ctx);
-          else if (op === "waitFor") res = await plusKernel.execute("Workspace", { action: "pulse_act", args: { do: "wait", ...base, ...opts } }, ctx);
-          else res = await plusKernel.execute("Workspace", { action: "pulse_act", args: { do: op, ...base, ...opts } }, ctx);
+          if (op === "snapshot") res = await plusKernel.execute("Workspace", { action: "pulse_see", args: { what: "snapshot", ...base, ...opts } }, execCtx);
+          else if (op === "readText") res = await plusKernel.execute("Workspace", { action: "pulse_see", args: { what: "text", ...base } }, execCtx);
+          else if (op === "capture") res = await plusKernel.execute("Workspace", { action: "pulse_see", args: { what: "capture", ...base, ...opts } }, execCtx);
+          else if (op === "waitFor") res = await plusKernel.execute("Workspace", { action: "pulse_act", args: { do: "wait", ...base, ...opts } }, execCtx);
+          else res = await plusKernel.execute("Workspace", { action: "pulse_act", args: { do: op, ...base, ...opts } }, execCtx);
         } else {
           throw new Error(`Método desktop desconocido: ${method}`);
         }
-        collectImagesFromEnvelope(res);
-        return JSON.stringify(redactData(res?.data ?? res));
+        const vmRes = collectImagesFromEnvelope(res);
+        return JSON.stringify(redactData(vmRes?.data ?? vmRes));
+      }
+
+      if (kind === "jobs") {
+        const op = String(arg1 || "");
+        const jm = plusKernel.jobManager;
+        if (!jm) throw new Error("JobManager no disponible.");
+        if (op === "start") {
+          const { domain, action, args: jArgs, label } = parsedArgs;
+          if (!domain || !action) throw new Error("jobs.start requiere { domain, action, args?, label? }.");
+          return JSON.stringify(jm.start(({ signal }) => plusKernel.execute(domain, { action, args: jArgs || {} }, { ...ctx, signal }), { label: label || `${domain}.${action}`, domain, action }));
+        }
+        if (op === "status") return JSON.stringify(jm.status(parsedArgs.job_id || parsedArgs.id));
+        if (op === "list") return JSON.stringify(jm.list());
+        if (op === "logs") return JSON.stringify(jm.logs(parsedArgs.job_id || parsedArgs.id));
+        if (op === "cancel") return JSON.stringify(jm.cancel(parsedArgs.job_id || parsedArgs.id));
+        throw new Error(`Operación jobs desconocida: ${op}`);
       }
 
       if (kind === "shortcut") {
         const name = String(arg1 || "");
         let res;
         if (name === "sh") {
-          res = await plusKernel.execute("Terminal", { action: "run", ...parsedArgs }, ctx);
+          res = await plusKernel.execute("Terminal", { action: "run", ...parsedArgs }, execCtx);
         } else if (name === "pulse") {
           await ensurePulseXService();
-          res = await plusKernel.execute("Workspace", { action: "pulse_run", args: parsedArgs }, ctx);
+          res = await plusKernel.execute("Workspace", { action: "pulse_run", args: parsedArgs }, execCtx);
         } else if (name === "video.direct") {
-          res = await plusKernel.execute("Video", { action: "direct_video", args: parsedArgs }, ctx);
+          res = await plusKernel.execute("Video", { action: "direct_video", args: parsedArgs }, execCtx);
         } else if (name === "video.run") {
-          res = await plusKernel.execute("Video", { action: "video_run", args: parsedArgs }, ctx);
+          res = await plusKernel.execute("Video", { action: "video_run", args: parsedArgs }, execCtx);
         } else if (name === "files.read") {
-          res = await plusKernel.execute("Workspace", { action: "quick_read", args: parsedArgs }, ctx);
+          res = await plusKernel.execute("Workspace", { action: "quick_read", args: parsedArgs }, execCtx);
         } else if (name === "files.write") {
-          res = await plusKernel.execute("Workspace", { action: "quick_write", args: parsedArgs }, ctx);
+          res = await plusKernel.execute("Workspace", { action: "quick_write", args: parsedArgs }, execCtx);
         } else if (name === "files.list") {
-          res = await plusKernel.execute("Workspace", { action: "list_dir", args: parsedArgs }, ctx);
+          res = await plusKernel.execute("Workspace", { action: "list_dir", args: parsedArgs }, execCtx);
         } else if (name === "help") {
-          res = await plusKernel.execute("Code", { action: "search", args: parsedArgs }, ctx);
+          res = await plusKernel.execute("Code", { action: "search", args: parsedArgs }, execCtx);
         } else if (name === "snippets") {
-          res = await plusKernel.execute("Code", { action: "snippet", args: parsedArgs }, ctx);
+          res = await plusKernel.execute("Code", { action: "snippet", args: parsedArgs }, execCtx);
         } else {
           throw new Error(`Atajo desconocido: ${name}`);
         }
-        collectImagesFromEnvelope(res);
-        return JSON.stringify(redactData(res));
+        const vmRes = collectImagesFromEnvelope(res);
+        return JSON.stringify(redactData(vmRes));
       }
 
       throw new Error(`Bridge kind desconocido: ${kind}`);
@@ -338,6 +384,13 @@ export async function runCodeMode(plusKernel, params = {}, ctx = {}) {
       save: (name, snippetCode, description = "") => invoke("shortcut", "snippets", "", { op: "save", name: String(name || ""), code: String(snippetCode || ""), description: String(description || "") }),
       delete: (name) => invoke("shortcut", "snippets", "", { op: "delete", name: String(name || "") }),
     };
+    const jobs = {
+      start: (domain, action, args = {}, label = "") => invoke("jobs", "start", "", { domain, action, args, label }),
+      status: (id) => invoke("jobs", "status", "", { job_id: String(id || "") }),
+      list: () => invoke("jobs", "list", "", {}),
+      logs: (id) => invoke("jobs", "logs", "", { job_id: String(id || "") }),
+      cancel: (id) => invoke("jobs", "cancel", "", { job_id: String(id || "") }),
+    };
 
     const console = {
       log: (...a) => __hostLog("log", a.map((x) => (typeof x === "string" ? x : _stringify(x))).join(" ")),
@@ -347,9 +400,9 @@ export async function runCodeMode(plusKernel, params = {}, ctx = {}) {
     const sleep = (ms) => invoke("sleep", ms, "", {});
     const session = {};
 
-    return async function runUserCode(zalvryx, z, desktop, console, sleep, session, sh, pulse, video, files, help, snippets) {
+    return async function runUserCode(zalvryx, z, desktop, console, sleep, session, sh, pulse, video, files, help, snippets, jobs) {
       "use strict";\n`;
-  const vmSuffix = `\n    }.bind(null, zalvryx, zalvryx, desktop, console, sleep, session, sh, pulse, video, files, help, snippets);
+  const vmSuffix = `\n    }.bind(null, zalvryx, zalvryx, desktop, console, sleep, session, sh, pulse, video, files, help, snippets, jobs);
   })`;
   const prefixLineCount = vmPrefix.split("\n").length - 1;
 
@@ -367,16 +420,28 @@ export async function runCodeMode(plusKernel, params = {}, ctx = {}) {
     }).runInContext(context, { timeout: syncTimeout });
 
     let watchdogTimer = null;
+    let onAbortSignal = null;
     const timeoutPromise = new Promise((_, reject) => {
       rejectOuter = reject;
       watchdogTimer = setTimeout(() => {
         aborted = true;
+        execAbortCtrl.abort(new Error("ASYNC_TIMEOUT"));
         reject(new Error(`Code Mode async watchdog timeout tras ${timeoutMs}ms`));
       }, timeoutMs);
+      watchdogTimer.unref?.();
+      if (ctx?.signal) {
+        onAbortSignal = () => {
+          aborted = true;
+          execAbortCtrl.abort(new Error("CANCELLED"));
+          reject(new Error("Code Mode cancelado por señal MCP (CANCELLED)."));
+        };
+        ctx.signal.addEventListener("abort", onAbortSignal, { once: true });
+      }
     });
 
     const rawResult = await Promise.race([execPromise, timeoutPromise]).finally(() => {
       if (watchdogTimer) clearTimeout(watchdogTimer);
+      if (ctx?.signal && onAbortSignal) ctx.signal.removeEventListener("abort", onAbortSignal);
     });
     const shaped = shapeOutput(rawResult, maxOutputChars);
 
@@ -411,7 +476,13 @@ export async function runCodeMode(plusKernel, params = {}, ctx = {}) {
       metrics: { calls_used: callCount, max_calls: maxCalls },
       data: { logs },
       error: {
-        code: msg.includes("Script execution timed out") ? "VM_CPU_TIMEOUT" : msg.includes("watchdog timeout") ? "ASYNC_TIMEOUT" : "CODE_EXECUTION_ERROR",
+        code: msg.includes("Script execution timed out")
+          ? "VM_CPU_TIMEOUT"
+          : msg.includes("watchdog timeout")
+          ? "ASYNC_TIMEOUT"
+          : msg.includes("CANCELLED")
+          ? "CANCELLED"
+          : "CODE_EXECUTION_ERROR",
         message: msg,
         location: loc,
       },

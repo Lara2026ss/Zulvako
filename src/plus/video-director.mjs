@@ -101,6 +101,87 @@ async function buildContactSheet(videoPath, outPng, durationSec) {
   return r.ok && fs.existsSync(outPng) ? outPng : null;
 }
 
+function normalizeFlatScene(sc) {
+  if ((Array.isArray(sc.elements) && sc.elements.length > 0) || !sc.type) {
+    return sc;
+  }
+  const t = String(sc.type).toLowerCase();
+  const durSec = Math.max(0.5, Number(sc.duration_sec || 4));
+  const foley = sc.foley || sc.sfx;
+  let el = null;
+
+  if (t === "chapter_card") {
+    el = {
+      kind: "chapter_card",
+      at_sec: 0,
+      dur_sec: durSec,
+      sfx: foley,
+      props: { number: sc.chapter_number || sc.number || "01", title: sc.title || "Capítulo", subtitle: sc.subtitle },
+    };
+  } else if (t === "wireframe_app") {
+    el = {
+      kind: "wireframe_app",
+      at_sec: 0,
+      dur_sec: durSec,
+      sfx: foley,
+      camera_keyframes: sc.camera_keyframes,
+      props: { variant: sc.app_kind || sc.variant || "terminal", title: sc.title, lines: sc.lines, highlightLine: sc.highlightLine },
+    };
+  } else if (t === "odometer_counter" || t === "odometer") {
+    el = {
+      kind: "odometer",
+      at_sec: 0,
+      dur_sec: durSec,
+      sfx: foley,
+      props: { value: sc.to ?? sc.value ?? 86, prefix: sc.prefix, suffix: sc.suffix, label: sc.label },
+    };
+  } else if (t === "waffle_chart") {
+    el = {
+      kind: "waffle_chart",
+      at_sec: 0,
+      dur_sec: durSec,
+      sfx: foley,
+      props: { percent: sc.filled ?? sc.percent ?? 78, title: sc.title, subtitle: sc.label || sc.subtitle },
+    };
+  } else if (t === "bar_chart") {
+    el = {
+      kind: "bar_chart",
+      at_sec: 0,
+      dur_sec: durSec,
+      sfx: foley,
+      props: { title: sc.title, items: sc.items },
+    };
+  } else if (t === "callout_chip") {
+    el = {
+      kind: "callout_chip",
+      at_sec: 0,
+      dur_sec: durSec,
+      sfx: foley,
+      props: { text: sc.text || sc.title, eyebrow: sc.eyebrow },
+    };
+  } else if (t === "stamp_badge" || t === "stamp") {
+    el = {
+      kind: "stamp",
+      at_sec: 0,
+      dur_sec: durSec,
+      sfx: foley,
+      props: { text: sc.text || sc.title || "VERIFICADO", subtext: sc.subtext, rotateDeg: sc.rotateDeg, shake: sc.impact_shake ?? sc.shake },
+    };
+  } else if (t === "cutaway_frame") {
+    el = {
+      kind: "cutaway_frame",
+      at_sec: 0,
+      dur_sec: durSec,
+      sfx: foley,
+      mediaSrc: sc.mediaSrc,
+      props: { caption: sc.caption },
+    };
+  }
+
+  if (!el) return sc;
+  return { ...sc, elements: [el] };
+}
+
 export function compileTimelineProject(timeline = {}, { stageMedia = false, jobId: customJobId } = {}) {
   const styleSpec = resolveVideoStyle(timeline.style || "editorial-explainer");
   const isPreview = Boolean(timeline.preview);
@@ -125,11 +206,13 @@ export function compileTimelineProject(timeline = {}, { stageMedia = false, jobI
     fs.mkdirSync(publicStageAbs, { recursive: true });
   }
 
-  const compiledScenes = rawScenes.map((sc, sIdx) => {
+  const compiledScenes = rawScenes.map((rawSc, sIdx) => {
+    const sc = normalizeFlatScene(rawSc);
     const durSec = Math.max(0.5, Number(sc.duration_sec || 4));
+    const sceneAtSec = sc.at_marker ? resolveMarkerTime(sc, markerMap, sceneStartSec) : sceneStartSec;
     const compiledElements = (sc.elements || []).map((el, eIdx) => {
       const atSec = resolveMarkerTime(el, markerMap, 0);
-      const absTimeSec = sceneStartSec + atSec;
+      const absTimeSec = sceneAtSec + atSec;
       let stagedMedia = el.mediaSrc || el.props?.mediaSrc || null;
 
       if (stageMedia) {
@@ -195,7 +278,8 @@ export function compileTimelineProject(timeline = {}, { stageMedia = false, jobI
   };
 }
 
-export async function directEditorialVideo(timeline = {}) {
+export async function directEditorialVideo(timeline = {}, options = {}) {
+  const signal = options?.signal || null;
   const totalSw = Date.now();
   const { ffmpeg } = findFfmpegBinaries();
   if (!ffmpeg) throw new Error("ffmpeg no encontrado en PATH.");
@@ -258,7 +342,7 @@ export async function directEditorialVideo(timeline = {}) {
         "yuv420p",
       ],
       600_000,
-      { cwd: MOTIONWEB_DIR }
+      { cwd: MOTIONWEB_DIR, signal }
     );
     if (!remRes.ok || !fs.existsSync(videoRawMp4)) {
       throw new Error(`Remotion render falló: ${remRes.stderr || remRes.stdout}`);
@@ -290,7 +374,7 @@ export async function directEditorialVideo(timeline = {}) {
           "-y", "-hide_banner", "-i", currentVideo, "-i", voicePath, "-i", bgmWav,
           "-filter_complex", filter, "-map", "0:v", "-map", "[aout]",
           "-c:v", "copy", "-c:a", "aac", "-b:a", "192k", "-shortest", mixedMp4,
-        ], 180_000);
+        ], 180_000, { signal });
         if (!mr.ok) throw new Error(`Audio mix falló: ${mr.stderr}`);
         currentVideo = mixedMp4;
       } else if (hasBgm) {
@@ -299,14 +383,14 @@ export async function directEditorialVideo(timeline = {}) {
           "-filter_complex", `[1:a]volume=${musicVol},afade=t=in:st=0:d=0.4,afade=t=out:st=${Math.max(0.2, totalDurSec - 0.6).toFixed(2)}:d=0.6[aout]`,
           "-map", "0:v", "-map", "[aout]",
           "-c:v", "copy", "-c:a", "aac", "-b:a", "192k", "-shortest", mixedMp4,
-        ], 180_000);
+        ], 180_000, { signal });
         if (!mr.ok) throw new Error(`BGM mux falló: ${mr.stderr}`);
         currentVideo = mixedMp4;
       } else if (voicePath) {
         const mr = await execBinary(ffmpeg, [
           "-y", "-hide_banner", "-i", currentVideo, "-i", voicePath,
           "-map", "0:v", "-map", "1:a", "-c:v", "copy", "-c:a", "aac", "-b:a", "192k", "-shortest", mixedMp4,
-        ], 180_000);
+        ], 180_000, { signal });
         if (!mr.ok) throw new Error(`Voice mux falló: ${mr.stderr}`);
         currentVideo = mixedMp4;
       }
@@ -331,7 +415,7 @@ export async function directEditorialVideo(timeline = {}) {
         "-y", "-hide_banner", "-i", currentVideo,
         "-af", `loudnorm=I=${targetLufs}:TP=-1.5:LRA=11`,
         "-c:v", "copy", "-c:a", "aac", "-b:a", "192k", "-movflags", "+faststart", outPath,
-      ], 180_000);
+      ], 180_000, { signal });
       if (!normRes.ok) throw new Error(`Loudnorm falló: ${normRes.stderr}`);
     } else {
       fs.copyFileSync(currentVideo, outPath);

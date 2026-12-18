@@ -47,6 +47,8 @@ internal static class Win32
     public const byte AC_SRC_ALPHA = 0x01;
     public const int SW_SHOWNOACTIVATE = 4;
     public const uint WDA_EXCLUDEFROMCAPTURE = 0x00000011;
+    public const uint WM_APP = 0x8000;
+    public static readonly IntPtr DPI_AWARENESS_CONTEXT_PER_MONITOR_AWARE_V2 = new IntPtr(-4);
 
     [StructLayout(LayoutKind.Sequential)]
     public struct POINT { public int X; public int Y; public POINT(int x, int y) { X = x; Y = y; } }
@@ -122,6 +124,7 @@ internal static class Win32
     [DllImport("user32.dll")] public static extern bool DestroyWindow(IntPtr hWnd);
     [DllImport("user32.dll")] public static extern bool ShowWindow(IntPtr hWnd, int nCmdShow);
     [DllImport("user32.dll")] public static extern bool SetWindowDisplayAffinity(IntPtr hWnd, uint dwAffinity);
+    [DllImport("user32.dll")] public static extern bool SetProcessDpiAwarenessContext(IntPtr value);
     [DllImport("user32.dll")] public static extern IntPtr DefWindowProc(IntPtr hWnd, uint uMsg, IntPtr wParam, IntPtr lParam);
     [DllImport("user32.dll")] public static extern bool UpdateLayeredWindow(IntPtr hwnd, IntPtr hdcDst, ref POINT pptDst, ref SIZE psize, IntPtr hdcSrc, ref POINT pptSrc, uint crKey, ref BLENDFUNCTION pblend, uint dwFlags);
     [DllImport("user32.dll")] public static extern IntPtr GetDC(IntPtr hWnd);

@@ -1,7 +1,7 @@
 {
   "name": "zalvryx-plus",
-  "version": "7.1.0",
-  "description": "Zalvryx Plus v7.1.0 — Unified MCP Server with Pure Cloudflare Code Mode (2-tool default: search + execute, >90% token reduction; compact/full opt-in), Personal Terminal Security Policy (zero-friction dev + CRITICAL_RISK human gate), Pulse X (.NET 10 background Windows automation), and Multi-Style Editorial Video Director.",
+  "version": "7.2.0",
+  "description": "Zalvryx Plus v7.2.0 — Unified MCP Server with Pure Cloudflare Code Mode (2-tool default: search + execute, >90% token reduction; compact/full opt-in), Personal Terminal Security Policy (zero-friction dev + CRITICAL_RISK human gate), Pulse X (.NET 10 background Windows automation + Windows.Media.Ocr), JobManager + MCP Cancellation, and Multi-Style Editorial Video Director.",
   "type": "module",
   "main": "server.mjs",
   "engines": {
@@ -20,7 +20,8 @@
   "scripts": {
     "start": "node server.mjs",
     "smoke": "node server.mjs --smoke-check",
-    "test": "node --test tests/*.test.mjs"
+    "test": "node --test tests/*.test.mjs",
+    "audit:all": "node studio/scripts/audit-all.mjs"
   },
   "author": "Mauri / Zalvryx",
   "license": "MIT"

@@ -1,4 +1,5 @@
 using System;
+using System.Collections.Concurrent;
 using System.Collections.Generic;
 using System.Drawing;
 using System.Drawing.Drawing2D;
@@ -25,11 +26,13 @@ internal sealed class SkydiveHudWindow : IDisposable
     private const int CompactW = 236;
     private const int CompactH = 40;
     private const int ExpandedW = 368;
+    private const uint WM_RUN_UI = Win32.WM_APP + 1;
 
     private IntPtr _hwnd = IntPtr.Zero;
     private Thread _uiThread;
     private SWF.Timer _animTimer;
     private readonly ManualResetEventSlim _ready = new(false);
+    private readonly ConcurrentQueue<Action> _uiQueue = new();
     private Win32.WndProcDelegate _wndProcDelegate;
     private readonly object _stateLock = new();
     private volatile bool _disposed;
@@ -61,7 +64,15 @@ internal sealed class SkydiveHudWindow : IDisposable
 
     private void RunMessageLoop()
     {
-        _wndProcDelegate = (hWnd, msg, wParam, lParam) => Win32.DefWindowProc(hWnd, msg, wParam, lParam);
+        _wndProcDelegate = (hWnd, msg, wParam, lParam) =>
+        {
+            if (msg == WM_RUN_UI)
+            {
+                DrainUiQueue();
+                return IntPtr.Zero;
+            }
+            return Win32.DefWindowProc(hWnd, msg, wParam, lParam);
+        };
         string cls = "ZalvryxPulseXIsland_" + Environment.ProcessId;
         var wcx = new Win32.WNDCLASSEX
         {
@@ -93,7 +104,16 @@ internal sealed class SkydiveHudWindow : IDisposable
         _animTimer.Tick += (_, _) => OnTick();
 
         _ready.Set();
+        DrainUiQueue();
         SWF.Application.Run();
+    }
+
+    private void DrainUiQueue()
+    {
+        while (_uiQueue.TryDequeue(out var action))
+        {
+            try { action(); } catch { }
+        }
     }
 
     private void InvokeUi(Action a)
@@ -101,10 +121,17 @@ internal sealed class SkydiveHudWindow : IDisposable
         if (_disposed || _hwnd == IntPtr.Zero) return;
         try
         {
-            if (_animTimer != null)
+            if (Thread.CurrentThread == _uiThread)
             {
                 lock (_stateLock) { a(); }
+                return;
             }
+            _uiQueue.Enqueue(() =>
+            {
+                if (_disposed) return;
+                lock (_stateLock) { a(); }
+            });
+            Win32.PostMessage(_hwnd, WM_RUN_UI, IntPtr.Zero, IntPtr.Zero);
         }
         catch { }
     }
@@ -437,8 +464,24 @@ internal sealed class SkydiveHudWindow : IDisposable
     {
         if (_disposed) return;
         _disposed = true;
-        try { _animTimer?.Stop(); _animTimer?.Dispose(); } catch { }
-        ClearImmediate();
-        if (_hwnd != IntPtr.Zero) { Win32.DestroyWindow(_hwnd); _hwnd = IntPtr.Zero; }
+        if (_hwnd != IntPtr.Zero)
+        {
+            void CleanupOnUi()
+            {
+                try { _animTimer?.Stop(); _animTimer?.Dispose(); } catch { }
+                try { ClearImmediate(); } catch { }
+                if (_hwnd != IntPtr.Zero) { Win32.DestroyWindow(_hwnd); _hwnd = IntPtr.Zero; }
+                try { SWF.Application.ExitThread(); } catch { }
+            }
+            if (Thread.CurrentThread == _uiThread)
+            {
+                CleanupOnUi();
+            }
+            else
+            {
+                _uiQueue.Enqueue(CleanupOnUi);
+                Win32.PostMessage(_hwnd, WM_RUN_UI, IntPtr.Zero, IntPtr.Zero);
+            }
+        }
     }
 }

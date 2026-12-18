@@ -1,6 +1,6 @@
 #!/usr/bin/env node
 /**
- * ZALVRYX PLUS v7.1.0 — UNIFIED MCP SERVER
+ * ZALVRYX PLUS v7.2.0 — UNIFIED MCP SERVER
  * Pure Cloudflare Code Mode by default (2 tools: search + execute, >90% token reduction),
  * with opt-in compact (4 tools) and full (9 Mega-Domains) modes via ZALVRYX_TOOL_MODE.
  */
@@ -12,10 +12,13 @@ import { Server } from "@modelcontextprotocol/sdk/server/index.js";
 import { StdioServerTransport } from "@modelcontextprotocol/sdk/server/stdio.js";
 import {
   CallToolRequestSchema,
+  GetPromptRequestSchema,
+  ListPromptsRequestSchema,
   ListResourcesRequestSchema,
   ListToolsRequestSchema,
   ReadResourceRequestSchema,
 } from "@modelcontextprotocol/sdk/types.js";
+import { getSecurityProfile } from "./host/src/security/index.mjs";
 import {
   PLUS_PRODUCT_NAME,
   PLUS_SERVER_ID,
@@ -26,13 +29,39 @@ import {
 const CURRENT_FILE = fileURLToPath(import.meta.url);
 const ROOT_DIR = path.dirname(CURRENT_FILE);
 
+const PLUS_PROMPTS = [
+  {
+    name: "audit_security",
+    description: "Audita política de terminal (personal/strict), integridad SHA-256 de auditoría y estado de bóveda DPAPI sin exponer secretos.",
+    arguments: [{ name: "scope", description: "Alcance opcional: 'policy' | 'audit' | 'full'", required: false }],
+  },
+  {
+    name: "create_editorial_video",
+    description: "Produce un video editorial en 2 pasos: preview 720p24 con contact sheet para validar visualmente y luego master 1080p60 a -14 LUFS.",
+    arguments: [
+      { name: "topic", description: "Tema o guion breve del video", required: true },
+      { name: "style", description: "editorial-explainer | kinetic-short | dev-screencast-pro | documentary-clean | product-showcase", required: false },
+    ],
+  },
+  {
+    name: "automate_desktop",
+    description: "Automatiza una app Windows en 2º plano con Pulse X (attach/launch, click/fill, click_text OCR fallback, Barra Dinámica y kill-switch Esc).",
+    arguments: [{ name: "goal", description: "Objetivo de automatización", required: true }],
+  },
+  {
+    name: "code_mode_workflow",
+    description: "Flujo óptimo en 2-tool Code Mode: search(.d.ts) -> execute(sh/pulse/video/files/jobs) con mínimo consumo de tokens.",
+    arguments: [{ name: "task", description: "Tarea a resolver", required: true }],
+  },
+];
+
 export async function createPlusServer(options = {}) {
   const kernel = new PlusKernel({ rootDir: ROOT_DIR, ...options });
   await kernel.init({ lazyRobloxBridge: options.lazyRobloxBridge ?? true });
 
   const server = new Server(
     { name: PLUS_SERVER_ID, version: PLUS_VERSION },
-    { capabilities: { tools: {}, resources: {} } }
+    { capabilities: { tools: {}, resources: {}, prompts: {} } }
   );
 
   server.setRequestHandler(ListToolsRequestSchema, async () => {
@@ -56,7 +85,7 @@ export async function createPlusServer(options = {}) {
     const envelope = await kernel.execute(name, args || {}, { signal: extra?.signal, onProgress });
 
     let images = [];
-    if (envelope?.ok && envelope?.data && Array.isArray(envelope.data._mcp_images)) {
+    if (envelope?.data && Array.isArray(envelope.data._mcp_images)) {
       images = envelope.data._mcp_images;
       const { _mcp_images, ...rest } = envelope.data;
       envelope.data = rest;
@@ -83,13 +112,31 @@ export async function createPlusServer(options = {}) {
         uri: "zalvryx://plus/overview",
         name: "Zalvryx Plus Overview",
         mimeType: "application/json",
-        description: `Arquitectura unificada de ${PLUS_PRODUCT_NAME} v${PLUS_VERSION} (modo ${process.env.ZALVRYX_TOOL_MODE || "cloudflare"}, 9 Mega-Dominios operables vía search/execute).`,
+        description: `Arquitectura unificada de ${PLUS_PRODUCT_NAME} v${PLUS_VERSION} (modo ${process.env.ZALVRYX_TOOL_MODE || "cloudflare"}, Pulse X + OCR, JobManager y 9 Mega-Dominios).`,
       },
       {
         uri: "zalvryx://plus/recipes",
         name: "Zalvryx Plus Recipes",
         mimeType: "application/json",
         description: "Recetas rápidas para Blender, Video, Terminal y Workspace.",
+      },
+      {
+        uri: "zalvryx://pulse/windows",
+        name: "Pulse X Live Windows",
+        mimeType: "application/json",
+        description: "Ventanas visibles detectadas por Pulse X (si está activo; si está apagado devuelve { running: false, windows: [] }).",
+      },
+      {
+        uri: "zalvryx://security/status",
+        name: "Zalvryx Security Status",
+        mimeType: "application/json",
+        description: "Estado del perfil de seguridad (personal/strict), política de aprobación y guardias críticos (sin secretos).",
+      },
+      {
+        uri: "zalvryx://jobs/active",
+        name: "Zalvryx Active Async Jobs",
+        mimeType: "application/json",
+        description: "Lista y estado en vivo de trabajos largos en JobManager.",
       },
     ],
   }));
@@ -104,7 +151,101 @@ export async function createPlusServer(options = {}) {
       const res = await kernel.execute("Guide", { action: "recipes" });
       return { contents: [{ uri, mimeType: "application/json", text: JSON.stringify(res.data, null, 2) }] };
     }
+    if (uri === "zalvryx://pulse/windows") {
+      const st = await kernel.execute("Workspace", { action: "pulse_service", args: { mode: "status", auto_start: false } });
+      if (!st?.data?.service_running) {
+        return { contents: [{ uri, mimeType: "application/json", text: JSON.stringify({ running: false, windows: [] }, null, 2) }] };
+      }
+      const winRes = await kernel.execute("Workspace", { action: "pulse_see", args: { what: "windows" } });
+      return {
+        contents: [
+          {
+            uri,
+            mimeType: "application/json",
+            text: JSON.stringify({ running: true, windows: winRes?.data?.windows || [] }, null, 2),
+          },
+        ],
+      };
+    }
+    if (uri === "zalvryx://security/status") {
+      const pm = kernel.hostEngine.policyManager.status();
+      const safeStatus = {
+        security_profile: getSecurityProfile(),
+        approval_mode: pm.mode,
+        integrity_verified: pm.integrity_verified,
+        permanent_hard_blocks_active: pm.permanent_hard_blocks_active,
+        critical_guards_active: true,
+        audit_chain: kernel.hostEngine.audit.verifyChain(),
+      };
+      return { contents: [{ uri, mimeType: "application/json", text: JSON.stringify(safeStatus, null, 2) }] };
+    }
+    if (uri === "zalvryx://jobs/active") {
+      return { contents: [{ uri, mimeType: "application/json", text: JSON.stringify(kernel.jobManager.list(), null, 2) }] };
+    }
     throw new Error(`Recurso desconocido: ${uri}`);
+  });
+
+  server.setRequestHandler(ListPromptsRequestSchema, async () => ({
+    prompts: PLUS_PROMPTS,
+  }));
+
+  server.setRequestHandler(GetPromptRequestSchema, async (request) => {
+    const { name, arguments: pArgs = {} } = request.params;
+    if (name === "audit_security") {
+      const scope = pArgs.scope || "full";
+      return {
+        messages: [
+          {
+            role: "user",
+            content: {
+              type: "text",
+              text: `Ejecuta una auditoría de seguridad (${scope}) usando execute(): consulta zalvryx.System.get_environment_info(), zalvryx.Security.policy_status() y zalvryx.Security.verify_audit_integrity(), y reporta hallazgos sin exponer secretos.`,
+            },
+          },
+        ],
+      };
+    }
+    if (name === "create_editorial_video") {
+      const style = pArgs.style || "editorial-explainer";
+      return {
+        messages: [
+          {
+            role: "user",
+            content: {
+              type: "text",
+              text: `Crea un video estilo '${style}' sobre '${pArgs.topic || "demo"}' usando video.direct({ style: '${style}', preview: true, ... }). Revisa el contact_sheet en _mcp_images y luego renderiza el master con preview: false.`,
+            },
+          },
+        ],
+      };
+    }
+    if (name === "automate_desktop") {
+      return {
+        messages: [
+          {
+            role: "user",
+            content: {
+              type: "text",
+              text: `Automatiza en 2º plano con pulse([...]) para: '${pArgs.goal || "tarea"}'. Usa verbos attach/launch, click/fill, wait_until, assert, read y click_text (OCR) si la ventana no expone árbol UIA.`,
+            },
+          },
+        ],
+      };
+    }
+    if (name === "code_mode_workflow") {
+      return {
+        messages: [
+          {
+            role: "user",
+            content: {
+              type: "text",
+              text: `Resuelve '${pArgs.task || "la tarea"}' siguiendo el flujo Cloudflare Code Mode: 1) search() para obtener firmas .d.ts, 2) execute() combinando sh(), pulse(), video.*, files.* y jobs.* en una sola llamada.`,
+            },
+          },
+        ],
+      };
+    }
+    throw new Error(`Prompt desconocido: ${name}`);
   });
 
   return { server, kernel };

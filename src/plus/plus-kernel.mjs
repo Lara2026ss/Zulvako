@@ -20,15 +20,16 @@ import { registerAllDomains as registerStudioDomains } from "../../studio/src/do
 import { SIMPLE_ACTIONS } from "./simple-actions.mjs";
 import { runCodeMode, runBatchMode, runCodeSearch, runCodeDescribe, runCodeSnippet } from "./code-mode.mjs";
 import { PULSE_X_ACTIONS, PULSE_X_LEGACY_ALIASES } from "./pulse-x-domain.mjs";
+import { JobManager } from "./job-manager.mjs";
 
 const execFileAsync = promisify(execFile);
 const __plusDir = path.dirname(fileURLToPath(import.meta.url));
 const PKG_VERSION = (() => {
   try {
     const pkg = JSON.parse(fs.readFileSync(path.resolve(__plusDir, "..", "..", "package.json"), "utf8"));
-    return String(pkg.version || "7.1.0");
+    return String(pkg.version || "7.2.0");
   } catch {
-    return "7.1.0";
+    return "7.2.0";
   }
 })();
 
@@ -342,6 +343,7 @@ export class PlusKernel {
     for (const spec of PLUS_DOMAIN_SPECS) {
       this.domains.set(spec.name, spec);
     }
+    this.jobManager = new JobManager();
     this._studioInited = false;
   }
 
@@ -358,6 +360,7 @@ export class PlusKernel {
   }
 
   async shutdown() {
+    this.jobManager?.shutdown();
     if (this._studioInited) {
       await this.studioKernel.shutdown();
     }
@@ -903,7 +906,13 @@ export class PlusKernel {
         if (toolName === "RobloxStudio" && !this._studioInited) {
           await this.init({ lazyRobloxBridge: false });
         }
-        const targetMega = spec.studioMega || (targetSub === "TikTokPipeline" || targetSub === "ScreenSim" || targetSub === "MotionWeb" ? "StudioPipeline" : "VideoEditor");
+        const targetMega =
+          spec.studioMega ||
+          (targetSub === "MusicStudio"
+            ? "VideoEditor"
+            : targetSub === "TikTokPipeline" || targetSub === "ScreenSim" || targetSub === "MotionWeb"
+            ? "StudioPipeline"
+            : "VideoEditor");
         return this.studioKernel.execute(
           targetMega,
           { operation: opString, subtool: targetSub || undefined, args: mergedParams, ...studioMeta },

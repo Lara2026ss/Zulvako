@@ -37,22 +37,22 @@ const CATASTROPHIC_SHELL_RULES = [
 const CRITICAL_SHELL_RULES = [
   {
     id: "disk_format_partition_boot",
-    pattern: /\b(?:format(?:\.com|\.exe)?\s+[a-z]:|diskpart\b|clear-disk\b|initialize-disk\b|format-volume\b|bcdedit(?:\.exe)?\b|cipher(?:\.exe)?\s+\/w\b)/i,
-    warning: "Este comando puede formatear discos, modificar particiones, alterar el arranque de Windows o sobreescribir espacio libre de forma irreversible.",
+    pattern: /\b(?:format(?:\.com|\.exe)?\s+[a-z]:|diskpart\b|clear-disk\b|initialize-disk\b|format-volume\b|remove-partition\b|stop-computer\b|restart-computer\b|bcdedit(?:\.exe)?\b|cipher(?:\.exe)?\s+\/w\b)/i,
+    warning: "Este comando puede formatear discos, modificar particiones, alterar el arranque de Windows, apagar el equipo o sobreescribir espacio libre de forma irreversible.",
   },
   {
     id: "recursive_mass_delete",
-    pattern: /\b(?:rm\s+-[a-z]*r[a-z]*f|rm\s+-[a-z]*f[a-z]*r|del\s+\/[a-z]*s[a-z]*\s+[a-z]:\\|rd\s+\/[a-z]*s[a-z]*\s+[a-z]:\\|rmdir\s+\/[a-z]*s[a-z]*\s+[a-z]:\\)/i,
+    pattern: /\b(?:rm\s+-[a-z]*r[a-z]*f|rm\s+-[a-z]*f[a-z]*r|(?:del|erase)\b[^\n]*\/[a-z]*s\b|(?:del|erase)\b\s+['"]?[a-z]:\\|(?:rd|rmdir)\b[^\n]*\/[a-z]*s\b|(?:rd|rmdir)\b\s+['"]?[a-z]:\\)/i,
     warning: "Este comando realiza un borrado recursivo/masivo que puede eliminar archivos del sistema o del usuario de forma irreversible.",
   },
   {
     id: "powershell_recursive_critical_delete",
-    pattern: /\bremove-item\b[^\n]*(?:-recurse\b[^\n]*-force\b|-force\b[^\n]*-recurse\b)[^\n]*(?:c:\\windows|c:\\users(?:\s|$|['"\\])|c:\\program\s*files|\s+['"]?[a-z]:\\['"]?(?:\s|$)|\$env:userprofile|\$home|~(?:\\|\/)?(?:\s|$|['"]))/i,
-    warning: "Este comando ejecuta Remove-Item -Recurse -Force sobre una ruta crítica de sistema, raíz de disco o carpeta de usuario.",
+    pattern: /\b(?:remove-item|ri)\b[^\n]*(?:-(?:recurse|r)\b[^\n]*-(?:force|fo)\b|-(?:force|fo)\b[^\n]*-(?:recurse|r)\b)[^\n]*(?:c:\\windows|c:\\users(?:\s|$|['"\\])|c:\\program\s*files|\s+['"]?[a-z]:\\|[a-z]:\\[^\\\s]+\\|\$env:userprofile|\$home|~(?:\\|\/)?(?:\s|$|['"]))/i,
+    warning: "Este comando ejecuta Remove-Item/ri -Recurse -Force sobre una ruta crítica de sistema, raíz de disco o carpeta de usuario.",
   },
   {
     id: "powershell_system_wipe",
-    pattern: /\bremove-item\b[^\n]*(?:c:\\windows|c:\\users(?:\s|$|['"])|c:\\program\s*files|\s+['"]?[a-z]:\\['"]?(?:\s|$))/i,
+    pattern: /\b(?:remove-item|ri|erase|del|rd|rmdir)\b[^\n]*(?:c:\\windows|c:\\users(?:\s|$|['"\\])|c:\\program\s*files|\s+['"]?[a-z]:\\['"]?(?:\s|$))/i,
     warning: "Este comando intenta eliminar directorios protegidos del sistema operativo o raíces de disco.",
   },
   {
@@ -67,8 +67,13 @@ const CRITICAL_SHELL_RULES = [
   },
   {
     id: "remote_opaque_exec",
-    pattern: /\b(?:curl(?:\.exe)?\b[^\n]*\|\s*(?:sh|bash|zsh|pwsh|powershell)|(?:irm|invoke-restmethod|iwr|invoke-webrequest)\b[^\n]*\|\s*(?:iex|invoke-expression)|(?:iex|invoke-expression)\s*\([^\n]*https?:\/\/)/i,
-    warning: "Este comando descarga y ejecuta código remoto directamente en la terminal sin inspección previa (riesgo de ejecución remota opaca o exfiltración).",
+    pattern: /\b(?:curl(?:\.exe)?\b[^\n]*\|\s*(?:sh|bash|zsh|pwsh|powershell)|(?:irm|invoke-restmethod|iwr|invoke-webrequest)\b[^\n]*\|\s*(?:iex|invoke-expression)|(?:iex|invoke-expression)\s*(?:\([^\n]*(?:https?:\/\/|\+|frombase64string)|[^\n]*https?:\/\/))/i,
+    warning: "Este comando descarga y ejecuta código remoto o dinámico opaco directamente en la terminal sin inspección previa.",
+  },
+  {
+    id: "uac_privilege_elevation",
+    pattern: /\bstart-process\b[^\n]*-verb\s+['"]?runas['"]?/i,
+    warning: "Este comando solicita elevación de privilegios (UAC RunAs) para ejecutar un proceso como Administrador.",
   },
   {
     id: "credential_harvest_or_admin_user",
@@ -82,26 +87,97 @@ const CRITICAL_SHELL_RULES = [
   },
 ];
 
-function isTempPathOnly(cmd) {
-  const lower = cmd.toLowerCase();
-  const hasTemp = /(?:\\temp\\|\/tmp\/|\$env:temp|\$env:tmp|%temp%|%tmp%|appdata\\local\\temp)/i.test(lower);
-  const hasCritical = /(?:c:\\windows|c:\\program|c:\\users\\[^\\]+(?:\s|$|['"])|\s+\/(?:\s|$|['"])|[a-z]:\\(?:\s|$|['"]))/i.test(lower);
-  return hasTemp && !hasCritical;
+function isTempPathOnly(segment, fullCmd) {
+  if (!segment) return false;
+  // Never exempt if full command has chaining, subexpressions, redirections, or comments
+  if (/[;|&><`\r\n#]|\$\(/.test(fullCmd)) return false;
+  const lower = segment.toLowerCase();
+  const hasTemp = /(?:\\temp\\|\/tmp\/|\$env:temp\b|\$env:tmp\b|%temp%|%tmp%|appdata\\local\\temp)/i.test(lower);
+  if (!hasTemp) return false;
+  // Every drive-letter path token in the segment must be a temp path
+  const pathTokens = lower.match(/(?:[a-z]:\\[^\s'"]+|\$env:[a-z0-9_]+(?:\\[^\s'"]*)?|%[a-z0-9_]+%(?:\\[^\s'"]*)?)/gi) || [];
+  if (pathTokens.length === 0) return false;
+  return pathTokens.every((tok) =>
+    /^(?:\$env:te?mp\b|%te?mp%|.*\\temp(?:\\|$)|.*\\appdata\\local\\temp(?:\\|$))/i.test(tok)
+  );
 }
 
-export function assessCriticalShellCommand(command) {
+function splitCompoundSegments(cmd) {
+  const segments = [];
+  for (const part of String(cmd).split(/&&|\|\||[;|&`\r\n]+/)) {
+    const clean = part.replace(/#.*$/, "").trim();
+    if (clean) segments.push(clean);
+  }
+  const subMatches = String(cmd).matchAll(/\$\(([^)]+)\)/g);
+  for (const m of subMatches) {
+    if (m[1]?.trim()) segments.push(m[1].trim());
+  }
+  return segments.length > 0 ? segments : [String(cmd).trim()];
+}
+
+function extractEncodedPayloads(cmd) {
+  const payloads = [];
+  const rx = /(?:^|\s)-(?:e|en|enc|enco|encod|encode|encoded|encodedc|encodedco|encodedcom|encodedcomm|encodedcomma|encodedcomman|encodedcommand)\s+(['"]?)([A-Za-z0-9+/=]{4,})\1/gi;
+  let m;
+  while ((m = rx.exec(cmd)) !== null) {
+    const b64 = m[2];
+    try {
+      const buf = Buffer.from(b64, "base64");
+      const decoded = buf.toString("utf16le");
+      const printableRatio = decoded.length > 0
+        ? (decoded.match(/[\x20-\x7E\r\n\t\u00A0-\u024F]/g) || []).length / decoded.length
+        : 0;
+      if (!decoded.trim() || printableRatio < 0.7) {
+        payloads.push({ opaque: true, decoded: null });
+      } else {
+        payloads.push({ opaque: false, decoded });
+      }
+    } catch {
+      payloads.push({ opaque: true, decoded: null });
+    }
+  }
+  return payloads;
+}
+
+export function assessCriticalShellCommand(command, _depth = 0) {
   const cmd = String(command ?? "").trim();
   if (!cmd) return { isCritical: false, rule: null, warning_for_user: null };
-  for (const rule of CRITICAL_SHELL_RULES) {
-    if (rule.pattern.test(cmd)) {
-      if ((rule.id === "recursive_mass_delete" || rule.id === "powershell_recursive_critical_delete") && isTempPathOnly(cmd)) {
-        continue;
+
+  // 1. Check -EncodedCommand / -enc payloads (decode UTF-16LE Base64 and re-audit)
+  if (_depth < 3) {
+    const encoded = extractEncodedPayloads(cmd);
+    for (const enc of encoded) {
+      if (enc.opaque) {
+        return {
+          isCritical: true,
+          rule: "opaque_encoded_command",
+          warning_for_user: "Este comando usa -EncodedCommand con payload Base64 opaco o no legible, lo cual puede ocultar instrucciones destructivas.",
+        };
       }
-      return {
-        isCritical: true,
-        rule: rule.id,
-        warning_for_user: rule.warning,
-      };
+      const nested = assessCriticalShellCommand(enc.decoded, _depth + 1);
+      if (nested.isCritical) return nested;
+    }
+  }
+
+  // 2. Evaluate full command (for cross-pipe rules like irm ... | iex) and each compound segment
+  const segments = splitCompoundSegments(cmd);
+  const targets = [cmd, ...segments];
+
+  for (const target of targets) {
+    for (const rule of CRITICAL_SHELL_RULES) {
+      if (rule.pattern.test(target)) {
+        if (
+          (rule.id === "recursive_mass_delete" || rule.id === "powershell_recursive_critical_delete") &&
+          isTempPathOnly(target, cmd)
+        ) {
+          continue;
+        }
+        return {
+          isCritical: true,
+          rule: rule.id,
+          warning_for_user: rule.warning,
+        };
+      }
     }
   }
   return { isCritical: false, rule: null, warning_for_user: null };
