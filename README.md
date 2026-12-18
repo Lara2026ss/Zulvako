@@ -1,6 +1,6 @@
-# Zalvryx Plus v8.0.0
+# Zalvryx Plus v8.2.0
 
-Servidor MCP unificado y modular (**Node.js ESM + `.NET 10` Windows + Remotion 4 + FFmpeg**) que consolida **Zalvryx Host**, **Studio Suite** y **Plugins ESM de Usuario** sobre 4 pilares diseñados para agentes rápidos, deterministas y de mínimo consumo de tokens:
+Servidor MCP unificado y modular (**Node.js ESM + `.NET 10` Windows + Remotion 4 + FFmpeg**) que consolida **Zalvryx Host**, **Studio Suite**, **Gateway Remoto OAuth 2.1** y **Plugins ESM de Usuario** sobre 4 pilares diseñados para agentes rápidos, deterministas y de mínimo consumo de tokens:
 
 1. **Cloudflare Code Mode Puro (`cloudflare` por defecto — 2 herramientas):** Expone solo **`search`** y **`execute`** en `tools/list` (**~209 tokens**, **92.7 % de ahorro** frente al modo `full`), con búsqueda tokenizada ES/EN + firmas TypeScript (`.d.ts`), pre-validación ligera de argumentos, sesiones efímeras en RAM (`state.*`), conector Chrome/Edge CDP nativo (`browser.*`), cancelación real vía `notifications/cancelled` (`AbortSignal`), `JobManager` asíncrono (`jobs.*`), MCP Resources/Templates/Prompts/Logging y runtime `node:vm` blindado (`deliverInVm`) con helpers (`sh`, `pulse`, `desktop.*`, `browser.*`, `state.*`, `video.*`, `files.*`, `jobs.*`, `plugins.*`, `help`, `snippets.*`, `zalvryx.*`).
 2. **Política Personal de Terminal (`personal` por defecto) + Hardening v8.0:** Cero fricción en comandos cotidianos/dev, reservando el desafío humano de 6 caracteres (`CRITICAL_RISK`) para operaciones destructivas con evaluación por segmento compuesto (`;`, `&&`, `||`, `|`, `$(...)`), decodificación `-EncodedCommand`, cobertura de aliases (`ri`, `erase`, `RunAs`) y `isTempPathOnly()` estricto.
@@ -8,6 +8,14 @@ Servidor MCP unificado y modular (**Node.js ESM + `.NET 10` Windows + Remotion 4
 4. **Motor de Video Estudio (`Video Director`) + Suite 3D/Roblox Modular:** Compilador `TimelineProjectV7` → Remotion 4 (11 primitivas editoriales) + TTS word-sync (`sapi`/`edge-tts`) + caché SHA-256 + `pulse_to_camera` + Auto-Foley + BGM `-14 LUFS`, y dominios Blender/Roblox Studio modulares con auto-detección de Blender (estándar, PATH y Microsoft Store).
 
 ---
+
+## Novedades v8.2.0
+
+- **Gateway Remoto Oficial para Gemini App (iPhone y Web) (`src/remote/`):**
+  - Transporte **MCP Streamable HTTP (`/mcp`)** + **OAuth 2.1** completo (RFC 9728/8414/7591, PKCE `S256`, rotación de `refresh_token` con detección de reuso, hashes SHA-256 cifrados en **Windows DPAPI** y emparejamiento por PIN de 6 dígitos con bloqueo tras 5 intentos).
+  - **System Tray Kill-Switch (`TrayKillSwitch.cs`) + Dashboard Local `/ui`:** Icono verde/rojo en la bandeja de Windows y panel web local en `127.0.0.1:8765/ui` blindado con token CSRF efímero y bloqueo `403` ante cabeceras de túnel.
+  - **`desktop.pastePrompt` + Compresión JPEG Móvil:** Pegado Unicode fiel con respaldo/restauración de portapapeles (bloqueo anti-bypass hacia terminales en perfil `balanced`), badge **`REMOTE`** en la Barra Dinámica STA y compresión JPEG automática (`1280px`, `q=75`) en capturas remotas.
+  - **Adaptador de Túneles (`tunnel-adapter.mjs`) + Skill Compañero (`skills/zalvryx-gemini-app/SKILL.md`):** Soporte para `tailscale`, `cloudflared`, `ngrok` y `--public-url`.
 
 ## Novedades v8.0.0
 
@@ -23,14 +31,23 @@ Servidor MCP unificado y modular (**Node.js ESM + `.NET 10` Windows + Remotion 4
 
 ---
 
-## Arquitectura General (v8.0.0)
+## Arquitectura General (v8.2.0)
 
 ```text
 zalvryx-plus/
-├── server.mjs                              # Entrada MCP STDIO (cloudflare 2-tool / compact / full) + Resources/Templates/Prompts/Logging + --smoke-check
-├── package.json                            # v8.0.0 (MCP SDK, Zod, @resvg/resvg-js, Office/PDF, audit:all)
+├── server.mjs                              # Entrada MCP STDIO + fábrica createZalvryxMcpServer (cloudflare 2-tool / compact / full)
+├── package.json                            # v8.2.0 (MCP SDK, Zod, @resvg/resvg-js, Office/PDF, remote, audit:all)
+├── src/remote/
+│   ├── remote-cli.mjs                      # CLI `npm run remote` (--tunnel, --policy, --tray, --port)
+│   ├── remote-gateway.mjs                  # Servidor HTTP local + StreamableHTTPServerTransport (/mcp) + /ui + /admin/*
+│   ├── oauth-router.mjs                    # Endpoints OAuth 2.1 + PKCE S256 + DCR + pantalla PIN
+│   ├── oauth-store.mjs                     # Almacén DPAPI (hashes SHA-256, rotación/reuso de refresh tokens)
+│   ├── remote-policy.mjs                   # Perfiles readonly / balanced / full + anti-tunnel guard
+│   ├── local-dashboard.mjs                 # Dashboard HTML autocontenido en GET /ui
+│   └── tunnel-adapter.mjs                  # Adaptador tailscale / cloudflared / ngrok
+├── skills/zalvryx-gemini-app/SKILL.md      # Guía / Gem para Gemini App (iPhone & Web)
 ├── src/plus/
-│   ├── plus-kernel.mjs                     # Kernel v8.0.0: 9 Mega-Dominios + Plugins ESM, _runWithSecurity, JobManager, SessionStore
+│   ├── plus-kernel.mjs                     # Kernel v8.2.0: 9 Mega-Dominios + Plugins ESM, _runWithSecurity, JobManager, SessionStore
 │   ├── plugin-loader.mjs                   # Cargador ESM de plugins de usuario (~/.zalvryx/plugins, tolerante a fallos, anti-override)
 │   ├── domain-specs.mjs                    # Especificaciones canónicas de los 9 Mega-Dominios y modos de herramientas
 │   ├── guide-handler.mjs                   # Guía unificada, explain (Host/Studio/Plugin), doctor --fix y Guide.plugins (list/reload/scaffold)
@@ -120,9 +137,28 @@ npm install
 npx remotion browser ensure
 Pop-Location
 
-# 3. Ejecutar auditoría completa (check-syntax + .NET 10 publish + tsc + smoke + 8 suites de tests)
+# 3. Ejecutar auditoría completa (check-syntax + .NET 10 publish + tsc + smoke + 9 suites de tests)
 npm run audit:all
 ```
+
+---
+
+## Conexión Remota desde Gemini App (iPhone y Web)
+
+1. **Inicia el gateway remoto con túnel y System Tray:**
+   ```powershell
+   npm run remote -- --tunnel tailscale --tray
+   # Alternativas: --tunnel cloudflared | --tunnel ngrok | --public-url https://tu-dominio.example
+   ```
+2. **Conecta Gemini App:**
+   - Abre **Gemini App** en tu iPhone o Web → **Configuración → Conectores → + Personalizado**.
+   - Pega la URL **`MCP Endpoint`** (`https://.../mcp`) impresa en la terminal.
+   - Cuando se abra la pantalla de autorización OAuth, ingresa el **PIN de 6 dígitos** mostrado en tu PC.
+   - *(Opcional)* Copia el contenido de `skills/zalvryx-gemini-app/SKILL.md` en las instrucciones de tu Gem.
+3. **Ejemplos rápidos desde el iPhone:**
+   - **Pegar un prompt largo en Antigravity:** pide *"Usa `desktop.pastePrompt` para pegar este prompt en Antigravity sin enviarlo"* → ejecuta en 2º plano mostrando el badge `REMOTE`.
+   - **Controlar escritorio o navegador:** *"Toma captura de VS Code con `pulse_see`"*, *"Lee la pestaña activa en Chrome con `browser.dom`"*.
+   - **Cambiar política o pausar al instante:** abre el dashboard local (`http://127.0.0.1:8765/ui`) o haz clic derecho en el **icono verde/rojo del System Tray** para pausar/reanudar o cambiar entre `readonly`, `balanced` (default) y `full`.
 
 ---
 

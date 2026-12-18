@@ -117,6 +117,7 @@ export function createDesktopSdk(callPulseX) {
       return callPulseX("/close", { ...target, ...opts });
     },
     captureScreen: (opts = {}) => callPulseX("/capture", opts),
+    pastePrompt: (opts = {}) => callPulseX("/paste_prompt", opts, 25_000),
     sleep: (ms) => new Promise((r) => setTimeout(r, Math.min(Math.max(Number(ms) || 0, 0), 10_000))),
     session: PERSISTENT_SESSION,
   };
@@ -131,15 +132,19 @@ export async function runPulseXScript(callPulseX, params = {}, ctx = {}) {
     if (typeof ctx?.onProgress === "function") {
       await ctx.onProgress(0, total, params.task_label || "Iniciando Pulse X");
     }
-    const res = await callPulseX("/pipeline", { ...params, hud: hudEnabled }, 60_000, ctx?.signal);
+    const res = await callPulseX("/pipeline", { ...params, hud: hudEnabled, is_remote: Boolean(ctx?.isRemote) }, 60_000, ctx?.signal);
     if (typeof ctx?.onProgress === "function" && Array.isArray(res?.results)) {
       for (const st of res.results) {
         await ctx.onProgress(st.step, total, st.label || st.op);
       }
     }
     const images = [];
-    if (res?.capture_at_end?.path) images.push({ path: res.capture_at_end.path, mimeType: "image/png" });
-    if (res?.screenshot_on_fail?.path) images.push({ path: res.screenshot_on_fail.path, mimeType: "image/png" });
+    if (res?.capture_at_end?.path) {
+      images.push({ path: res.capture_at_end.path, mimeType: res.capture_at_end.mime_type || "image/png" });
+    }
+    if (res?.screenshot_on_fail?.path) {
+      images.push({ path: res.screenshot_on_fail.path, mimeType: res.screenshot_on_fail.mime_type || "image/png" });
+    }
     if (images.length > 0) res._mcp_images = images;
     return {
       ok: res?.ok !== false,

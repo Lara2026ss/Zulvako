@@ -1,8 +1,10 @@
 using System;
 using System.Diagnostics;
 using System.IO;
+using System.Linq;
 using System.Text.Json.Nodes;
 using SD = System.Drawing;
+using SD2D = System.Drawing.Drawing2D;
 using SDI = System.Drawing.Imaging;
 using SWF = System.Windows.Forms;
 using ZalvryxPulseX.Native;
@@ -31,11 +33,60 @@ internal static class ScreenCaptureEngine
         return true;
     }
 
+    private static SD.Bitmap ResizeIfNeeded(SD.Bitmap src, int maxWidth)
+    {
+        if (maxWidth <= 0 || src.Width <= maxWidth) return src;
+        int newW = maxWidth;
+        int newH = Math.Max(1, (int)Math.Round(src.Height * (newW / (double)src.Width)));
+        var resized = new SD.Bitmap(newW, newH, SDI.PixelFormat.Format24bppRgb);
+        using var g = SD.Graphics.FromImage(resized);
+        g.InterpolationMode = SD2D.InterpolationMode.HighQualityBicubic;
+        g.PixelOffsetMode = SD2D.PixelOffsetMode.HighQuality;
+        g.SmoothingMode = SD2D.SmoothingMode.HighQuality;
+        g.DrawImage(src, 0, 0, newW, newH);
+        return resized;
+    }
+
+    private static void SaveEncoded(SD.Bitmap bmp, string outPath, string format, int maxWidth, int quality)
+    {
+        SD.Bitmap toSave = ResizeIfNeeded(bmp, maxWidth);
+        bool ownsResized = !ReferenceEquals(toSave, bmp);
+        try
+        {
+            if (format == "jpeg" || format == "jpg")
+            {
+                var codec = SDI.ImageCodecInfo.GetImageEncoders().FirstOrDefault(c => c.MimeType == "image/jpeg");
+                if (codec != null)
+                {
+                    using var ep = new SDI.EncoderParameters(1);
+                    ep.Param[0] = new SDI.EncoderParameter(SDI.Encoder.Quality, (long)Math.Clamp(quality, 1, 100));
+                    toSave.Save(outPath, codec, ep);
+                    return;
+                }
+                toSave.Save(outPath, SDI.ImageFormat.Jpeg);
+                return;
+            }
+            toSave.Save(outPath, SDI.ImageFormat.Png);
+        }
+        finally
+        {
+            if (ownsResized) toSave.Dispose();
+        }
+    }
+
     public static object Capture(JsonObject b)
     {
         var sw = Stopwatch.StartNew();
+        string format = (b["format"]?.GetValue<string>() ?? "png").Trim().ToLowerInvariant();
+        if (format == "jpg") format = "jpeg";
+        if (format != "jpeg") format = "png";
+        int maxWidth = b["max_width"]?.GetValue<int>() ?? 0;
+        int quality = Math.Clamp(b["quality"]?.GetValue<int>() ?? 75, 1, 100);
+        string ext = format == "jpeg" ? "jpg" : "png";
+        string mimeType = format == "jpeg" ? "image/jpeg" : "image/png";
+
         string rawOutPath = b["output_path"]?.GetValue<string>()
-            ?? Path.Combine(Path.GetTempPath(), $"pulsex_bg_{DateTimeOffset.UtcNow.ToUnixTimeMilliseconds()}.png");
+            ?? Path.Combine(Path.GetTempPath(), $"pulsex_bg_{DateTimeOffset.UtcNow.ToUnixTimeMilliseconds()}.{ext}");
         string outPath = Path.GetFullPath(rawOutPath);
         Directory.CreateDirectory(Path.GetDirectoryName(outPath)!);
 
@@ -63,11 +114,13 @@ internal static class ScreenCaptureEngine
                 mode = "desktop_region_fallback";
             }
 
-            bmp.Save(outPath, SDI.ImageFormat.Png);
+            SaveEncoded(bmp, outPath, format, maxWidth, quality);
             return new
             {
                 ok = true,
                 mode,
+                format,
+                mime_type = mimeType,
                 hwnd = (long)hwnd,
                 path = outPath,
                 bounds = new { x = r.left, y = r.top, width = r.Width, height = r.Height },
@@ -84,11 +137,13 @@ internal static class ScreenCaptureEngine
         using var sbmp = new SD.Bitmap(w, h, SDI.PixelFormat.Format24bppRgb);
         using (var g = SD.Graphics.FromImage(sbmp))
             g.CopyFromScreen(x, y, 0, 0, new SD.Size(w, h), SD.CopyPixelOperation.SourceCopy);
-        sbmp.Save(outPath, SDI.ImageFormat.Png);
+        SaveEncoded(sbmp, outPath, format, maxWidth, quality);
         return new
         {
             ok = true,
-            mode = "desktop_bitblt",
+            mode = "desktop_region",
+            format,
+            mime_type = mimeType,
             path = outPath,
             bounds = new { x, y, width = w, height = h },
             capture_ms = sw.ElapsedMilliseconds

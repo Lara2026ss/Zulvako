@@ -656,7 +656,10 @@ internal static class BackgroundDispatcher
         object failedStep = null;
         bool abortedByEsc = false;
 
-        if (useHud) Hud.BeginTask(taskLabel);
+        bool isRemote = (b["is_remote"]?.GetValue<bool>() ?? false)
+            || string.Equals(b["source"]?.GetValue<string>(), "remote", StringComparison.OrdinalIgnoreCase);
+
+        if (useHud) Hud.BeginTask(taskLabel, isRemote);
 
         try
         {
@@ -733,6 +736,10 @@ internal static class BackgroundDispatcher
                     {
                         r = await WaitForConditionAsync(s).ConfigureAwait(false);
                     }
+                }
+                else if (op == "paste_prompt")
+                {
+                    r = PastePrompt(s);
                 }
                 else if (op == "hotkey" || op == "keyboard_hotkey")
                 {
@@ -881,6 +888,136 @@ internal static class BackgroundDispatcher
             screenshot_on_fail = failCap,
             capture_at_end = postCap,
             results
+        };
+    }
+
+    private static void SendKeyCombo(params ushort[] vks)
+    {
+        int sz = Marshal.SizeOf<Win32.INPUT>();
+        foreach (ushort v in vks)
+        {
+            var d = new Win32.INPUT { type = Win32.INPUT_KEYBOARD };
+            d.u.ki.wVk = v;
+            Win32.SendInput(1, new[] { d }, sz);
+            Thread.Sleep(8);
+        }
+        for (int i = vks.Length - 1; i >= 0; i--)
+        {
+            var u = new Win32.INPUT { type = Win32.INPUT_KEYBOARD };
+            u.u.ki.wVk = vks[i];
+            u.u.ki.dwFlags = Win32.KEYEVENTF_KEYUP;
+            Win32.SendInput(1, new[] { u }, sz);
+            Thread.Sleep(8);
+        }
+    }
+
+    public static object PastePrompt(JsonObject b)
+    {
+        string text = b["text"]?.GetValue<string>() ?? "";
+        if (string.IsNullOrEmpty(text))
+            return new { ok = false, error_code = "INVALID_ARGUMENT", error = "Falta 'text' para paste_prompt." };
+        if (text.Length > 100 * 1024)
+            return new { ok = false, error_code = "PAYLOAD_TOO_LARGE", error = "El texto de paste_prompt excede el límite de 100 KB." };
+
+        var sw = Stopwatch.StartNew();
+        bool hasTargetWindow = b["hwnd"] != null || b["window_title"] != null || b["window"] != null;
+        IntPtr targetHwnd = hasTargetWindow ? UiaIndexerCache.ResolveTargetHwnd(b) : Win32.GetForegroundWindow();
+        if (targetHwnd == IntPtr.Zero)
+            return new { ok = false, error_code = "WINDOW_NOT_FOUND", error = "No se encontró ventana destino para paste_prompt." };
+        if (Win32.IsTargetWindowElevated(targetHwnd))
+            return new { ok = false, error_code = "UIPI_ELEVATED", error = "La ventana objetivo corre con privilegios elevados (UIPI)." };
+
+        string targetControl = (b["target_control"]?.GetValue<string>() ?? b["target"]?.GetValue<string>() ?? "").Trim();
+        bool clearFirst = b["clear_first"]?.GetValue<bool>() ?? false;
+        bool submit = b["submit"]?.GetValue<bool>() ?? false;
+        string submitKey = (b["submit_key"]?.GetValue<string>() ?? "enter").Trim().ToLowerInvariant();
+        bool restoreClipboard = b["restore_clipboard"]?.GetValue<bool>() ?? true;
+
+        if (!string.IsNullOrEmpty(targetControl))
+        {
+            var candidates = UiaIndexerCache.FindCandidates(targetHwnd, targetControl, "", 1, forceRefresh: true);
+            if (candidates.Count > 0)
+            {
+                ClickBackground(new JsonObject { ["hwnd"] = (long)targetHwnd, ["x"] = candidates[0].CenterX, ["y"] = candidates[0].CenterY });
+                Thread.Sleep(40);
+            }
+        }
+
+        int tLen = Win32.GetWindowTextLength(targetHwnd);
+        var titleSb = new System.Text.StringBuilder(tLen + 1);
+        if (tLen > 0) Win32.GetWindowText(targetHwnd, titleSb, titleSb.Capacity);
+        string winTitle = titleSb.ToString();
+        bool clipboardRestored = false;
+        string staError = null;
+
+        var staThread = new Thread(() =>
+        {
+            string prevText = null;
+            bool hadPrevText = false;
+            try
+            {
+                if (restoreClipboard && System.Windows.Forms.Clipboard.ContainsText())
+                {
+                    prevText = System.Windows.Forms.Clipboard.GetText(System.Windows.Forms.TextDataFormat.UnicodeText);
+                    hadPrevText = true;
+                }
+
+                System.Windows.Forms.Clipboard.SetText(text, System.Windows.Forms.TextDataFormat.UnicodeText);
+
+                if (Win32.GetForegroundWindow() != targetHwnd)
+                {
+                    Win32.ShowWindow(targetHwnd, 9);
+                    Win32.SetForegroundWindow(targetHwnd);
+                    Thread.Sleep(60);
+                }
+
+                if (clearFirst)
+                {
+                    SendKeyCombo(0x11, (ushort)'A'); // Ctrl+A
+                    Thread.Sleep(20);
+                    SendKeyCombo(0x08); // Backspace
+                    Thread.Sleep(20);
+                }
+
+                SendKeyCombo(0x11, (ushort)'V'); // Ctrl+V
+                Thread.Sleep(180);
+
+                if (submit)
+                {
+                    Thread.Sleep(60);
+                    if (submitKey == "ctrl_enter") SendKeyCombo(0x11, 0x0D);
+                    else SendKeyCombo(0x0D);
+                }
+
+                if (restoreClipboard && hadPrevText && prevText != null)
+                {
+                    System.Windows.Forms.Clipboard.SetText(prevText, System.Windows.Forms.TextDataFormat.UnicodeText);
+                    clipboardRestored = true;
+                }
+            }
+            catch (Exception ex)
+            {
+                staError = ex.Message;
+            }
+        });
+        staThread.SetApartmentState(ApartmentState.STA);
+        staThread.IsBackground = true;
+        staThread.Start();
+        staThread.Join(10_000);
+
+        if (!string.IsNullOrEmpty(staError))
+            return new { ok = false, error_code = "PASTE_FAILED", error = staError };
+
+        UiaIndexerCache.Invalidate((long)targetHwnd);
+        return new
+        {
+            ok = true,
+            hwnd = (long)targetHwnd,
+            window_title = winTitle,
+            chars_pasted = text.Length,
+            submitted = submit,
+            clipboard_restored = clipboardRestored,
+            elapsed_ms = sw.ElapsedMilliseconds
         };
     }
 }

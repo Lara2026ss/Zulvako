@@ -499,13 +499,17 @@ export async function cdpScreenshot(params = {}, ctx = {}) {
   const host = assertLoopbackHost(params.host);
   const port = resolvePort(params.port);
   const fullPage = Boolean(params.full_page);
+  const useJpeg = params.format === "jpeg" || (ctx?.isRemote && params.format !== "png");
+  const format = useJpeg ? "jpeg" : "png";
+  const quality = useJpeg ? Math.min(Math.max(Number(params.quality || 75), 1), 100) : undefined;
   const target = await resolveTarget({ host, port, target_id: params.target_id, signal: ctx?.signal });
 
   return await withCdpSocket(
     target.webSocketDebuggerUrl,
     async ({ send }) => {
       const res = await send("Page.captureScreenshot", {
-        format: "png",
+        format,
+        ...(quality !== undefined ? { quality } : {}),
         ...(fullPage ? { captureBeyondViewport: true } : {}),
       });
       const b64 = String(res?.data || "");
@@ -514,8 +518,9 @@ export async function cdpScreenshot(params = {}, ctx = {}) {
         ok: true,
         target_id: target.id,
         full_page: fullPage,
+        format,
         bytes: Buffer.from(b64, "base64").length,
-        _mcp_images: [{ data: b64, mimeType: "image/png" }],
+        _mcp_images: [{ data: b64, mimeType: useJpeg ? "image/jpeg" : "image/png" }],
       };
     },
     { signal: ctx?.signal }

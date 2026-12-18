@@ -1,6 +1,6 @@
 #!/usr/bin/env node
 /**
- * ZALVRYX PLUS v8.0.0 — UNIFIED MCP SERVER
+ * ZALVRYX PLUS v8.2.0 — UNIFIED MCP SERVER
  * Pure Cloudflare Code Mode by default (2 tools: search + execute, >90% token reduction),
  * with opt-in compact (4 tools) and full (9 Mega-Domains) modes via ZALVRYX_TOOL_MODE.
  */
@@ -58,9 +58,11 @@ const PLUS_PROMPTS = [
   },
 ];
 
-export async function createPlusServer(options = {}) {
-  const kernel = new PlusKernel({ rootDir: ROOT_DIR, ...options });
-  await kernel.init({ lazyRobloxBridge: options.lazyRobloxBridge ?? true });
+export function createZalvryxMcpServer(kernel, options = {}) {
+  const isRemote = Boolean(options.isRemote);
+  const toolMode = options.toolMode || (isRemote ? process.env.ZALVRYX_REMOTE_TOOL_MODE || "cloudflare" : undefined);
+  const getRemotePolicy = typeof options.remotePolicy === "function" ? options.remotePolicy : () => options.remotePolicy || null;
+  const isPaused = typeof options.isPaused === "function" ? options.isPaused : () => Boolean(options.isPaused);
 
   const server = new Server(
     { name: PLUS_SERVER_ID, version: PLUS_VERSION },
@@ -77,7 +79,7 @@ export async function createPlusServer(options = {}) {
   kernel.jobManager?.setLogger(emitLog);
 
   server.setRequestHandler(ListToolsRequestSchema, async () => {
-    return { tools: kernel.listTools() };
+    return { tools: kernel.listTools(toolMode ? { mode: toolMode } : {}) };
   });
 
   server.setRequestHandler(CallToolRequestSchema, async (request, extra) => {
@@ -94,7 +96,14 @@ export async function createPlusServer(options = {}) {
             } catch {}
           }
         : null;
-    const envelope = await kernel.execute(name, args || {}, { signal: extra?.signal, onProgress, onLog: emitLog });
+    const envelope = await kernel.execute(name, args || {}, {
+      signal: extra?.signal,
+      onProgress,
+      onLog: emitLog,
+      isRemote,
+      remotePolicy: getRemotePolicy(),
+      isPaused,
+    });
 
     let images = [];
     if (envelope?.data && Array.isArray(envelope.data._mcp_images)) {
@@ -320,6 +329,13 @@ export async function createPlusServer(options = {}) {
     throw new Error(`Prompt desconocido: ${name}`);
   });
 
+  return server;
+}
+
+export async function createPlusServer(options = {}) {
+  const kernel = new PlusKernel({ rootDir: ROOT_DIR, ...options });
+  await kernel.init({ lazyRobloxBridge: options.lazyRobloxBridge ?? true });
+  const server = createZalvryxMcpServer(kernel, options);
   return { server, kernel };
 }
 

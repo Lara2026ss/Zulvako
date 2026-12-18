@@ -1,7 +1,7 @@
 {
   "name": "zalvryx-plus",
-  "version": "8.0.0",
-  "description": "Zalvryx Plus v8.0.0 — Unified Modular MCP Server with Pure Cloudflare Code Mode (2-tool default, ephemeral RAM sessions `state.*`, .d.ts pre-validation), User ESM Plugins (`Guide.plugins`, `plugins.*`, `zalvryx://plugins/loaded`), Native Chrome/Edge CDP Bridge (`browser.*`), Studio Video Engine (word-synced TTS, SHA-256 cache, `pulse_to_camera`, 11 Remotion primitives), Personal Terminal Policy, and Pulse X (.NET 10 + Windows.Media.Ocr).",
+  "version": "8.2.0",
+  "description": "Zalvryx Plus v8.2.0 — Unified Modular MCP Server with Remote Gemini App Gateway (OAuth 2.1 + Streamable HTTP + Tray Kill-Switch), Pure Cloudflare Code Mode (2-tool default, `state.*`, .d.ts pre-validation), User ESM Plugins (`Guide.plugins`), Native Chrome/Edge CDP Bridge (`browser.*`), Studio Video Engine, Personal Terminal Policy, and Pulse X (.NET 10 + Windows.Media.Ocr + paste_prompt).",
   "type": "module",
   "main": "server.mjs",
   "engines": {
@@ -19,6 +19,7 @@
   },
   "scripts": {
     "start": "node server.mjs",
+    "remote": "node src/remote/remote-cli.mjs",
     "smoke": "node server.mjs --smoke-check",
     "test": "node --test tests/*.test.mjs",
     "audit:all": "node studio/scripts/audit-all.mjs"

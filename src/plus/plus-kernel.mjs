@@ -25,14 +25,15 @@ import {
 } from "./domain-specs.mjs";
 import { executeGuide } from "./guide-handler.mjs";
 import { getPluginsDir, loadUserPlugins } from "./plugin-loader.mjs";
+import { evaluateRemotePolicy } from "../remote/remote-policy.mjs";
 
 const __plusDir = path.dirname(fileURLToPath(import.meta.url));
 const PKG_VERSION = (() => {
   try {
     const pkg = JSON.parse(fs.readFileSync(path.resolve(__plusDir, "..", "..", "package.json"), "utf8"));
-    return String(pkg.version || "8.0.0");
+    return String(pkg.version || "8.2.0");
   } catch {
-    return "8.0.0";
+    return "8.2.0";
   }
 })();
 
@@ -321,8 +322,36 @@ export class PlusKernel {
     });
   }
 
-  async _runWithSecurity(domain, action, risk, mergedParams, hostMeta, fn) {
+  async _runWithSecurity(domain, action, risk, mergedParams, hostMeta, fn, ctx = {}) {
     try {
+      if (ctx?.isRemote) {
+        const paused = typeof ctx.isPaused === "function" ? ctx.isPaused() : Boolean(ctx.isPaused);
+        const gate = evaluateRemotePolicy({
+          domain,
+          action,
+          risk,
+          params: mergedParams,
+          remotePolicy: ctx.remotePolicy,
+          isPaused: paused,
+        });
+        if (!gate.allowed) {
+          this.hostEngine.audit.record({
+            domain,
+            operation: action,
+            risk,
+            outcome: "remote_blocked",
+            details: { action, code: gate.code, policy: gate.policy || null },
+          });
+          return {
+            ok: false,
+            success: false,
+            domain,
+            action,
+            requires_user_confirmation: Boolean(gate.requires_user_confirmation),
+            error: { code: gate.code, message: gate.message },
+          };
+        }
+      }
       this.hostEngine.humanGate.rejectSpoofArguments(mergedParams);
       await this.hostEngine.humanGate.verifyOrChallenge({
         domain,
@@ -377,9 +406,9 @@ export class PlusKernel {
     if (toolName === "search" || toolName === "execute") {
       const { mergedParams, hostMeta } = this._extractActionAndParams(rawArgs);
       if (toolName === "search") {
-        return this._runWithSecurity("Code", "search", RiskLevel.READ, mergedParams, hostMeta, () => runCodeSearch(this, mergedParams));
+        return this._runWithSecurity("Code", "search", RiskLevel.READ, mergedParams, hostMeta, () => runCodeSearch(this, mergedParams), ctx);
       }
-      return this._runWithSecurity("Code", "execute", RiskLevel.WRITE, mergedParams, hostMeta, () => runCodeMode(this, mergedParams, ctx));
+      return this._runWithSecurity("Code", "execute", RiskLevel.WRITE, mergedParams, hostMeta, () => runCodeMode(this, mergedParams, ctx), ctx);
     }
 
     const spec = this.domains.get(toolName);
@@ -395,7 +424,8 @@ export class PlusKernel {
     const { resolvedAction, subtool, mergedParams, hostMeta, studioMeta } = this._extractActionAndParams(rawArgs);
 
     if (toolName === "Guide") {
-      return this._executeGuide(resolvedAction, mergedParams);
+      const act = resolvedAction || "overview";
+      return this._runWithSecurity("Guide", act, RiskLevel.READ, mergedParams, hostMeta, () => this._executeGuide(resolvedAction, mergedParams), ctx);
     }
 
     // User-loaded ESM plugin domain (always gated by _runWithSecurity + redactData)
@@ -447,20 +477,20 @@ export class PlusKernel {
           data: redactData(rawResult),
           error: null,
         };
-      });
+      }, ctx);
     }
 
     if (toolName === "Code") {
       const act = resolvedAction || "execute";
-      if (act === "search") return this._runWithSecurity("Code", act, RiskLevel.READ, mergedParams, hostMeta, () => runCodeSearch(this, mergedParams));
-      if (act === "describe") return this._runWithSecurity("Code", act, RiskLevel.READ, mergedParams, hostMeta, () => runCodeDescribe(this, mergedParams));
+      if (act === "search") return this._runWithSecurity("Code", act, RiskLevel.READ, mergedParams, hostMeta, () => runCodeSearch(this, mergedParams), ctx);
+      if (act === "describe") return this._runWithSecurity("Code", act, RiskLevel.READ, mergedParams, hostMeta, () => runCodeDescribe(this, mergedParams), ctx);
       if (act === "snippet") {
         const snOp = String(mergedParams.op || "list").toLowerCase();
         const snRisk = snOp === "list" || snOp === "get" ? RiskLevel.READ : RiskLevel.WRITE;
-        return this._runWithSecurity("Code", `snippet.${snOp}`, snRisk, mergedParams, hostMeta, () => runCodeSnippet(this, mergedParams, ctx));
+        return this._runWithSecurity("Code", `snippet.${snOp}`, snRisk, mergedParams, hostMeta, () => runCodeSnippet(this, mergedParams, ctx), ctx);
       }
-      if (act === "execute" || act === "run_code") return this._runWithSecurity("Code", "execute", RiskLevel.WRITE, mergedParams, hostMeta, () => runCodeMode(this, mergedParams, ctx));
-      if (act === "batch") return this._runWithSecurity("Code", "batch", RiskLevel.WRITE, mergedParams, hostMeta, () => runBatchMode(this, mergedParams, ctx));
+      if (act === "execute" || act === "run_code") return this._runWithSecurity("Code", "execute", RiskLevel.WRITE, mergedParams, hostMeta, () => runCodeMode(this, mergedParams, ctx), ctx);
+      if (act === "batch") return this._runWithSecurity("Code", "batch", RiskLevel.WRITE, mergedParams, hostMeta, () => runBatchMode(this, mergedParams, ctx), ctx);
       return {
         ok: false,
         success: false,
@@ -477,7 +507,7 @@ export class PlusKernel {
         const actDo = String(mergedParams.do || mergedParams.act || "click").toLowerCase();
         const isSensitive = (pulseAct === "pulse_service" && (svcMode === "stop" || svcMode === "launch_vdd")) || (pulseAct === "pulse_act" && actDo === "close" && mergedParams.force === true);
         const risk = pulseAct === "pulse_see" || (pulseAct === "pulse_service" && !isSensitive) ? RiskLevel.READ : isSensitive ? RiskLevel.SENSITIVE : RiskLevel.WRITE;
-        return this._runWithSecurity("Workspace", pulseAct, risk, mergedParams, hostMeta, () => PULSE_X_ACTIONS[pulseAct].handler(mergedParams, ctx));
+        return this._runWithSecurity("Workspace", pulseAct, risk, mergedParams, hostMeta, () => PULSE_X_ACTIONS[pulseAct].handler(mergedParams, ctx), ctx);
       }
     }
 
@@ -498,6 +528,12 @@ export class PlusKernel {
     if (simpleMap && simpleMap[resolvedAction]) {
       const simpleRisk =
         resolvedAction === "quick_inspect" ||
+        resolvedAction === "quick_read" ||
+        resolvedAction === "list_dir" ||
+        resolvedAction === "git_inspect" ||
+        resolvedAction === "project_check" ||
+        resolvedAction === "job_status" ||
+        resolvedAction === "test_connection" ||
         resolvedAction === "render_vector" ||
         resolvedAction === "cdp_status" ||
         resolvedAction === "cdp_targets" ||
@@ -512,8 +548,8 @@ export class PlusKernel {
           mergedParams,
           { ...ctx, hostMeta, studioMeta }
         );
-      if (toolName === "Video" || toolName === "Blender" || toolName === "Web") {
-        return this._runWithSecurity(toolName, resolvedAction, simpleRisk, mergedParams, hostMeta, runSimple);
+      if (toolName === "Video" || toolName === "Blender" || toolName === "Web" || ctx?.isRemote) {
+        return this._runWithSecurity(toolName, resolvedAction, simpleRisk, mergedParams, hostMeta, runSimple, ctx);
       }
       return runSimple();
     }
@@ -537,12 +573,23 @@ export class PlusKernel {
 
     // 3. Route to Host Engine if targetSub is a Host domain or targetOp matches one of spec.hostDomains
     if (targetSub && spec.hostDomains.includes(targetSub)) {
+      const hd = this.hostEngine.domains.get(targetSub);
+      const opRisk = hd?.operations.get(targetOp)?.risk || RiskLevel.WRITE;
+      if (ctx?.isRemote) {
+        return this._runWithSecurity(targetSub, targetOp, opRisk, mergedParams, hostMeta, () =>
+          this.hostEngine.execute(targetSub, { operation: targetOp, args: mergedParams, ...hostMeta }), ctx);
+      }
       return this.hostEngine.execute(targetSub, { operation: targetOp, args: mergedParams, ...hostMeta });
     }
     if (!targetSub) {
       for (const hName of spec.hostDomains) {
         const hd = this.hostEngine.domains.get(hName);
         if (hd && hd.operations.has(targetOp)) {
+          const opRisk = hd.operations.get(targetOp)?.risk || RiskLevel.WRITE;
+          if (ctx?.isRemote) {
+            return this._runWithSecurity(hName, targetOp, opRisk, mergedParams, hostMeta, () =>
+              this.hostEngine.execute(hName, { operation: targetOp, args: mergedParams, ...hostMeta }), ctx);
+          }
           return this.hostEngine.execute(hName, { operation: targetOp, args: mergedParams, ...hostMeta });
         }
       }
@@ -569,7 +616,7 @@ export class PlusKernel {
           { operation: opString, subtool: targetSub || undefined, args: mergedParams, ...studioMeta },
           ctx
         );
-      });
+      }, ctx);
     }
 
     return {

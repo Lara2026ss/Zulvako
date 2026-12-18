@@ -8,6 +8,7 @@ using ZalvryxPulseX.Http;
 using ZalvryxPulseX.Input;
 using ZalvryxPulseX.Native;
 using ZalvryxPulseX.Ocr;
+using ZalvryxPulseX.Overlay;
 using ZalvryxPulseX.Safety;
 using ZalvryxPulseX.Uia;
 
@@ -68,10 +69,12 @@ internal static class Program
                 "/click" => BackgroundDispatcher.ClickBackground(body),
                 "/type" => BackgroundDispatcher.TypeBackground(body, clearFirst: false),
                 "/fill" => BackgroundDispatcher.TypeBackground(body, clearFirst: true),
+                "/paste_prompt" => BackgroundDispatcher.PastePrompt(body),
                 "/hotkey" => BackgroundDispatcher.HotkeyBackground(body),
                 "/scroll" => BackgroundDispatcher.ScrollBackground(body),
                 "/find_and_act" => BackgroundDispatcher.FindAndActBackground(body, out _),
                 "/batch" or "/pipeline" => await BackgroundDispatcher.ExecutePipelineAsync(body).ConfigureAwait(false),
+                "/tray/remote" => TrayKillSwitch.Configure(body),
                 "/shutdown" => Shutdown(cts, listener),
                 _ => new { ok = false, error = $"Endpoint desconocido: {path}" }
             };
@@ -84,6 +87,7 @@ internal static class Program
         {
             await Task.Delay(40).ConfigureAwait(false);
             try { BackgroundDispatcher.DisposeHud(); } catch { }
+            try { TrayKillSwitch.DisposeGlobal(); } catch { }
             try { cts.Cancel(); } catch { }
             try { listener.Stop(); } catch { }
         });

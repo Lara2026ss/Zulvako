@@ -240,6 +240,7 @@ export async function runCodeMode(plusKernel, params = {}, ctx = {}) {
         else if (method === "launch") res = await plusKernel.execute("Workspace", { action: "pulse_act", args: { do: "launch", ...parsedArgs } }, execCtx);
         else if (method === "close") res = await plusKernel.execute("Workspace", { action: "pulse_act", args: { do: "close", ...parsedArgs } }, execCtx);
         else if (method === "captureScreen") res = await plusKernel.execute("Workspace", { action: "pulse_see", args: { what: "capture", ...parsedArgs } }, execCtx);
+        else if (method === "pastePrompt") res = await plusKernel.execute("Workspace", { action: "pulse_act", args: { do: "paste_prompt", ...parsedArgs } }, execCtx);
         else if (method === "pulse_run") res = await plusKernel.execute("Workspace", { action: "pulse_run", args: parsedArgs }, execCtx);
         else if (method === "window_op") {
           const { op, base, opts } = parsedArgs;
@@ -407,6 +408,7 @@ export async function runCodeMode(plusKernel, params = {}, ctx = {}) {
       launch: (exe, opts = {}) => invoke("desktop", "launch", "", { exe, ...opts }),
       close: (selector, opts = {}) => invoke("desktop", "close", "", typeof selector === "number" ? { hwnd: selector, ...opts } : typeof selector === "string" ? { window_title: selector, ...opts } : { ...(selector || {}), ...opts }),
       captureScreen: (opts = {}) => invoke("desktop", "captureScreen", "", opts),
+      pastePrompt: (opts = {}) => invoke("desktop", "pastePrompt", "", typeof opts === "string" ? { text: opts } : (opts || {})),
       window: (selector) => {
         const base = typeof selector === "number" ? { hwnd: selector } : typeof selector === "string" ? { window_title: selector } : { ...(selector || {}) };
         const winCall = (op, opts = {}) => invoke("desktop", "window_op", "", { op, base, opts });

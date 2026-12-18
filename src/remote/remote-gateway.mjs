@@ -1,0 +1,387 @@
+/**
+ * ZALVRYX PLUS — REMOTE MCP STREAMABLE HTTP GATEWAY (v8.2 Core)
+ * Hosts OAuth 2.1 + StreamableHTTPServerTransport on 127.0.0.1:<port> (default 8765).
+ */
+
+import crypto from "node:crypto";
+import http from "node:http";
+import path from "node:path";
+import { fileURLToPath } from "node:url";
+import { StreamableHTTPServerTransport } from "@modelcontextprotocol/sdk/server/streamableHttp.js";
+import { isInitializeRequest } from "@modelcontextprotocol/sdk/types.js";
+import { PlusKernel } from "../plus/plus-kernel.mjs";
+import { createZalvryxMcpServer } from "../../server.mjs";
+import { OAuthStore } from "./oauth-store.mjs";
+import { OAuthBodyError, createOAuthRouter, readBoundedBody } from "./oauth-router.mjs";
+import { getRemotePolicy, isTunneledRequest } from "./remote-policy.mjs";
+import { readRecentAuditEvents, renderLocalDashboardHtml } from "./local-dashboard.mjs";
+
+const __remoteDir = path.dirname(fileURLToPath(import.meta.url));
+const ROOT_DIR = path.resolve(__remoteDir, "..", "..");
+const MAX_MCP_BODY_BYTES = 4 * 1024 * 1024;
+const SESSION_IDLE_TTL_MS = 30 * 60_000;
+
+function sendJson(res, status, payload, extraHeaders = {}) {
+  if (!res || res.writableEnded || res.destroyed) return;
+  res.writeHead(status, {
+    "Content-Type": "application/json; charset=utf-8",
+    "Cache-Control": "no-store",
+    ...extraHeaders,
+  });
+  res.end(JSON.stringify(payload));
+}
+
+export class RemoteGateway {
+  constructor(options = {}) {
+    this.host = "127.0.0.1";
+    this.port = options.port !== undefined ? Number(options.port) : Number(process.env.ZALVRYX_REMOTE_PORT || 8765);
+    this.publicUrlOverride = options.publicUrl ? String(options.publicUrl).replace(/\/+$/, "") : null;
+    this.remotePolicy = getRemotePolicy(options.remotePolicy);
+    this.toolMode = options.toolMode || null;
+    this.maxSessions = options.maxSessions || 20;
+    this.paused = Boolean(options.paused);
+    this.kernel = options.kernel || new PlusKernel({ rootDir: ROOT_DIR, ...options.kernelOpts });
+    this._ownsKernel = !options.kernel;
+    this.store = new OAuthStore({ vaultDir: options.vaultDir || null });
+    this.sessions = new Map(); // sessionId -> { transport, server, lastUsedAt }
+    this.adminToken = crypto.randomBytes(32).toString("hex");
+    this.server = null;
+    this._sweepTimer = null;
+  }
+
+  getPublicBaseUrl() {
+    if (this.publicUrlOverride) return this.publicUrlOverride;
+    return `http://${this.host}:${this.port}`;
+  }
+
+  _buildAllowedHosts() {
+    const hosts = new Set([
+      `127.0.0.1:${this.port}`,
+      `localhost:${this.port}`,
+      "127.0.0.1",
+      "localhost",
+    ]);
+    if (this.publicUrlOverride) {
+      try {
+        hosts.add(new URL(this.publicUrlOverride).host);
+      } catch {}
+    }
+    return [...hosts];
+  }
+
+  setPaused(paused) {
+    this.paused = Boolean(paused);
+    return this.paused;
+  }
+
+  async start() {
+    if (this._ownsKernel) {
+      await this.kernel.init({ lazyRobloxBridge: true });
+    }
+    const pinInfo = this.store.issuePin();
+    const oauthHandler = createOAuthRouter({
+      store: this.store,
+      getPublicBaseUrl: () => this.getPublicBaseUrl(),
+    });
+
+    this.server = http.createServer((req, res) => {
+      this._handleRequest(req, res, oauthHandler).catch((err) => {
+        const status = err instanceof OAuthBodyError ? err.status : 500;
+        sendJson(res, status, { ok: false, error: err?.message || String(err) });
+      });
+    });
+
+    await new Promise((resolve, reject) => {
+      this.server.once("error", reject);
+      this.server.listen(this.port, this.host, () => {
+        this.server.off("error", reject);
+        const addr = this.server.address();
+        if (addr && typeof addr === "object") this.port = addr.port;
+        resolve();
+      });
+    });
+
+    this._sweepTimer = setInterval(() => this._pruneIdleSessions(), 60_000);
+    this._sweepTimer.unref?.();
+
+    return {
+      host: this.host,
+      port: this.port,
+      publicUrl: this.getPublicBaseUrl(),
+      mcpUrl: `${this.getPublicBaseUrl()}/mcp`,
+      localUiUrl: `http://${this.host}:${this.port}/ui`,
+      pin: pinInfo.pin,
+      pinExpiresInSec: pinInfo.expiresInSec,
+      remotePolicy: this.remotePolicy,
+      adminToken: this.adminToken,
+    };
+  }
+
+  async stop() {
+    if (this._sweepTimer) {
+      clearInterval(this._sweepTimer);
+      this._sweepTimer = null;
+    }
+    for (const [, entry] of this.sessions.entries()) {
+      try { await entry.transport.close(); } catch {}
+      try { await entry.server.close(); } catch {}
+    }
+    this.sessions.clear();
+    if (this.server) {
+      const srv = this.server;
+      this.server = null;
+      if (typeof srv.closeAllConnections === "function") srv.closeAllConnections();
+      await new Promise((resolve) => srv.close(() => resolve()));
+    }
+    if (this._ownsKernel) {
+      await this.kernel.shutdown();
+    }
+  }
+
+  _pruneIdleSessions() {
+    const now = Date.now();
+    for (const [sid, entry] of this.sessions.entries()) {
+      if (now - entry.lastUsedAt > SESSION_IDLE_TTL_MS) {
+        this.sessions.delete(sid);
+        Promise.resolve(entry.transport.close()).catch(() => {});
+        Promise.resolve(entry.server.close()).catch(() => {});
+      }
+    }
+  }
+
+  _applyCorsHeaders(req, res) {
+    const origin = req.headers.origin;
+    if (origin) {
+      res.setHeader("Access-Control-Allow-Origin", origin);
+      res.setHeader("Vary", "Origin");
+    }
+    res.setHeader("Access-Control-Allow-Methods", "GET, POST, DELETE, OPTIONS");
+    res.setHeader("Access-Control-Allow-Headers", "Content-Type, Authorization, Mcp-Session-Id, MCP-Protocol-Version, Last-Event-ID");
+    res.setHeader("Access-Control-Expose-Headers", "Mcp-Session-Id");
+  }
+
+  _isValidAdminRequest(req) {
+    if (isTunneledRequest(req)) return false;
+    const origin = req.headers.origin;
+    if (origin !== undefined) {
+      const allowedOrigins = new Set([`http://127.0.0.1:${this.port}`, `http://localhost:${this.port}`]);
+      if (!allowedOrigins.has(String(origin))) return false;
+    }
+    const provided = String(req.headers["x-zalvryx-admin-token"] || "");
+    if (!provided || provided.length !== this.adminToken.length) return false;
+    try {
+      return crypto.timingSafeEqual(Buffer.from(provided, "utf8"), Buffer.from(this.adminToken, "utf8"));
+    } catch {
+      return false;
+    }
+  }
+
+  _buildAdminStatus() {
+    const rawPin = this.store.getActivePinInfo();
+    const pinInfo = rawPin?.active
+      ? { ...rawPin, expiresAt: Date.now() + Number(rawPin.expiresInSec || 0) * 1000 }
+      : { ...rawPin, expiresAt: 0 };
+    return {
+      ok: true,
+      service: "zalvryx-plus-remote",
+      paused: this.paused,
+      remotePolicy: this.remotePolicy,
+      activeSessions: this.sessions.size,
+      pinInfo,
+      auditEvents: readRecentAuditEvents(20),
+    };
+  }
+
+  async _handleRequest(req, res, oauthHandler) {
+    const url = new URL(req.url || "/", `http://${this.host}:${this.port}`);
+    const pathname = url.pathname;
+    const method = req.method || "GET";
+
+    if (pathname === "/mcp" || pathname.startsWith("/.well-known/")) {
+      this._applyCorsHeaders(req, res);
+      if (method === "OPTIONS") {
+        res.writeHead(204);
+        res.end();
+        return;
+      }
+    }
+
+    // Strict local-only guard for /ui and /admin/*
+    if (pathname === "/ui" || pathname.startsWith("/admin/")) {
+      if (isTunneledRequest(req)) {
+        return sendJson(res, 403, {
+          ok: false,
+          error: "FORBIDDEN_TUNNEL_ACCESS: /ui y /admin/* solo son accesibles localmente desde 127.0.0.1.",
+        });
+      }
+      if (pathname === "/ui" && method === "GET") {
+        const status = this._buildAdminStatus();
+        const html = renderLocalDashboardHtml({
+          port: this.port,
+          publicUrl: this.getPublicBaseUrl(),
+          adminToken: this.adminToken,
+          paused: status.paused,
+          remotePolicy: status.remotePolicy,
+          activeSessions: status.activeSessions,
+          pinInfo: status.pinInfo,
+          auditEvents: status.auditEvents,
+        });
+        res.writeHead(200, {
+          "Content-Type": "text/html; charset=utf-8",
+          "Cache-Control": "no-store",
+        });
+        res.end(html);
+        return;
+      }
+
+      if (pathname.startsWith("/admin/")) {
+        if (!this._isValidAdminRequest(req)) {
+          return sendJson(res, 403, {
+            ok: false,
+            error: "FORBIDDEN_ADMIN_CSRF: Se requiere X-Zalvryx-Admin-Token válido y Origin local.",
+          });
+        }
+        if (pathname === "/admin/status" && method === "GET") {
+          return sendJson(res, 200, this._buildAdminStatus());
+        }
+        if (pathname === "/admin/pause" && method === "POST") {
+          this.setPaused(true);
+          return sendJson(res, 200, { ok: true, paused: true });
+        }
+        if (pathname === "/admin/resume" && method === "POST") {
+          this.setPaused(false);
+          return sendJson(res, 200, { ok: true, paused: false });
+        }
+        if (pathname === "/admin/rotate-pin" && method === "POST") {
+          const pin = this.store.issuePin();
+          return sendJson(res, 200, { ok: true, pin: pin.pin, expiresInSec: pin.expiresInSec });
+        }
+        if (pathname === "/admin/revoke-all" && method === "POST") {
+          this.store.revokeAllTokens();
+          for (const [, entry] of this.sessions.entries()) {
+            Promise.resolve(entry.transport.close()).catch(() => {});
+            Promise.resolve(entry.server.close()).catch(() => {});
+          }
+          this.sessions.clear();
+          return sendJson(res, 200, { ok: true, revoked_all: true });
+        }
+        if (pathname === "/admin/policy" && method === "POST") {
+          const raw = await readBoundedBody(req, 8 * 1024);
+          let body = {};
+          try {
+            body = raw.trim() ? JSON.parse(raw) : {};
+          } catch {
+            return sendJson(res, 400, { ok: false, error: "INVALID_JSON" });
+          }
+          const nextPolicy = String(body.policy || "").trim().toLowerCase();
+          if (!["readonly", "balanced", "full"].includes(nextPolicy)) {
+            return sendJson(res, 400, { ok: false, error: "INVALID_POLICY: usa readonly | balanced | full." });
+          }
+          this.remotePolicy = nextPolicy;
+          return sendJson(res, 200, { ok: true, remotePolicy: this.remotePolicy });
+        }
+      }
+    }
+
+    const handledOauth = await oauthHandler(req, res, url);
+    if (handledOauth !== false) return;
+
+    if (pathname === "/mcp") {
+      return this._handleMcp(req, res);
+    }
+
+    sendJson(res, 404, { ok: false, error: `Not found: ${method} ${pathname}` });
+  }
+
+  async _handleMcp(req, res) {
+    const authHeader = String(req.headers.authorization || "");
+    const bearerMatch = authHeader.match(/^Bearer\s+(.+)$/i);
+    const token = bearerMatch ? bearerMatch[1].trim() : "";
+    const tokenRecord = token ? this.store.verifyAccessToken(token) : null;
+
+    if (!tokenRecord) {
+      const resourceMetadata = `${this.getPublicBaseUrl()}/.well-known/oauth-protected-resource/mcp`;
+      return sendJson(
+        res,
+        401,
+        { error: "unauthorized", error_description: "Bearer token requerido o inválido." },
+        { "WWW-Authenticate": `Bearer realm="zalvryx-plus", resource_metadata="${resourceMetadata}"` }
+      );
+    }
+
+    if (this.paused) {
+      return sendJson(res, 503, {
+        error: "remote_paused",
+        error_description: "El conector remoto de Zalvryx Plus está pausado por el kill-switch local.",
+      });
+    }
+
+    const sessionId = req.headers["mcp-session-id"] ? String(req.headers["mcp-session-id"]) : null;
+    if (sessionId && this.sessions.has(sessionId)) {
+      const entry = this.sessions.get(sessionId);
+      entry.lastUsedAt = Date.now();
+      let parsedBody;
+      if (req.method === "POST") {
+        const raw = await readBoundedBody(req, MAX_MCP_BODY_BYTES);
+        parsedBody = raw.trim() ? JSON.parse(raw) : undefined;
+      }
+      await entry.transport.handleRequest(req, res, parsedBody);
+      return;
+    }
+
+    if (req.method === "POST") {
+      const raw = await readBoundedBody(req, MAX_MCP_BODY_BYTES);
+      let parsedBody;
+      try {
+        parsedBody = raw.trim() ? JSON.parse(raw) : undefined;
+      } catch {
+        return sendJson(res, 400, { jsonrpc: "2.0", error: { code: -32700, message: "Parse error" }, id: null });
+      }
+
+      if (!sessionId && isInitializeRequest(parsedBody)) {
+        if (this.sessions.size >= this.maxSessions) {
+          this._pruneIdleSessions();
+          if (this.sessions.size >= this.maxSessions) {
+            const oldestKey = this.sessions.keys().next().value;
+            const oldest = this.sessions.get(oldestKey);
+            this.sessions.delete(oldestKey);
+            Promise.resolve(oldest?.transport?.close()).catch(() => {});
+            Promise.resolve(oldest?.server?.close()).catch(() => {});
+          }
+        }
+
+        const mcpServer = createZalvryxMcpServer(this.kernel, {
+          isRemote: true,
+          toolMode: this.toolMode || undefined,
+          remotePolicy: () => this.remotePolicy,
+          isPaused: () => this.paused,
+        });
+
+        const transport = new StreamableHTTPServerTransport({
+          sessionIdGenerator: () => crypto.randomUUID(),
+          enableDnsRebindingProtection: true,
+          allowedHosts: this._buildAllowedHosts(),
+          onsessioninitialized: (sid) => {
+            this.sessions.set(sid, { transport, server: mcpServer, lastUsedAt: Date.now() });
+          },
+          onsessionclosed: (sid) => {
+            this.sessions.delete(sid);
+          },
+        });
+        transport.onclose = () => {
+          if (transport.sessionId) this.sessions.delete(transport.sessionId);
+        };
+
+        await mcpServer.connect(transport);
+        await transport.handleRequest(req, res, parsedBody);
+        return;
+      }
+    }
+
+    return sendJson(res, sessionId ? 404 : 400, {
+      jsonrpc: "2.0",
+      error: { code: -32000, message: sessionId ? "Session not found" : "Bad Request: missing or invalid Mcp-Session-Id" },
+      id: null,
+    });
+  }
+}

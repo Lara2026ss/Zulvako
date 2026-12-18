@@ -173,10 +173,13 @@ export const PULSE_X_ACTIONS = {
   pulse_see: {
     description:
       "Percepción ultrarrápida Pulse X (<45ms): what='windows' | 'snapshot' (árbol compacto @N + diff) | 'text' | 'capture' (PrintWindow/DXGI fallback) | 'all'. Default: 'snapshot' si pasas window_title/hwnd, o 'windows' si no.",
-    handler: async (params = {}) => {
+    handler: async (params = {}, ctx = {}) => {
       const hasTarget = params.hwnd != null || Boolean(params.window_title) || Boolean(params.window);
       const what = String(params.what || params.mode || (hasTarget ? "snapshot" : "windows")).toLowerCase();
       const snapParams = { compact: params.compact !== false, ...params };
+      const capParams = ctx?.isRemote
+        ? { format: "jpeg", max_width: 1280, quality: 75, ...params }
+        : params;
 
       if (what === "windows") {
         const res = await callPulseXService("/windows", { title_filter: params.title_filter || params.query || "" });
@@ -191,17 +194,19 @@ export const PULSE_X_ACTIONS = {
         return res?.ok === false ? err("pulse_see", res.error || "OCR falló.", "OCR_ERROR") : ok("pulse_see", res);
       }
       if (what === "capture") {
-        const res = await callPulseXService("/capture", params);
+        const res = await callPulseXService("/capture", capParams);
         if (res?.ok === false) return err("pulse_see", res.error || "No se pudo capturar.", "NOT_FOUND");
-        return ok("pulse_see", { ...res, _mcp_images: res?.path ? [{ path: res.path, mimeType: "image/png" }] : [] });
+        const mime = res?.mime_type || (String(res?.path || "").endsWith(".jpg") ? "image/jpeg" : "image/png");
+        return ok("pulse_see", { ...res, _mcp_images: res?.path ? [{ path: res.path, mimeType: mime }] : [] });
       }
       if (what === "all") {
         const [cap, snap] = await Promise.all([
-          callPulseXService("/capture", params),
+          callPulseXService("/capture", capParams),
           callPulseXService("/snapshot", snapParams),
         ]);
         const data = { capture: cap, snapshot: snap };
-        if (cap?.path) data._mcp_images = [{ path: cap.path, mimeType: "image/png" }];
+        const mime = cap?.mime_type || (String(cap?.path || "").endsWith(".jpg") ? "image/jpeg" : "image/png");
+        if (cap?.path) data._mcp_images = [{ path: cap.path, mimeType: mime }];
         return ok("pulse_see", data);
       }
       const res = await callPulseXService("/snapshot", snapParams);
@@ -211,9 +216,16 @@ export const PULSE_X_ACTIONS = {
 
   pulse_act: {
     description:
-      "Acción puntual Pulse X en segundo plano: do='click'|'double_click'|'right_click'|'fill'|'type'|'hotkey'|'scroll'|'wait'|'find'|'attach'|'launch'|'close'.",
-    handler: async (params = {}) => {
+      "Acción puntual Pulse X en segundo plano: do='click'|'double_click'|'right_click'|'fill'|'type'|'paste_prompt'|'hotkey'|'scroll'|'wait'|'find'|'attach'|'launch'|'close'.",
+    handler: async (params = {}, ctx = {}) => {
       const act = String(params.do || params.act || "click").toLowerCase();
+
+      if (act === "paste_prompt") {
+        if (!params.text) return err("pulse_act", "Falta 'text' para paste_prompt.", "INVALID_ARGUMENT");
+        const res = await callPulseXService("/paste_prompt", { ...params, is_remote: Boolean(ctx?.isRemote) }, 25_000);
+        if (res?.ok === false) return err("pulse_act", res.error || "paste_prompt falló.", res.error_code || "PASTE_FAILED");
+        return ok("pulse_act", res);
+      }
 
       if (act === "launch") {
         const res = await callPulseXService("/launch", params, 35_000);

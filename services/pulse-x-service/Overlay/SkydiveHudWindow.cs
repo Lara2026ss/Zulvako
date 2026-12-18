@@ -42,6 +42,7 @@ internal sealed class SkydiveHudWindow : IDisposable
     private string _taskLabel = "Pulse X";
     private string _finishBadge = "Listo";
     private bool _finishOk = true;
+    private bool _isRemote;
     private int _holdMs = 1600;
     private List<HudStepEntry> _steps = new();
     private DateTime _taskStartUtc;
@@ -146,15 +147,16 @@ internal sealed class SkydiveHudWindow : IDisposable
         return 1600;
     }
 
-    public void StartTask(string taskLabel) => BeginTask(taskLabel);
+    public void StartTask(string taskLabel) => BeginTask(taskLabel, false);
 
-    public void BeginTask(string taskLabel)
+    public void BeginTask(string taskLabel, bool isRemote = false)
     {
         EnsureStarted();
         InvokeUi(() =>
         {
             _taskLabel = string.IsNullOrWhiteSpace(taskLabel) ? "Pulse X" : taskLabel.Trim();
-            if (_taskLabel.Length > 26) _taskLabel = _taskLabel[..25] + "…";
+            if (_taskLabel.Length > 22) _taskLabel = _taskLabel[..21] + "…";
+            _isRemote = isRemote;
             _steps = new List<HudStepEntry>();
             bool alreadyVisible = _phase == "hold_expanded" || _phase == "collapse" || _phase == "fadeout" || _phase == "active";
             _taskStartUtc = DateTime.UtcNow;
@@ -232,6 +234,7 @@ internal sealed class SkydiveHudWindow : IDisposable
         string taskLabel;
         string finishBadge;
         bool finishOk;
+        bool isRemote;
         List<HudStepEntry> stepsCopy;
         double phaseMs;
         double animSec;
@@ -300,13 +303,14 @@ internal sealed class SkydiveHudWindow : IDisposable
             taskLabel = _taskLabel;
             finishBadge = _finishBadge;
             finishOk = _finishOk;
+            isRemote = _isRemote;
             stepsCopy = new List<HudStepEntry>(_steps);
         }
 
-        RenderFrame(phase, taskLabel, finishBadge, finishOk, stepsCopy, _curW, _curH, _curAlpha, animSec);
+        RenderFrame(phase, taskLabel, finishBadge, finishOk, isRemote, stepsCopy, _curW, _curH, _curAlpha, animSec);
     }
 
-    private void RenderFrame(string phase, string taskLabel, string finishBadge, bool finishOk, List<HudStepEntry> steps, float w, float h, float alpha, double animSec)
+    private void RenderFrame(string phase, string taskLabel, string finishBadge, bool finishOk, bool isRemote, List<HudStepEntry> steps, float w, float h, float alpha, double animSec)
     {
         if (_hwnd == IntPtr.Zero) return;
         using var bmp = new Bitmap(CanvasW, CanvasH, PixelFormat.Format32bppPArgb);
@@ -353,7 +357,7 @@ internal sealed class SkydiveHudWindow : IDisposable
                 : taskLabel;
             g.DrawString(headerText, titleFont, titleBrush, x + 38f, y + 11f);
 
-            // Discrete ESC badge (during active/enter) or status color
+            // Discrete ESC badge (during active/enter) + optional REMOTE badge
             if (phase == "enter" || phase == "active" || phase == "hold_expanded")
             {
                 float bx = x + w - 46f;
@@ -364,6 +368,16 @@ internal sealed class SkydiveHudWindow : IDisposable
                 using var badgeTxt = new SolidBrush(Color.FromArgb((int)(185 * alpha), 148, 163, 184));
                 g.FillPath(badgeBg, badgePath);
                 g.DrawString("ESC", badgeFont, badgeTxt, bx + 6f, by + 3.5f);
+
+                if (isRemote)
+                {
+                    float rx = bx - 56f;
+                    using var remPath = RoundedRect(rx, by, 50f, 20f, 10f);
+                    using var remBg = new SolidBrush(Color.FromArgb((int)(55 * alpha), 56, 189, 248));
+                    using var remTxt = new SolidBrush(Color.FromArgb((int)(235 * alpha), 125, 211, 252));
+                    g.FillPath(remBg, remPath);
+                    g.DrawString("REMOTE", badgeFont, remTxt, rx + 5f, by + 3.5f);
+                }
             }
 
             // Live expanded steps (last 4)
