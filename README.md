@@ -1,4 +1,4 @@
-# Zalvryx Plus v9.0.0
+# Zalvryx Plus v9.5.0
 
 Servidor MCP unificado y modular (**Node.js ESM + `.NET 10` Windows + Remotion 4 + FFmpeg**) que consolida **Zalvryx Host**, **Studio Suite**, **Gateway Remoto OAuth 2.1** y **Plugins ESM de Usuario** sobre 4 pilares diseñados para agentes rápidos, deterministas y de mínimo consumo de tokens:
 
@@ -8,6 +8,11 @@ Servidor MCP unificado y modular (**Node.js ESM + `.NET 10` Windows + Remotion 4
 4. **Motor de Video Estudio (`Video Director`) + Suite 3D/Roblox Modular:** Compilador `TimelineProjectV7` → Remotion 4 (11 primitivas editoriales) + TTS word-sync (`sapi`/`edge-tts`) + caché SHA-256 + `pulse_to_camera` + Auto-Foley + BGM `-14 LUFS`, y dominios Blender/Roblox Studio modulares con auto-detección de Blender (estándar, PATH y Microsoft Store).
 
 ---
+
+## Novedades v9.5.0
+
+- **CI/CD en Windows (`.github/workflows/ci.yml`):** Workflow automático en `windows-latest` con caché npm/NuGet que ejecuta `check-syntax.mjs`, `tsc --noEmit`, `dotnet publish` `.NET 10`, `npm run smoke`, `npm test` y `npm run package:pulse`.
+- **Auditoría Pública `strict` + Benchmarks (`npm run bench`):** Pruebas de perfil `ZALVRYX_SECURITY_PROFILE=strict` junto a `personal`, modularización de `native-studio-bridge.mjs`, `blender-bridge.mjs`, `video-inspector.mjs` y `video-editor-domain.mjs`, y script reproducible `scripts/benchmark.mjs`.
 
 ## Novedades v9.0.0
 
@@ -50,7 +55,7 @@ Servidor MCP unificado y modular (**Node.js ESM + `.NET 10` Windows + Remotion 4
 
 ---
 
-## Arquitectura General (v9.0.0)
+## Arquitectura General (v9.5.0)
 
 ```text
 zalvryx-plus/

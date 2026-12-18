@@ -18,23 +18,17 @@ import net from "node:net";
 import os from "node:os";
 import path from "node:path";
 import { logger } from "../logger.mjs";
+import {
+  findBlenderExecutable,
+  getBlenderVersion,
+  getWindowsAppAlias,
+  pathExistsSafe,
+  queryRunningBlenderWindows,
+  queryWindowsStoreVersion,
+} from "./blender/blender-discovery.mjs";
 
 const DEFAULT_BLENDER_HOST = process.env.BLENDER_MCP_HOST || "127.0.0.1";
 const DEFAULT_BLENDER_PORT = Number(process.env.BLENDER_MCP_PORT || 9876);
-
-function pathExistsSafe(p) {
-  if (!p) return false;
-  try {
-    if (fs.existsSync(p)) return true;
-  } catch {}
-  try {
-    // Windows 11 Microsoft Store AppExecLink reparse points fail existsSync/stat but succeed lstatSync!
-    fs.lstatSync(p);
-    return true;
-  } catch {
-    return false;
-  }
-}
 
 export class BlenderBridge {
   constructor(options = {}) {
@@ -69,151 +63,19 @@ export class BlenderBridge {
   }
 
   _getWindowsAppAlias() {
-    const localAppData = process.env.LOCALAPPDATA || path.join(os.homedir(), "AppData", "Local");
-    const winApps = path.join(localAppData, "Microsoft", "WindowsApps");
-    const directCandidates = [
-      path.join(winApps, "blender-launcher.exe"),
-      path.join(winApps, "blender.exe"),
-    ];
-    for (const c of directCandidates) {
-      if (pathExistsSafe(c)) return c;
-    }
-    if (fs.existsSync(winApps)) {
-      try {
-        for (const entry of fs.readdirSync(winApps, { withFileTypes: true })) {
-          if (entry.isDirectory() && /^BlenderFoundation\.Blender/i.test(entry.name)) {
-            for (const exeName of ["blender-launcher.exe", "blender.exe"]) {
-              const p = path.join(winApps, entry.name, exeName);
-              if (pathExistsSafe(p)) return p;
-            }
-          }
-        }
-      } catch {}
-    }
-    return null;
+    return getWindowsAppAlias();
   }
 
   _queryWindowsStoreVersion() {
-    if (process.platform !== "win32") return null;
-    try {
-      const r = spawnSync(
-        "powershell.exe",
-        [
-          "-NoProfile",
-          "-Command",
-          "$p = Get-AppxPackage -Name '*Blender*' | Select-Object -First 1; if ($p) { Write-Output ($p.Version + '|' + $p.InstallLocation) }",
-        ],
-        { encoding: "utf8", windowsHide: true, timeout: 5000 }
-      );
-      if (r.status === 0 && r.stdout.trim()) {
-        const [version, installLocation] = r.stdout.trim().split("|");
-        return { version: version || null, installLocation: installLocation || null };
-      }
-    } catch {}
-    return null;
+    return queryWindowsStoreVersion();
   }
 
   _queryRunningBlenderWindows() {
-    if (process.platform !== "win32") return [];
-    try {
-      const r = spawnSync(
-        "powershell.exe",
-        [
-          "-NoProfile",
-          "-Command",
-          "Get-CimInstance Win32_Process -Filter \"Name LIKE 'blender%'\" | Select-Object ProcessId,Name,ExecutablePath | ConvertTo-Json -Compress",
-        ],
-        { encoding: "utf8", windowsHide: true, timeout: 4000 }
-      );
-      if (r.status === 0 && r.stdout.trim()) {
-        const parsed = JSON.parse(r.stdout.trim());
-        return Array.isArray(parsed) ? parsed : [parsed];
-      }
-    } catch {}
-    return [];
+    return queryRunningBlenderWindows();
   }
 
   findExecutable() {
-    const candidates = [];
-    const saved = this._readSavedConfig();
-    if (saved.blenderPath) candidates.push({ path: saved.blenderPath, source: "saved_config" });
-    if (process.env.BLENDER_PATH) candidates.push({ path: process.env.BLENDER_PATH, source: "env:BLENDER_PATH" });
-
-    if (process.platform === "win32") {
-      // 1. Standard Program Files / Steam / Scoop / Chocolatey / LocalAppData installs (prefer direct exe over Store wrapper)
-      const localAppData = process.env.LOCALAPPDATA || path.join(os.homedir(), "AppData", "Local");
-      const baseDirs = [
-        "C:\\Program Files\\Blender Foundation",
-        "D:\\Program Files\\Blender Foundation",
-        "C:\\Program Files (x86)\\Steam\\steamapps\\common\\Blender",
-        "D:\\SteamLibrary\\steamapps\\common\\Blender",
-        path.join(os.homedir(), "scoop", "apps", "blender", "current"),
-        path.join(localAppData, "Programs", "Blender Foundation"),
-        "C:\\ProgramData\\chocolatey\\lib\\blender\\tools",
-      ];
-      for (const base of baseDirs) {
-        if (!fs.existsSync(base)) continue;
-        const direct = path.join(base, "blender.exe");
-        if (fs.existsSync(direct)) candidates.push({ path: direct, source: "standard_dir" });
-        try {
-          const subdirs = fs
-            .readdirSync(base, { withFileTypes: true })
-            .filter((d) => d.isDirectory())
-            .map((d) => d.name)
-            .sort()
-            .reverse();
-          for (const sub of subdirs) {
-            const exe = path.join(base, sub, "blender.exe");
-            if (fs.existsSync(exe)) candidates.push({ path: exe, source: "standard_subdir" });
-          }
-        } catch {}
-      }
-
-      // 2. Microsoft Store / MSIX App Execution Alias (blender-launcher.exe works without EACCES!)
-      const storeAlias = this._getWindowsAppAlias();
-      if (storeAlias) {
-        candidates.push({ path: storeAlias, source: "microsoft_store_alias", isStoreLauncher: true });
-      }
-
-      // 3. PATH lookup (`where blender` and `where blender-launcher`)
-      for (const binName of ["blender", "blender-launcher"]) {
-        try {
-          const res = spawnSync("where.exe", [binName], { encoding: "utf8", windowsHide: true, timeout: 4000 });
-          if (res.status === 0 && res.stdout) {
-            for (const line of res.stdout.split(/\r?\n/)) {
-              const p = line.trim();
-              if (p) {
-                candidates.push({
-                  path: p,
-                  source: `PATH:${binName}`,
-                  isStoreLauncher: /WindowsApps/i.test(p),
-                });
-              }
-            }
-          }
-        } catch {}
-      }
-    } else if (process.platform === "darwin") {
-      candidates.push({ path: "/Applications/Blender.app/Contents/MacOS/Blender", source: "macos_app" });
-    } else {
-      try {
-        const res = spawnSync("which", ["blender"], { encoding: "utf8", timeout: 4000 });
-        if (res.status === 0 && res.stdout.trim()) {
-          candidates.push({ path: res.stdout.trim().split(/\r?\n/)[0], source: "PATH" });
-        }
-      } catch {}
-    }
-
-    for (const c of candidates) {
-      if (!c.path) continue;
-      // Avoid raw protected WindowsApps\BlenderFoundation...\blender.exe (causes EACCES on Windows 11)
-      if (/\\Program Files\\WindowsApps\\/i.test(c.path)) {
-        const alias = this._getWindowsAppAlias();
-        if (alias) return { path: alias, source: "microsoft_store_alias_redirect", isStoreLauncher: true };
-      }
-      if (pathExistsSafe(c.path)) return c;
-    }
-    return null;
+    return findBlenderExecutable(this._readSavedConfig());
   }
 
   resolveBlenderPath() {
@@ -221,16 +83,7 @@ export class BlenderBridge {
   }
 
   getVersion(found) {
-    if (!found?.path) return null;
-    if (found.isStoreLauncher || /blender-launcher\.exe$/i.test(found.path)) {
-      const appx = this._queryWindowsStoreVersion();
-      return appx?.version ? `Blender ${appx.version} (Microsoft Store)` : "Blender (Microsoft Store)";
-    }
-    try {
-      const r = spawnSync(found.path, ["--version"], { encoding: "utf8", windowsHide: true, timeout: 8000 });
-      if (r.status === 0 && r.stdout) return r.stdout.split(/\r?\n/)[0]?.trim() || null;
-    } catch {}
-    return null;
+    return getBlenderVersion(found);
   }
 
   installStartupBridge() {
@@ -368,6 +221,7 @@ def unregister():
         socket.destroy();
         finish(new Error(`Timeout (${timeoutMs}ms) waiting for Blender daemon on ${this.host}:${this.port}`));
       }, timeoutMs);
+      timer.unref?.();
 
       socket.on("connect", () => {
         socket.write(JSON.stringify({ action, params }) + "\n");

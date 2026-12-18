@@ -1,6 +1,6 @@
 #!/usr/bin/env node
 /**
- * ZALVRYX PLUS v9.0.0 — UNIFIED MCP SERVER
+ * ZALVRYX PLUS v9.5.0 — UNIFIED MCP SERVER
  * Pure Cloudflare Code Mode by default (2 tools: search + execute, >90% token reduction),
  * with opt-in compact (4 tools) and full (9 Mega-Domains) modes via ZALVRYX_TOOL_MODE.
  */

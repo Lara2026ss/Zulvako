@@ -1,0 +1,64 @@
+name: Zalvryx Plus CI (Windows)
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+    branches: [main]
+
+jobs:
+  verify-windows:
+    runs-on: windows-latest
+    shell: pwsh
+
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+
+      - name: Setup Node.js 22
+        uses: actions/setup-node@v4
+        with:
+          node-version: "22"
+
+      - name: Setup .NET 10 SDK
+        uses: actions/setup-dotnet@v4
+        with:
+          dotnet-version: "10.0.x"
+
+      - name: Cache npm & NuGet
+        uses: actions/cache@v4
+        with:
+          path: |
+            ~\AppData\Local\npm-cache
+            ~\.nuget\packages
+          key: ${{ runner.os }}-node22-net10-${{ hashFiles('package.json', 'studio/scripts/motionweb/package.json', 'services/pulse-x-service/ZalvryxPulseX.csproj') }}
+          restore-keys: |
+            ${{ runner.os }}-node22-net10-
+
+      - name: Install Node.js dependencies
+        run: |
+          if (Test-Path package-lock.json) { npm ci } else { npm install }
+          Push-Location studio/scripts/motionweb
+          if (Test-Path package-lock.json) { npm ci } else { npm install }
+          Pop-Location
+
+      - name: Syntax & hygiene check
+        run: node studio/scripts/check-syntax.mjs
+
+      - name: TypeScript check (motionweb)
+        run: |
+          Push-Location studio/scripts/motionweb
+          npx tsc --noEmit
+          Pop-Location
+
+      - name: Build & publish Pulse X (.NET 10 win-x64)
+        run: dotnet publish services/pulse-x-service/ZalvryxPulseX.csproj -c Release -r win-x64 --self-contained true -o services/pulse-x-service/bin/publish
+
+      - name: MCP smoke check (Cloudflare 2-tool mode)
+        run: npm run smoke
+
+      - name: Run modular test suites (personal + strict)
+        run: npm test
+
+      - name: Verify Pulse X release manifest (SHA-256)
+        run: npm run package:pulse

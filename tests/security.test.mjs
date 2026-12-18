@@ -5,6 +5,7 @@ import { fileURLToPath } from "node:url";
 import { createPlusServer } from "../server.mjs";
 import { assessCriticalShellCommand } from "../host/src/security/guards.mjs";
 import { redactData, redactString } from "../host/src/security/redactor.mjs";
+import { getSecurityProfile } from "../host/src/security/index.mjs";
 
 const __dirname = path.dirname(fileURLToPath(import.meta.url));
 const ROOT = path.resolve(__dirname, "..");
@@ -71,10 +72,40 @@ test("Personal terminal policy allows safe dev commands directly and gates CRITI
     // System telemetry reports v7.3.0 + RAM
     const tel = await kernel.execute("System", { action: "get_telemetry" });
     assert.equal(tel.ok, true);
-    assert.equal(tel.data.product, "Zalvryx Plus 9.0.0");
-    assert.equal(tel.data.version, "v9.0.0");
+    assert.equal(tel.data.product, "Zalvryx Plus 9.5.0");
+    assert.equal(tel.data.version, "v9.5.0");
     assert.ok(tel.data.ram_installed_gb >= tel.data.ram_usable_gb);
   } finally {
+    await kernel.shutdown();
+  }
+});
+
+test("Strict security profile gates mutable commands while preserving personal default", async () => {
+  const prevProfile = process.env.ZALVRYX_SECURITY_PROFILE;
+  const { kernel } = await createPlusServer({ lazyRobloxBridge: true });
+  try {
+    process.env.ZALVRYX_SECURITY_PROFILE = "strict";
+    assert.equal(getSecurityProfile(), "strict");
+
+    const strictExec = await kernel.execute("execute", {
+      code: `return await sh("Remove-Item C:\\\\Temp\\\\nonexistent_strict_check.txt");`,
+    });
+    assert.equal(strictExec.ok, true);
+    const strictRes = strictExec.data.result;
+    assert.equal(strictRes.ok, false);
+    assert.equal(strictRes.requires_user_confirmation, true);
+    assert.ok(typeof strictRes.challenge_id === "string" && strictRes.challenge_id.startsWith("zlv_ch_"));
+
+    process.env.ZALVRYX_SECURITY_PROFILE = "personal";
+    assert.equal(getSecurityProfile(), "personal");
+    const personalExec = await kernel.execute("execute", {
+      code: `return await sh("git status --short", { cwd: ${JSON.stringify(ROOT)} });`,
+    });
+    assert.equal(personalExec.ok, true);
+    assert.equal(personalExec.data.result.ok, true);
+  } finally {
+    if (prevProfile === undefined) delete process.env.ZALVRYX_SECURITY_PROFILE;
+    else process.env.ZALVRYX_SECURITY_PROFILE = prevProfile;
     await kernel.shutdown();
   }
 });
