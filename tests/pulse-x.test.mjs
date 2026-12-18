@@ -4,7 +4,9 @@ import fs from "node:fs";
 import os from "node:os";
 import path from "node:path";
 import { createPlusServer } from "../server.mjs";
-import { PULSE_X_URL, PULSE_X_PORT } from "../src/plus/pulse-x-domain.mjs";
+import { PULSE_X_URL, PULSE_X_PORT, callPulseXService, notifyHudStateBestEffort } from "../src/plus/pulse-x-domain.mjs";
+import { evaluateRemotePolicy } from "../src/remote/remote-policy.mjs";
+import { RiskLevel } from "../host/src/contracts.mjs";
 
 function readToken() {
   const localApp = process.env.LOCALAPPDATA || path.join(os.homedir(), "AppData", "Local");
@@ -93,6 +95,96 @@ test("Pulse X HTTP hardening (401/403/413), verb short-circuit, screenshot_on_fa
     assert.equal(ocrRes.ok, true);
     assert.equal(ocrRes.data.backend_used, "windows_media_ocr");
   } finally {
+    await kernel.shutdown();
+  }
+});
+
+test("Pulse X Pro v8.5: /hud/state, multi-monitor capture, pulse_record lifecycle & .d.ts search", async () => {
+  const { kernel } = await createPlusServer({ lazyRobloxBridge: true });
+  const prevHudEnv = process.env.ZALVRYX_PULSE_HUD;
+  try {
+    // 1. ZALVRYX_PULSE_HUD=off skips /hud/state cleanly without launching Pulse X
+    process.env.ZALVRYX_PULSE_HUD = "off";
+    await notifyHudStateBestEffort("thinking", "NoOpTest");
+    process.env.ZALVRYX_PULSE_HUD = prevHudEnv ?? "auto";
+
+    // 2. .d.ts search discovers pulse_record / desktop.record and monitor parameter
+    const recSearch = await kernel.execute("search", { query: "grabar macro" });
+    assert.equal(recSearch.ok, true);
+    assert.ok(recSearch.data.dts.includes("pulse_record") || recSearch.data.dts.includes("record("));
+
+    const monSearch = await kernel.execute("search", { query: "monitor" });
+    assert.equal(monSearch.ok, true);
+    assert.ok(monSearch.data.dts.includes("monitor"));
+
+    // 3. Remote policy blocks pulse_record in readonly mode
+    const roRec = evaluateRemotePolicy({
+      domain: "Workspace",
+      action: "pulse_record",
+      risk: RiskLevel.WRITE,
+      params: { op: "start" },
+      remotePolicy: "readonly",
+    });
+    assert.equal(roRec.allowed, false);
+    assert.equal(roRec.code, "REMOTE_READONLY_BLOCKED");
+
+    // 4. Live Pulse X checks: /hud/state, multi-monitor capture & pulse_record lifecycle
+    const stRes = await kernel.execute("Workspace", { action: "pulse_service", mode: "status", auto_start: true });
+    assert.equal(stRes.ok, true);
+
+    const hudThink = await callPulseXService("/hud/state", { state: "thinking", label: "Test 3D", ttl_ms: 4000 });
+    assert.equal(hudThink.ok, true);
+    const hudDone = await callPulseXService("/hud/state", { state: "done", label: "Listo" });
+    assert.equal(hudDone.ok, true);
+    const hudIdle = await callPulseXService("/hud/state", { state: "idle" });
+    assert.equal(hudIdle.ok, true);
+
+    // Multi-monitor capture (primary + virtual)
+    const capPrimary = await kernel.execute("Workspace", {
+      action: "pulse_see",
+      what: "capture",
+      monitor: "primary",
+      format: "jpeg",
+      max_width: 480,
+      quality: 65,
+    });
+    assert.equal(capPrimary.ok, true);
+    assert.ok(Array.isArray(capPrimary.data.monitors));
+    assert.ok(capPrimary.data.monitors.length >= 1);
+    assert.ok(typeof capPrimary.data.monitors[0].dpi_scale === "number");
+    if (capPrimary.data.path) fs.rmSync(capPrimary.data.path, { force: true });
+
+    const capVirtual = await kernel.execute("Workspace", {
+      action: "pulse_see",
+      what: "capture",
+      monitor: "virtual",
+      format: "jpeg",
+      max_width: 480,
+      quality: 65,
+    });
+    assert.equal(capVirtual.ok, true);
+    assert.equal(capVirtual.data.mode, "virtual_screen");
+    if (capVirtual.data.path) fs.rmSync(capVirtual.data.path, { force: true });
+
+    // pulse_record start -> status -> stop
+    const rStart = await kernel.execute("Workspace", { action: "pulse_record", op: "start", max_duration_sec: 15 });
+    assert.equal(rStart.ok, true);
+    assert.equal(rStart.data.recording, true);
+
+    const rStatus = await kernel.execute("Workspace", { action: "pulse_record", op: "status" });
+    assert.equal(rStatus.ok, true);
+    assert.equal(rStatus.data.recording, true);
+
+    const rStop = await kernel.execute("Workspace", { action: "pulse_record", op: "stop" });
+    assert.equal(rStop.ok, true);
+    assert.equal(rStop.data.recording, false);
+    assert.equal(typeof rStop.data.recording_ms, "number");
+    assert.equal(typeof rStop.data.redacted_fields, "number");
+    assert.ok(Array.isArray(rStop.data.steps));
+    assert.ok(typeof rStop.data.code_snippet === "string");
+  } finally {
+    if (prevHudEnv === undefined) delete process.env.ZALVRYX_PULSE_HUD;
+    else process.env.ZALVRYX_PULSE_HUD = prevHudEnv;
     await kernel.shutdown();
   }
 });

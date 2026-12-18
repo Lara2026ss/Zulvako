@@ -1,7 +1,9 @@
 using System;
+using System.Collections.Generic;
 using System.Diagnostics;
 using System.IO;
 using System.Linq;
+using System.Runtime.InteropServices;
 using System.Text.Json.Nodes;
 using SD = System.Drawing;
 using SD2D = System.Drawing.Drawing2D;
@@ -90,7 +92,9 @@ internal static class ScreenCaptureEngine
         string outPath = Path.GetFullPath(rawOutPath);
         Directory.CreateDirectory(Path.GetDirectoryName(outPath)!);
 
-        bool targetWindow = b["hwnd"] != null || b["window_title"] != null || b["window"] != null;
+        var monitors = GetMonitorsMetadata();
+        bool hasMonitorParam = b["monitor"] != null || b["monitor_index"] != null;
+        bool targetWindow = (b["hwnd"] != null || b["window_title"] != null || b["window"] != null) && !hasMonitorParam;
         if (targetWindow)
         {
             IntPtr hwnd = UiaIndexerCache.ResolveTargetHwnd(b);
@@ -124,15 +128,66 @@ internal static class ScreenCaptureEngine
                 hwnd = (long)hwnd,
                 path = outPath,
                 bounds = new { x = r.left, y = r.top, width = r.Width, height = r.Height },
+                monitors,
                 capture_ms = sw.ElapsedMilliseconds
             };
         }
 
-        var vs = SWF.SystemInformation.VirtualScreen;
-        int x = b["x"]?.GetValue<int>() ?? vs.Left;
-        int y = b["y"]?.GetValue<int>() ?? vs.Top;
-        int w = Math.Clamp(b["width"]?.GetValue<int>() ?? vs.Width, 16, vs.Width);
-        int h = Math.Clamp(b["height"]?.GetValue<int>() ?? vs.Height, 16, vs.Height);
+        int vx = Win32.GetSystemMetrics(Win32.SM_XVIRTUALSCREEN);
+        int vy = Win32.GetSystemMetrics(Win32.SM_YVIRTUALSCREEN);
+        int vw = Math.Max(16, Win32.GetSystemMetrics(Win32.SM_CXVIRTUALSCREEN));
+        int vh = Math.Max(16, Win32.GetSystemMetrics(Win32.SM_CYVIRTUALSCREEN));
+
+        int x = b["x"]?.GetValue<int>() ?? vx;
+        int y = b["y"]?.GetValue<int>() ?? vy;
+        int w = b["width"]?.GetValue<int>() ?? vw;
+        int h = b["height"]?.GetValue<int>() ?? vh;
+        string captureMode = "desktop_region";
+
+        if (hasMonitorParam)
+        {
+            var screens = SWF.Screen.AllScreens;
+            SWF.Screen chosen = null;
+            string monStr = b["monitor"]?.ToString()?.Trim().ToLowerInvariant() ?? "";
+            if (b["monitor_index"] != null && int.TryParse(b["monitor_index"]!.ToString(), out int idxNum) && idxNum >= 0 && idxNum < screens.Length)
+            {
+                chosen = screens[idxNum];
+            }
+            else if (int.TryParse(monStr, out int monIdx) && monIdx >= 0 && monIdx < screens.Length)
+            {
+                chosen = screens[monIdx];
+            }
+            else if (monStr == "primary")
+            {
+                chosen = SWF.Screen.PrimaryScreen ?? screens.FirstOrDefault();
+            }
+            else if (monStr == "window")
+            {
+                IntPtr hwnd = UiaIndexerCache.ResolveTargetHwnd(b);
+                if (hwnd == IntPtr.Zero) hwnd = Win32.GetForegroundWindow();
+                if (hwnd != IntPtr.Zero) chosen = SWF.Screen.FromHandle(hwnd);
+            }
+
+            if (chosen != null)
+            {
+                x = chosen.Bounds.Left;
+                y = chosen.Bounds.Top;
+                w = chosen.Bounds.Width;
+                h = chosen.Bounds.Height;
+                captureMode = "monitor";
+            }
+            else if (monStr == "virtual")
+            {
+                x = vx;
+                y = vy;
+                w = vw;
+                h = vh;
+                captureMode = "virtual_screen";
+            }
+        }
+
+        w = Math.Clamp(w, 16, vw);
+        h = Math.Clamp(h, 16, vh);
 
         using var sbmp = new SD.Bitmap(w, h, SDI.PixelFormat.Format24bppRgb);
         using (var g = SD.Graphics.FromImage(sbmp))
@@ -141,12 +196,45 @@ internal static class ScreenCaptureEngine
         return new
         {
             ok = true,
-            mode = "desktop_region",
+            mode = captureMode,
             format,
             mime_type = mimeType,
             path = outPath,
             bounds = new { x, y, width = w, height = h },
+            monitors,
             capture_ms = sw.ElapsedMilliseconds
         };
+    }
+
+    public static List<object> GetMonitorsMetadata()
+    {
+        var list = new List<object>();
+        var screens = SWF.Screen.AllScreens;
+        for (int i = 0; i < screens.Length; i++)
+        {
+            var sc = screens[i];
+            float dpiScale = 1.0f;
+            try
+            {
+                var pt = new Win32.POINT(sc.Bounds.Left + sc.Bounds.Width / 2, sc.Bounds.Top + sc.Bounds.Height / 2);
+                IntPtr hMon = Win32.MonitorFromPoint(pt, Win32.MONITOR_DEFAULTTONEAREST);
+                if (hMon != IntPtr.Zero && Win32.GetDpiForMonitor(hMon, Win32.MDT_EFFECTIVE_DPI, out uint dpiX, out _) == 0 && dpiX >= 96)
+                {
+                    dpiScale = dpiX / 96.0f;
+                }
+            }
+            catch { }
+
+            list.Add(new
+            {
+                index = i,
+                primary = sc.Primary,
+                device = sc.DeviceName,
+                bounds = new { x = sc.Bounds.Left, y = sc.Bounds.Top, width = sc.Bounds.Width, height = sc.Bounds.Height },
+                working_area = new { x = sc.WorkingArea.Left, y = sc.WorkingArea.Top, width = sc.WorkingArea.Width, height = sc.WorkingArea.Height },
+                dpi_scale = Math.Round(dpiScale, 2)
+            });
+        }
+        return list;
     }
 }

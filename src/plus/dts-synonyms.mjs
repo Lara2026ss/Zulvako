@@ -5,7 +5,7 @@
 
 export const SYNONYM_GROUPS = [
   ["git", "status", "diff", "commit", "branch", "repo", "repositorio", "cambios", "git_inspect", "inspect_git_repo", "terminal", "shell", "run"],
-  ["pantalla", "screen", "click", "clic", "ventana", "window", "windows", "ui", "desktop", "escritorio", "automatizar", "teclado", "mouse", "pulse", "pulse_run", "pulse_see", "pulse_act", "snapshot", "capture", "captura", "ocr", "click_text", "texto", "pegar", "prompt", "escribir", "portapapeles", "paste", "paste_prompt", "pasteprompt", "iphone", "remoto"],
+  ["pantalla", "screen", "click", "clic", "ventana", "window", "windows", "ui", "desktop", "escritorio", "automatizar", "teclado", "mouse", "pulse", "pulse_run", "pulse_see", "pulse_act", "pulse_record", "snapshot", "capture", "captura", "monitor", "hud", "live", "grabar", "grabacion", "macro", "record", "ocr", "click_text", "texto", "pegar", "prompt", "escribir", "portapapeles", "paste", "paste_prompt", "pasteprompt", "iphone", "remoto"],
   ["editar", "edit", "video", "clip", "mp4", "render", "remotion", "short", "tiktok", "subtitulos", "subtitles", "srt", "audio", "foley", "bgm", "timeline", "direct_video", "video_run", "edit_patch", "quick_edit", "quick_short", "render_vector", "voz", "voice", "tts", "narracion", "voice_synthesize", "cache", "cache_stats", "cache_clear", "camara", "camera", "zoom", "screencast", "pulse_to_camera", "diff", "codigo", "code_diff", "diagrama", "flujo", "diagram_flow", "recibo", "receipt_scroll", "subtitle_burner"],
   ["archivo", "archivos", "file", "files", "leer", "read", "escribir", "write", "carpeta", "folder", "dir", "ls", "quick_read", "quick_write", "list_dir", "read_text", "write_text", "docx", "pdf", "xlsx", "excel", "word"],
   ["comando", "command", "cmd", "powershell", "pwsh", "shell", "terminal", "ejecutar", "exec", "sh", "npm", "node", "python", "dotnet", "winget", "build", "test", "run", "run_powershell", "run_cmd", "run_bg", "project_check"],
@@ -38,9 +38,9 @@ export const RUNTIME_HELPERS = [
   {
     domain: "Runtime",
     action: "desktop",
-    description: "SDK fluido de escritorio en 2º plano (status, windows, launch, close, captureScreen, pastePrompt, window(sel)) con auto-arranque Pulse X.",
-    tags: ["pantalla", "screen", "click", "ventana", "window", "desktop", "pulse_see", "pulse_act", "captura", "pegar", "prompt", "paste", "portapapeles", "iphone", "remoto"],
-    dts: "declare const desktop: { status(): Promise<any>; windows(filter?: string): Promise<any>; launch(exe: string, opts?: any): Promise<any>; captureScreen(opts?: { format?: 'png'|'jpeg'; max_width?: number; quality?: number }): Promise<any>; pastePrompt(opts: { text: string; window?: string; window_title?: string; hwnd?: number; target_control?: string; clear_first?: boolean; submit?: boolean; submit_key?: 'enter'|'ctrl_enter'; restore_clipboard?: boolean }): Promise<any>; window(sel: string | number): WindowHandle };",
+    description: "SDK fluido de escritorio en 2º plano (status, windows, launch, close, captureScreen, pastePrompt, record, window(sel)) con auto-arranque Pulse X.",
+    tags: ["pantalla", "screen", "click", "ventana", "window", "desktop", "pulse_see", "pulse_act", "pulse_record", "captura", "monitor", "grabar", "grabacion", "macro", "record", "pegar", "prompt", "paste", "portapapeles", "iphone", "remoto"],
+    dts: "declare const desktop: { status(): Promise<any>; windows(filter?: string): Promise<any>; launch(exe: string, opts?: any): Promise<any>; captureScreen(opts?: { monitor?: 'primary'|'virtual'|'window'|number; format?: 'png'|'jpeg'; max_width?: number; quality?: number }): Promise<any>; pastePrompt(opts: { text: string; window?: string; window_title?: string; hwnd?: number; target_control?: string; clear_first?: boolean; submit?: boolean; submit_key?: 'enter'|'ctrl_enter'; restore_clipboard?: boolean }): Promise<any>; record(opts?: { op?: 'start'|'stop'|'status'; include_hotkeys?: boolean; redact_passwords?: boolean; max_duration_sec?: number }): Promise<any>; window(sel: string | number): WindowHandle };",
     example: 'const wins = await desktop.windows();',
   },
   {

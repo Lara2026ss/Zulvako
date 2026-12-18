@@ -19,7 +19,18 @@ namespace ZalvryxPulseX.Input;
 internal static class BackgroundDispatcher
 {
     private static readonly SkydiveHudWindow Hud = new();
+    public static SkydiveHudWindow GetHud() => Hud;
     public static void DisposeHud() => Hud.Dispose();
+    public static object SetHudState(JsonObject b)
+    {
+        string state = b["state"]?.GetValue<string>() ?? "idle";
+        string label = b["label"]?.GetValue<string>() ?? "Zalvryx Plus";
+        bool isRemote = (b["is_remote"]?.GetValue<bool>() ?? false)
+            || string.Equals(b["source"]?.GetValue<string>(), "remote", StringComparison.OrdinalIgnoreCase);
+        long hwndVal = b["hwnd"]?.GetValue<long>() ?? 0;
+        int ttlMs = b["ttl_ms"]?.GetValue<int>() ?? 15000;
+        return Hud.SetHudState(state, label, isRemote, new IntPtr(hwndVal), ttlMs);
+    }
 
     private static readonly Dictionary<string, ushort> VkMap = new(StringComparer.OrdinalIgnoreCase)
     {

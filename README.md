@@ -1,4 +1,4 @@
-# Zalvryx Plus v8.2.0
+# Zalvryx Plus v8.5.0
 
 Servidor MCP unificado y modular (**Node.js ESM + `.NET 10` Windows + Remotion 4 + FFmpeg**) que consolida **Zalvryx Host**, **Studio Suite**, **Gateway Remoto OAuth 2.1** y **Plugins ESM de Usuario** sobre 4 pilares diseñados para agentes rápidos, deterministas y de mínimo consumo de tokens:
 
@@ -8,6 +8,17 @@ Servidor MCP unificado y modular (**Node.js ESM + `.NET 10` Windows + Remotion 4
 4. **Motor de Video Estudio (`Video Director`) + Suite 3D/Roblox Modular:** Compilador `TimelineProjectV7` → Remotion 4 (11 primitivas editoriales) + TTS word-sync (`sapi`/`edge-tts`) + caché SHA-256 + `pulse_to_camera` + Auto-Foley + BGM `-14 LUFS`, y dominios Blender/Roblox Studio modulares con auto-detección de Blender (estándar, PATH y Microsoft Store).
 
 ---
+
+## Novedades v8.5.0 (Pulse X Pro)
+
+- **HUD Apilado con Ícono Gemini 3D Estilo Gelatina (`SkydiveHudWindow.cs`):**
+  - Estrella 3D de 4 puntas redondeadas con gradiente oficial de 4 colores, reflejos especulares curvos, física *squash & stretch* + pliegue 3D a ~60 FPS (`0 %` CPU en reposo) flotando sobre fondo 100 % transparente (sin halo circular), con la Barra Dinámica centrada debajo e íconos vectoriales GDI+ (`✓`, `×`, spinner, onda `LIVE`, punto `REC`).
+- **Activación Universal + Antigravity Live (`LiveSessionWatcher.cs` + `/hud/state`):**
+  - Endpoint `/hud/state` conectado a `server.mjs` (`ZALVRYX_PULSE_HUD=auto|always|off`) y detector dual de **Antigravity Live** (proceso/ventana + sesión WASAPI `AudioSessionStateActive` con liberación COM estricta, `ZALVRYX_LIVE_WATCHER=auto|on|off`).
+- **Multi-Monitor Real + Per-Monitor DPI v2 (`ScreenCaptureEngine.cs` + `SkydiveHudWindow.cs`):**
+  - El HUD se posiciona y escala automáticamente en el monitor de la ventana objetivo (`MonitorFromWindow` + `GetDpiForMonitor`), y `pulse_see` acepta `monitor: "primary" | "virtual" | "window" | index` con soporte de coordenadas negativas y reporte `monitors[]`.
+- **`pulse_record` / `desktop.record` (`ActionRecorder.cs`):**
+  - Grabador de acciones (`op: "start" | "stop" | "status"`) en hilo STA dedicado (`WH_MOUSE_LL` + `WH_KEYBOARD_LL`), parada inmediata con `Esc`, redacción automática de contraseñas (`IsPassword`) y compilación a `steps[]` + `code_snippet` listo para `snippets.save(...)`.
 
 ## Novedades v8.2.0
 
@@ -31,12 +42,12 @@ Servidor MCP unificado y modular (**Node.js ESM + `.NET 10` Windows + Remotion 4
 
 ---
 
-## Arquitectura General (v8.2.0)
+## Arquitectura General (v8.5.0)
 
 ```text
 zalvryx-plus/
 ├── server.mjs                              # Entrada MCP STDIO + fábrica createZalvryxMcpServer (cloudflare 2-tool / compact / full)
-├── package.json                            # v8.2.0 (MCP SDK, Zod, @resvg/resvg-js, Office/PDF, remote, audit:all)
+├── package.json                            # v8.5.0 (MCP SDK, Zod, @resvg/resvg-js, Office/PDF, remote, audit:all)
 ├── src/remote/
 │   ├── remote-cli.mjs                      # CLI `npm run remote` (--tunnel, --policy, --tray, --port)
 │   ├── remote-gateway.mjs                  # Servidor HTTP local + StreamableHTTPServerTransport (/mcp) + /ui + /admin/*
@@ -47,7 +58,7 @@ zalvryx-plus/
 │   └── tunnel-adapter.mjs                  # Adaptador tailscale / cloudflared / ngrok
 ├── skills/zalvryx-gemini-app/SKILL.md      # Guía / Gem para Gemini App (iPhone & Web)
 ├── src/plus/
-│   ├── plus-kernel.mjs                     # Kernel v8.2.0: 9 Mega-Dominios + Plugins ESM, _runWithSecurity, JobManager, SessionStore
+│   ├── plus-kernel.mjs                     # Kernel v8.5.0: 9 Mega-Dominios + Plugins ESM, _runWithSecurity, JobManager, SessionStore
 │   ├── plugin-loader.mjs                   # Cargador ESM de plugins de usuario (~/.zalvryx/plugins, tolerante a fallos, anti-override)
 │   ├── domain-specs.mjs                    # Especificaciones canónicas de los 9 Mega-Dominios y modos de herramientas
 │   ├── guide-handler.mjs                   # Guía unificada, explain (Host/Studio/Plugin), doctor --fix y Guide.plugins (list/reload/scaffold)

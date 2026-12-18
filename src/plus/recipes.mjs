@@ -185,4 +185,23 @@ export const RECIPES = {
       },
     ],
   },
+  pulse_record_to_snippet: {
+    title: "Grabar acciones reales con Pulse X (IsPassword redactado) → compilar a macro en snippets",
+    notes:
+      "Usa desktop.record({ op: 'start' }) mientras el usuario realiza clics/teclas (Esc detiene al instante), luego op: 'stop' devuelve steps[] y code_snippet listo para guardar con snippets.save().",
+    steps: [
+      {
+        tool: "Code",
+        action: "execute",
+        args: { code: "return await desktop.record({ op: 'start', redact_passwords: true });" },
+      },
+      {
+        tool: "Code",
+        action: "execute",
+        args: {
+          code: "const rec = await desktop.record({ op: 'stop' }); if (rec.data?.code_snippet) { await snippets.save('mi_macro_grabada', rec.data.code_snippet, 'Macro grabada con Pulse X'); } return rec;",
+        },
+      },
+    ],
+  },
 };

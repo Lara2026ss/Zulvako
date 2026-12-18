@@ -1,6 +1,6 @@
 #!/usr/bin/env node
 /**
- * ZALVRYX PLUS v8.2.0 — UNIFIED MCP SERVER
+ * ZALVRYX PLUS v8.5.0 — UNIFIED MCP SERVER
  * Pure Cloudflare Code Mode by default (2 tools: search + execute, >90% token reduction),
  * with opt-in compact (4 tools) and full (9 Mega-Domains) modes via ZALVRYX_TOOL_MODE.
  */
@@ -20,6 +20,7 @@ import {
   ReadResourceRequestSchema,
 } from "@modelcontextprotocol/sdk/types.js";
 import { getSecurityProfile } from "./host/src/security/index.mjs";
+import { notifyHudStateBestEffort } from "./src/plus/pulse-x-domain.mjs";
 import {
   PLUS_PRODUCT_NAME,
   PLUS_SERVER_ID,
@@ -96,6 +97,11 @@ export function createZalvryxMcpServer(kernel, options = {}) {
             } catch {}
           }
         : null;
+    const hudLabel = name === "execute" ? "Code Mode" : args?.action ? `${name}.${args.action}` : name;
+    const isPulseOwnHud = name === "Workspace" && ["pulse_run", "pulse_record", "desktop_run", "desktop_record"].includes(String(args?.action || ""));
+    if (!isPulseOwnHud) {
+      notifyHudStateBestEffort("thinking", hudLabel, { isRemote }).catch(() => {});
+    }
     const envelope = await kernel.execute(name, args || {}, {
       signal: extra?.signal,
       onProgress,
@@ -104,6 +110,10 @@ export function createZalvryxMcpServer(kernel, options = {}) {
       remotePolicy: getRemotePolicy(),
       isPaused,
     });
+    if (!isPulseOwnHud) {
+      const ok = envelope?.ok !== false && envelope?.success !== false;
+      notifyHudStateBestEffort(ok ? "done" : "error", ok ? hudLabel : "Error", { isRemote }).catch(() => {});
+    }
 
     let images = [];
     if (envelope?.data && Array.isArray(envelope.data._mcp_images)) {

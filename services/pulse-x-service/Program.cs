@@ -36,6 +36,7 @@ internal static class Program
         listener.Start();
 
         EscKillSwitch.StartParentWatchdog(parentPid, cts.Token, () => Shutdown(cts, listener));
+        LiveSessionWatcher.Start(cts.Token, live => BackgroundDispatcher.GetHud().SetLiveState(live));
         var server = new LocalAuthServer(port);
 
         await server.RunAsync(async (path, body) =>
@@ -74,6 +75,10 @@ internal static class Program
                 "/scroll" => BackgroundDispatcher.ScrollBackground(body),
                 "/find_and_act" => BackgroundDispatcher.FindAndActBackground(body, out _),
                 "/batch" or "/pipeline" => await BackgroundDispatcher.ExecutePipelineAsync(body).ConfigureAwait(false),
+                "/hud/state" => BackgroundDispatcher.SetHudState(body),
+                "/record/start" => ActionRecorder.Start(body, BackgroundDispatcher.GetHud()),
+                "/record/stop" => ActionRecorder.Stop(BackgroundDispatcher.GetHud()),
+                "/record/status" => ActionRecorder.Status(),
                 "/tray/remote" => TrayKillSwitch.Configure(body),
                 "/shutdown" => Shutdown(cts, listener),
                 _ => new { ok = false, error = $"Endpoint desconocido: {path}" }
@@ -86,6 +91,7 @@ internal static class Program
         _ = Task.Run(async () =>
         {
             await Task.Delay(40).ConfigureAwait(false);
+            try { ActionRecorder.DisposeGlobal(); } catch { }
             try { BackgroundDispatcher.DisposeHud(); } catch { }
             try { TrayKillSwitch.DisposeGlobal(); } catch { }
             try { cts.Cancel(); } catch { }

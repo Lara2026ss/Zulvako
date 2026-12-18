@@ -106,6 +106,39 @@ export async function ensurePulseXService() {
   throw new Error("Timeout iniciando ZalvryxPulseX en 127.0.0.1:" + PULSE_X_PORT);
 }
 
+export async function notifyHudStateBestEffort(state, label, { isRemote = false, hwnd = 0, ttlMs = 15000 } = {}) {
+  const hudEnv = String(process.env.ZALVRYX_PULSE_HUD || "auto").trim().toLowerCase();
+  if (hudEnv === "off" || hudEnv === "0" || hudEnv === "false") return;
+  try {
+    if (hudEnv === "always") {
+      await ensurePulseXService().catch(() => null);
+    } else {
+      const alive = await pingPulseX(120);
+      if (!alive) return;
+    }
+    const token = readPulseToken();
+    if (!token) return;
+    const ctrl = new AbortController();
+    const timer = setTimeout(() => ctrl.abort(), 150);
+    timer.unref?.();
+    try {
+      await fetch(`${PULSE_X_URL}/hud/state`, {
+        method: "POST",
+        headers: {
+          "Content-Type": "application/json",
+          "X-Pulse-Token": token,
+        },
+        body: JSON.stringify({ state, label, is_remote: Boolean(isRemote), hwnd: Number(hwnd) || 0, ttl_ms: ttlMs }),
+        signal: ctrl.signal,
+      }).catch(() => {});
+    } finally {
+      clearTimeout(timer);
+    }
+  } catch {
+    // Best-effort HUD notification must never impact tool execution
+  }
+}
+
 export async function callPulseXService(endpoint, payload = {}, timeoutMs = 20_000, signal = null) {
   await ensurePulseXService();
   const doFetch = async (token) => {
@@ -286,6 +319,26 @@ export const PULSE_X_ACTIONS = {
     },
   },
 
+  pulse_record: {
+    description:
+      "Grabador de acciones Pulse X (`op`: 'start' | 'stop' | 'status'): captura clics (target UIA + fallback_xy) y teclas (con redacción automática de campos IsPassword) y compila una ráfaga lista para `pulse_run` / `snippets.save`.",
+    handler: async (params = {}) => {
+      const op = String(params.op || params.mode || "status").trim().toLowerCase();
+      if (op === "start") {
+        const res = await callPulseXService("/record/start", params, 10_000);
+        if (res?.ok === false) return err("pulse_record", res.error || "No se pudo iniciar la grabación.", res.error_code || "RECORD_START_ERROR");
+        return ok("pulse_record", res);
+      }
+      if (op === "stop") {
+        const res = await callPulseXService("/record/stop", params, 10_000);
+        if (res?.ok === false) return err("pulse_record", res.error || "No se pudo detener la grabación.", res.error_code || "RECORD_STOP_ERROR");
+        return ok("pulse_record", res);
+      }
+      const res = await callPulseXService("/record/status", params, 5_000);
+      return ok("pulse_record", res);
+    },
+  },
+
   pulse_service: {
     description:
       "Gestiona el daemon headless Pulse X y Virtual Display (VDD): mode='status' | 'displays' | 'launch_vdd' | 'stop'.",
@@ -339,5 +392,6 @@ export const PULSE_X_LEGACY_ALIASES = {
   desktop_run: "pulse_run",
   desktop_see: "pulse_see",
   desktop_act: "pulse_act",
+  desktop_record: "pulse_record",
   desktop_service: "pulse_service",
 };
