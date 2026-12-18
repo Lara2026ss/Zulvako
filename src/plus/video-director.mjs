@@ -280,6 +280,11 @@ export function compileTimelineProject(timeline = {}, { stageMedia = false, jobI
 
 export async function directEditorialVideo(timeline = {}, options = {}) {
   const signal = options?.signal || null;
+  const emitLog = (level, msg) => {
+    if (typeof options?.onLog === "function") {
+      try { options.onLog(level, "video-director", msg); } catch {}
+    }
+  };
   const totalSw = Date.now();
   const { ffmpeg } = findFfmpegBinaries();
   if (!ffmpeg) throw new Error("ffmpeg no encontrado en PATH.");
@@ -321,6 +326,7 @@ export async function directEditorialVideo(timeline = {}, options = {}) {
     );
 
     // 1. Render Remotion EditorialExplainer
+    emitLog("info", { stage: "remotion_render_start", jobId, style: styleSpec.id, preview: isPreview, frames: totalFrames });
     const remotionStart = Date.now();
     const isWin = process.platform === "win32";
     const npxBin = isWin ? "npx.cmd" : "npx";
@@ -348,6 +354,7 @@ export async function directEditorialVideo(timeline = {}, options = {}) {
       throw new Error(`Remotion render falló: ${remRes.stderr || remRes.stdout}`);
     }
     const remotionMs = Date.now() - remotionStart;
+    emitLog("info", { stage: "remotion_render_done", jobId, remotion_ms: remotionMs });
 
     // 2. Audio pipeline: Voice + MusicStudio BGM + Sidechain Ducking + Auto-Foley SFX + -14 LUFS
     const audioCfg = timeline.audio || {};

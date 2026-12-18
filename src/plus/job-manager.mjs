@@ -7,12 +7,24 @@
 import crypto from "node:crypto";
 
 export class JobManager {
-  constructor({ ttlMs = 15 * 60_000, maxJobs = 64 } = {}) {
+  constructor({ ttlMs = 15 * 60_000, maxJobs = 64, onLog = null } = {}) {
     this.ttlMs = ttlMs;
     this.maxJobs = maxJobs;
+    this._onLog = typeof onLog === "function" ? onLog : null;
     this.jobs = new Map();
     this._cleanupTimer = setInterval(() => this._prune(), 60_000);
     this._cleanupTimer.unref?.();
+  }
+
+  setLogger(fn) {
+    this._onLog = typeof fn === "function" ? fn : null;
+  }
+
+  _emit(level, data) {
+    if (!this._onLog) return;
+    try {
+      this._onLog(level, "job-manager", data);
+    } catch {}
   }
 
   _prune() {
@@ -51,6 +63,7 @@ export class JobManager {
       _ctrl: ctrl,
     };
     this.jobs.set(id, job);
+    this._emit("info", { event: "job_started", job_id: id, label: job.label });
 
     const log = (msg) => {
       if (job.logs.length < 200) {
@@ -66,13 +79,16 @@ export class JobManager {
           job.status = "completed";
           job.finishedAt = Date.now();
           job.result = res ?? null;
+          this._emit("info", { event: "job_completed", job_id: id, label: job.label, duration_ms: job.finishedAt - job.createdAt });
         },
         (err) => {
           if (job.status === "cancelled" || ctrl.signal.aborted) {
             job.status = "cancelled";
+            this._emit("warning", { event: "job_cancelled", job_id: id, label: job.label });
           } else {
             job.status = "failed";
             job.error = err?.message || String(err);
+            this._emit("error", { event: "job_failed", job_id: id, label: job.label, error: job.error });
           }
           job.finishedAt = Date.now();
         }

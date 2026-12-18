@@ -21,15 +21,17 @@ import { SIMPLE_ACTIONS } from "./simple-actions.mjs";
 import { runCodeMode, runBatchMode, runCodeSearch, runCodeDescribe, runCodeSnippet } from "./code-mode.mjs";
 import { PULSE_X_ACTIONS, PULSE_X_LEGACY_ALIASES } from "./pulse-x-domain.mjs";
 import { JobManager } from "./job-manager.mjs";
+import { getSnippetsDir } from "./snippet-store.mjs";
+import { cleanStaleTempArtifacts } from "./temp-gc.mjs";
 
 const execFileAsync = promisify(execFile);
 const __plusDir = path.dirname(fileURLToPath(import.meta.url));
 const PKG_VERSION = (() => {
   try {
     const pkg = JSON.parse(fs.readFileSync(path.resolve(__plusDir, "..", "..", "package.json"), "utf8"));
-    return String(pkg.version || "7.2.0");
+    return String(pkg.version || "7.3.0");
   } catch {
-    return "7.2.0";
+    return "7.3.0";
   }
 })();
 
@@ -640,6 +642,38 @@ export class PlusKernel {
         fs.existsSync(path.join(robloxPluginsDir, "ZalvryxStudioBridge.rbxmx")) ||
         (fs.existsSync(robloxPluginsDir) &&
           fs.readdirSync(robloxPluginsDir).some((f) => /zalvryx/i.test(f)));
+
+      const actionsTaken = [];
+      const repairCommands = [];
+      if (!remotionInstalled) {
+        repairCommands.push("npm --prefix studio/scripts/motionweb install");
+      }
+      if (!chromiumReady) {
+        repairCommands.push("npx --prefix studio/scripts/motionweb remotion browser ensure");
+      }
+      if (!cuStatus.data?.service_exe_exists) {
+        repairCommands.push("dotnet publish services/pulse-x-service -c Release -r win-x64 --self-contained true -o services/pulse-x-service/bin/publish");
+      }
+
+      if (params.fix === true) {
+        const gc = cleanStaleTempArtifacts({ maxAgeHours: 0, rootDir: this.rootDir });
+        actionsTaken.push({
+          action: "clean_stale_temp_artifacts",
+          removed_stage_count: gc.removed_stage_count,
+          removed_tmp_count: gc.removed_tmp_count,
+        });
+        const snippetsDir = getSnippetsDir();
+        if (!fs.existsSync(snippetsDir)) {
+          fs.mkdirSync(snippetsDir, { recursive: true });
+          actionsTaken.push({ action: "create_snippets_dir", path: snippetsDir });
+        }
+        const auditDir = path.dirname(this.hostEngine.audit.logPath);
+        if (!fs.existsSync(auditDir)) {
+          fs.mkdirSync(auditDir, { recursive: true });
+          actionsTaken.push({ action: "create_audit_dir", path: auditDir });
+        }
+      }
+
       return {
         ok: true,
         success: true,
@@ -670,6 +704,9 @@ export class PlusKernel {
             plugins_dir: robloxPluginsDir,
             error: this._studioBridgeInitError || null,
           },
+          fix_applied: params.fix === true,
+          actions_taken: actionsTaken,
+          repair_commands: repairCommands,
         },
         error: null,
       };

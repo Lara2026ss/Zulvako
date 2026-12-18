@@ -1,4 +1,4 @@
-# Zalvryx Plus v7.2.0
+# Zalvryx Plus v7.3.0
 
 Servidor MCP unificado (**Node.js ESM + `.NET 10` Windows + Remotion 4 + FFmpeg**) que consolida **Zalvryx Host** y **Studio Suite** sobre 4 pilares diseñados para agentes rápidos, deterministas y de mínimo consumo de tokens:
 
@@ -9,17 +9,17 @@ Servidor MCP unificado (**Node.js ESM + `.NET 10` Windows + Remotion 4 + FFmpeg*
 
 ---
 
-## Novedades v7.2.0 y Auditoría (`npm run audit:all`)
+## Novedades v7.3.0 y Auditoría (`npm run audit:all`)
 
-- **Hardening Anti-Bypass (`guards.mjs`):** Evaluación por segmento compuesto, decodificación `-EncodedCommand`, `Start-Process -Verb RunAs`, `ri`/`erase` y `isTempPathOnly()` estricto.
-- **Pulse X Confiabilidad + OCR:** Marshaling STA en `SkydiveHudWindow.cs` + `DPI_AWARENESS_CONTEXT_PER_MONITOR_AWARE_V2`, `WindowsOcrEngine.cs` (`Windows.Media.Ocr` + `click_text`), cap LRU + singleflight en `UiaIndexerCache.cs` y límite HTTP de 4 MB.
-- **Cancelación y Jobs Largos:** `notifications/cancelled` (`AbortSignal` en `code-mode.mjs`, `ffmpeg-utils.mjs`, `video-director.mjs`, `pulse-x-domain.mjs`) y `JobManager` (`src/plus/job-manager.mjs`).
-- **MCP Resources y Prompts Dinámicos (`server.mjs`):** `zalvryx://plus/overview`, `zalvryx://plus/recipes`, `zalvryx://pulse/windows`, `zalvryx://security/status`, `zalvryx://jobs/active` y prompts `audit_security`, `create_editorial_video`, `automate_desktop`, `code_mode_workflow`.
-- **Auditoría Unificada:** `npm run audit:all` ejecuta `check-syntax.mjs` (sintaxis + higiene), `dotnet publish` (.NET 10), `tsc --noEmit`, `npm run smoke` y `npm test`.
+- **Purga Automática de Temporales (`src/plus/temp-gc.mjs`):** Limpieza no bloqueante al arrancar `server.mjs` de `_zalvryx_tmp/` y huérfanos `zalvryx_*` en `os.tmpdir()`, más invocación manual vía `Guide.doctor({ fix: true })`.
+- **Protocolo MCP Completo (`server.mjs`):** `logging: {}` (`notifications/message` en hitos de `JobManager` y `directEditorialVideo`) + **MCP Resource Templates** (`zalvryx://jobs/{id}`, `zalvryx://snippets/{name}`), además de Resources y Prompts dinámicos.
+- **Video `quick_short` / `quick_edit` Modernizados:** Compilan directamente hacia `video-director.mjs` (`kinetic-short` / `editorial-explainer`) cuando reciben escenas/título/estilo, manteniendo compatibilidad FFmpeg legada.
+- **`Guide.doctor({ fix: true })`:** Auto-reparación local segura (GC de temporales, directorios de snippets/auditoría y reporte de `repair_commands[]`).
+- **Suites de Pruebas Modulares (`tests/*.test.mjs`):** `mcp-protocol.test.mjs`, `security.test.mjs`, `code-mode.test.mjs`, `pulse-x.test.mjs` y `video.test.mjs` verificadas con `npm run audit:all`.
 
 ---
 
-## Arquitectura General (v7.2.0)
+## Arquitectura General (v7.3.0)
 
 ```text
 zalvryx-plus/

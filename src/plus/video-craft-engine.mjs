@@ -530,7 +530,7 @@ export const VIDEO_CRAFT_ACTIONS = {
       `Compila un TimelineProjectV7 completo hacia Remotion (1080p60 o preview 720p24 + contact sheet) con 5 estilos (${VIDEO_STYLE_IDS.join(", ")}), primitivas editoriales (ChapterCard, WireframeApp, CameraRig, OdometerCounter, WaffleChart, BarChart, CalloutChip, StampBadge, CutawayFrame), Auto-Foley SFX y mezcla -14 LUFS.`,
     handler: async (_engines, params = {}, ctx = {}) => {
       try {
-        const res = await directEditorialVideo(params.timeline || params, { signal: ctx?.signal });
+        const res = await directEditorialVideo(params.timeline || params, { signal: ctx?.signal, onLog: ctx?.onLog });
         return ok("direct_video", res);
       } catch (e) {
         return err("direct_video", e?.message || String(e));

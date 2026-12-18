@@ -6,6 +6,7 @@
 import path from "node:path";
 import net from "node:net";
 import { VIDEO_CRAFT_ACTIONS } from "./video-craft-engine.mjs";
+import { directEditorialVideo } from "./video-director.mjs";
 
 function okEnvelope(domain, action, data) {
   return { ok: true, success: true, domain, action, operation: action, data, error: null };
@@ -242,14 +243,48 @@ export const SIMPLE_ACTIONS = {
   Video: {
     ...VIDEO_CRAFT_ACTIONS,
     quick_short: {
-      description: "Crea un Short/TikTok vertical 9:16 completo ($0, sin marca de agua) con clips, TTS/música y subtítulos dinámicos.",
+      description: "Crea un Short/TikTok vertical 9:16 completo ($0, sin marca de agua). Con escenas/título/estilo compila vía Video Director ('kinetic-short', soporta preview: true); con parámetros legados delega en TikTokPipeline.",
       handler: async ({ studioKernel }, params, ctx) => {
+        const isEditorial = Boolean(params.timeline || Array.isArray(params.scenes) || params.style || (params.title && !params.clips && !params.dialogue));
+        if (isEditorial) {
+          const timeline = params.timeline
+            ? { style: "kinetic-short", ...params.timeline }
+            : {
+                style: params.style || "kinetic-short",
+                preview: params.preview ?? false,
+                title: params.title,
+                output_path: params.output_path,
+                markers: params.markers,
+                audio: params.audio,
+                scenes: Array.isArray(params.scenes) && params.scenes.length > 0
+                  ? params.scenes
+                  : [{ type: "chapter_card", duration_sec: Number(params.duration_sec || 4), chapter_number: "01", title: params.title || "Short", subtitle: params.subtitle }],
+              };
+          const res = await directEditorialVideo(timeline, { signal: ctx?.signal, onLog: ctx?.onLog });
+          return okEnvelope("Video", "quick_short", res);
+        }
         return studioKernel.execute("StudioPipeline", { operation: "TikTokPipeline.build_tiktok_short", args: params }, ctx);
       },
     },
     quick_edit: {
-      description: "Edición rápida de video con FFmpeg (mode: concat, reframe_vertical, subtitles, dynamic_subtitles, mix_audio, color_grade, speed_ramp, zoom_pan).",
+      description: "Edición rápida de video: con escenas/estilo/timeline compila vía Video Director ('editorial-explainer'); con mode='concat'|'reframe_vertical'|'subtitles'|'mix_audio'|'color_grade'|'speed_ramp'|'zoom_pan' usa FFmpeg directo.",
       handler: async ({ studioKernel }, params, ctx) => {
+        const isEditorial = Boolean(params.timeline || Array.isArray(params.scenes) || (params.style && !params.mode));
+        if (isEditorial) {
+          const timeline = params.timeline
+            ? { style: "editorial-explainer", ...params.timeline }
+            : {
+                style: params.style || "editorial-explainer",
+                preview: params.preview ?? false,
+                title: params.title,
+                output_path: params.output_path,
+                markers: params.markers,
+                audio: params.audio,
+                scenes: params.scenes || [],
+              };
+          const res = await directEditorialVideo(timeline, { signal: ctx?.signal, onLog: ctx?.onLog });
+          return okEnvelope("Video", "quick_edit", res);
+        }
         const mode = String(params.mode || "concat").toLowerCase();
         const map = {
           concat: "VideoEditor.concat_clips",

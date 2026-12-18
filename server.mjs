@@ -1,6 +1,6 @@
 #!/usr/bin/env node
 /**
- * ZALVRYX PLUS v7.2.0 — UNIFIED MCP SERVER
+ * ZALVRYX PLUS v7.3.0 — UNIFIED MCP SERVER
  * Pure Cloudflare Code Mode by default (2 tools: search + execute, >90% token reduction),
  * with opt-in compact (4 tools) and full (9 Mega-Domains) modes via ZALVRYX_TOOL_MODE.
  */
@@ -15,6 +15,7 @@ import {
   GetPromptRequestSchema,
   ListPromptsRequestSchema,
   ListResourcesRequestSchema,
+  ListResourceTemplatesRequestSchema,
   ListToolsRequestSchema,
   ReadResourceRequestSchema,
 } from "@modelcontextprotocol/sdk/types.js";
@@ -25,6 +26,8 @@ import {
   PLUS_VERSION,
   PlusKernel,
 } from "./src/plus/plus-kernel.mjs";
+import { getSnippet } from "./src/plus/snippet-store.mjs";
+import { cleanStaleTempArtifacts } from "./src/plus/temp-gc.mjs";
 
 const CURRENT_FILE = fileURLToPath(import.meta.url);
 const ROOT_DIR = path.dirname(CURRENT_FILE);
@@ -61,8 +64,17 @@ export async function createPlusServer(options = {}) {
 
   const server = new Server(
     { name: PLUS_SERVER_ID, version: PLUS_VERSION },
-    { capabilities: { tools: {}, resources: {}, prompts: {} } }
+    { capabilities: { tools: {}, resources: {}, prompts: {}, logging: {} } }
   );
+
+  const emitLog = (level, logger, data) => {
+    try {
+      if (typeof server.sendLoggingMessage === "function" && server.transport) {
+        Promise.resolve(server.sendLoggingMessage({ level, logger, data })).catch(() => {});
+      }
+    } catch {}
+  };
+  kernel.jobManager?.setLogger(emitLog);
 
   server.setRequestHandler(ListToolsRequestSchema, async () => {
     return { tools: kernel.listTools() };
@@ -82,7 +94,7 @@ export async function createPlusServer(options = {}) {
             } catch {}
           }
         : null;
-    const envelope = await kernel.execute(name, args || {}, { signal: extra?.signal, onProgress });
+    const envelope = await kernel.execute(name, args || {}, { signal: extra?.signal, onProgress, onLog: emitLog });
 
     let images = [];
     if (envelope?.data && Array.isArray(envelope.data._mcp_images)) {
@@ -141,6 +153,23 @@ export async function createPlusServer(options = {}) {
     ],
   }));
 
+  server.setRequestHandler(ListResourceTemplatesRequestSchema, async () => ({
+    resourceTemplates: [
+      {
+        uriTemplate: "zalvryx://jobs/{id}",
+        name: "Async Job Details & Logs",
+        mimeType: "application/json",
+        description: "Estado detallado y últimos logs de un trabajo largo en JobManager.",
+      },
+      {
+        uriTemplate: "zalvryx://snippets/{name}",
+        name: "Saved Code Mode Snippet",
+        mimeType: "application/json",
+        description: "Código y metadatos de un snippet guardado en snippet-store.",
+      },
+    ],
+  }));
+
   server.setRequestHandler(ReadResourceRequestSchema, async (request) => {
     const uri = String(request.params.uri);
     if (uri === "zalvryx://plus/overview") {
@@ -181,6 +210,31 @@ export async function createPlusServer(options = {}) {
     }
     if (uri === "zalvryx://jobs/active") {
       return { contents: [{ uri, mimeType: "application/json", text: JSON.stringify(kernel.jobManager.list(), null, 2) }] };
+    }
+    const jobMatch = uri.match(/^zalvryx:\/\/jobs\/([^/]+)$/);
+    if (jobMatch) {
+      const jobId = decodeURIComponent(jobMatch[1]);
+      const st = kernel.jobManager.status(jobId);
+      if (!st.ok) throw new Error(st.error || `Job '${jobId}' no encontrado.`);
+      const lg = kernel.jobManager.logs(jobId);
+      return {
+        contents: [
+          {
+            uri,
+            mimeType: "application/json",
+            text: JSON.stringify({ ...st, logs: lg.ok ? lg.logs : [] }, null, 2),
+          },
+        ],
+      };
+    }
+    const snippetMatch = uri.match(/^zalvryx:\/\/snippets\/([^/]+)$/);
+    if (snippetMatch) {
+      const name = decodeURIComponent(snippetMatch[1]);
+      const sn = getSnippet(name);
+      if (!sn.ok) throw new Error(sn.error || `Snippet '${name}' no encontrado.`);
+      return {
+        contents: [{ uri, mimeType: "application/json", text: JSON.stringify(sn.snippet, null, 2) }],
+      };
     }
     throw new Error(`Recurso desconocido: ${uri}`);
   });
@@ -298,6 +352,11 @@ async function main() {
   }
 
   const { server, kernel } = await createPlusServer({ lazyRobloxBridge: true });
+  queueMicrotask(() => {
+    try {
+      cleanStaleTempArtifacts({ maxAgeHours: 6, rootDir: ROOT_DIR });
+    } catch {}
+  });
   const transport = new StdioServerTransport();
 
   let closing = false;

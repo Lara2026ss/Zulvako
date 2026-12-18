@@ -56,7 +56,13 @@ run(npxBin, ["tsc", "--noEmit"], path.join(ROOT, "studio", "scripts", "motionweb
 // 4. Smoke check
 run(process.execPath, [path.join(ROOT, "server.mjs"), "--smoke-check"]);
 
-// 5. Full test suite (no --test-force-exit)
-run(process.execPath, ["--test", "tests/plus.test.mjs"]);
+// 5. Full modular test suite (no --test-force-exit)
+const testDir = path.join(ROOT, "tests");
+const testFiles = fs
+  .readdirSync(testDir)
+  .filter((f) => f.endsWith(".test.mjs"))
+  .sort()
+  .map((f) => path.join("tests", f));
+run(process.execPath, ["--test", ...testFiles]);
 
 console.log("\n✔ [audit:all] ALL CHECKS PASSED.");

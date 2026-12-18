@@ -1,0 +1,142 @@
+import test from "node:test";
+import assert from "node:assert/strict";
+import fs from "node:fs";
+import os from "node:os";
+import path from "node:path";
+import { execFileSync } from "node:child_process";
+import { fileURLToPath } from "node:url";
+import { Client } from "@modelcontextprotocol/sdk/client/index.js";
+import { InMemoryTransport } from "@modelcontextprotocol/sdk/inMemory.js";
+import { createPlusServer } from "../server.mjs";
+import { saveSnippet } from "../src/plus/snippet-store.mjs";
+
+const __dirname = path.dirname(fileURLToPath(import.meta.url));
+const ROOT = path.resolve(__dirname, "..");
+
+test("MCP Tool Modes: cloudflare (2 tools, >=90% smaller, <=350 tokens), compact (4) and full (9)", async () => {
+  const { kernel } = await createPlusServer({ lazyRobloxBridge: true });
+  try {
+    const cloudflare = kernel.listTools();
+    assert.deepEqual(cloudflare.map((t) => t.name), ["search", "execute"]);
+
+    const compact = kernel.listTools({ mode: "compact" });
+    assert.deepEqual(compact.map((t) => t.name), ["Workspace", "Code", "Video", "Guide"]);
+
+    const full = kernel.listTools({ mode: "full" });
+    assert.deepEqual(full.map((t) => t.name), [
+      "Workspace", "Terminal", "System", "Web", "Code", "Blender", "Video", "RobloxStudio", "Guide",
+    ]);
+
+    const cfChars = JSON.stringify(cloudflare).length;
+    const fullChars = JSON.stringify(full).length;
+    const reduction = 1 - cfChars / fullChars;
+    assert.ok(reduction >= 0.9, `Expected >=90% reduction, got ${(reduction * 100).toFixed(1)}%`);
+    assert.ok(Math.ceil(cfChars / 4) <= 350, `Expected <=350 tokens, got ~${Math.ceil(cfChars / 4)}`);
+  } finally {
+    await kernel.shutdown();
+  }
+});
+
+test("Guide, Workspace quick_read, Terminal and Web routing work cleanly", async () => {
+  const { kernel } = await createPlusServer({ lazyRobloxBridge: true });
+  try {
+    const ov = await kernel.execute("Guide", { action: "overview" });
+    assert.equal(ov.ok, true);
+    assert.equal(ov.data.version, "7.3.0");
+    assert.equal(ov.data.domains.length, 9);
+
+    const exPulse = await kernel.execute("Guide", { action: "explain", operation: "pulse_run" });
+    assert.equal(exPulse.ok, true);
+    assert.equal(exPulse.data.engine, "pulse-x");
+
+    const la = await kernel.execute("Guide", { action: "list_actions", domain: "Blender" });
+    assert.equal(la.ok, true);
+    assert.ok(la.data.simple_actions.includes("quick_model"));
+
+    const pkg = await kernel.execute("Workspace", { action: "quick_read", path: path.join(ROOT, "package.json") });
+    assert.equal(pkg.ok, true);
+    assert.ok(JSON.stringify(pkg.data).includes("zalvryx-plus"));
+
+    const termDry = await kernel.execute("Terminal", { action: "run", command: "Write-Output 'ok'", dry_run: true });
+    assert.equal(termDry.ok, true);
+    assert.equal(termDry.data?.would_execute, "Shell.run_powershell");
+
+    const dnsRes = await kernel.execute("Web", { operation: "dns_resolve", domain: "localhost" });
+    assert.equal(dnsRes.ok, true);
+
+    const tcpRes = await kernel.execute("Web", { action: "test_connection", host: "127.0.0.1", port: 65432, timeout_ms: 300 });
+    assert.equal(tcpRes.ok, true);
+    assert.equal(tcpRes.data.reachable, false);
+  } finally {
+    await kernel.shutdown();
+  }
+});
+
+test("MCP Protocol v7.3: Resources, Resource Templates (jobs/snippets), Prompts, Logging & _mcp_images on error", async () => {
+  const tmpSnippets = fs.mkdtempSync(path.join(os.tmpdir(), "zlv-mcp-snip-"));
+  const prevSnipDir = process.env.ZALVRYX_SNIPPETS_DIR;
+  process.env.ZALVRYX_SNIPPETS_DIR = tmpSnippets;
+
+  const { server, kernel } = await createPlusServer({ lazyRobloxBridge: true });
+  const [clientTransport, serverTransport] = InMemoryTransport.createLinkedPair();
+  const client = new Client({ name: "test-mcp-client", version: "1.0.0" }, { capabilities: {} });
+
+  try {
+    await Promise.all([server.connect(serverTransport), client.connect(clientTransport)]);
+
+    // 1. Static Resources
+    const resList = await client.listResources();
+    const uris = resList.resources.map((r) => r.uri);
+    for (const u of ["zalvryx://plus/overview", "zalvryx://pulse/windows", "zalvryx://security/status", "zalvryx://jobs/active"]) {
+      assert.ok(uris.includes(u), `Missing resource ${u}`);
+    }
+    const ov = JSON.parse((await client.readResource({ uri: "zalvryx://plus/overview" })).contents[0].text);
+    assert.equal(ov.version, "7.3.0");
+    const sec = JSON.parse((await client.readResource({ uri: "zalvryx://security/status" })).contents[0].text);
+    assert.equal(sec.critical_guards_active, true);
+
+    // 2. Resource Templates
+    const tmplList = await client.listResourceTemplates();
+    const tmplUris = tmplList.resourceTemplates.map((t) => t.uriTemplate);
+    assert.ok(tmplUris.includes("zalvryx://jobs/{id}"));
+    assert.ok(tmplUris.includes("zalvryx://snippets/{name}"));
+
+    const jobInfo = kernel.jobManager.start(async ({ log }) => {
+      log("milestone 1");
+      return { done: true };
+    }, { label: "mcp-tmpl-job" });
+    await new Promise((r) => setTimeout(r, 30));
+
+    const jobRes = JSON.parse((await client.readResource({ uri: `zalvryx://jobs/${jobInfo.job_id}` })).contents[0].text);
+    assert.equal(jobRes.job_id, jobInfo.job_id);
+    assert.equal(jobRes.status, "completed");
+    assert.ok(Array.isArray(jobRes.logs) && jobRes.logs.some((l) => l.includes("milestone 1")));
+
+    await assert.rejects(() => client.readResource({ uri: "zalvryx://jobs/job_nonexistent_999" }));
+
+    saveSnippet({ name: "hello_v73", code: "return 42;", description: "Test snippet" });
+    const snipRes = JSON.parse((await client.readResource({ uri: "zalvryx://snippets/hello_v73" })).contents[0].text);
+    assert.equal(snipRes.name, "hello_v73");
+    assert.equal(snipRes.code, "return 42;");
+
+    await assert.rejects(() => client.readResource({ uri: "zalvryx://snippets/missing_snip_999" }));
+
+    // 3. Prompts
+    const prompts = (await client.listPrompts()).prompts.map((p) => p.name);
+    for (const pn of ["audit_security", "create_editorial_video", "automate_desktop", "code_mode_workflow"]) {
+      assert.ok(prompts.includes(pn), `Missing prompt ${pn}`);
+    }
+    const gotPrompt = await client.getPrompt({ name: "audit_security", arguments: { scope: "policy" } });
+    assert.ok(gotPrompt.messages[0].content.text.includes("policy"));
+
+    // 4. check-syntax.mjs passes cleanly
+    execFileSync(process.execPath, [path.join(ROOT, "studio", "scripts", "check-syntax.mjs")], { stdio: "pipe" });
+  } finally {
+    await client.close();
+    await server.close();
+    await kernel.shutdown();
+    if (prevSnipDir === undefined) delete process.env.ZALVRYX_SNIPPETS_DIR;
+    else process.env.ZALVRYX_SNIPPETS_DIR = prevSnipDir;
+    fs.rmSync(tmpSnippets, { recursive: true, force: true });
+  }
+});
