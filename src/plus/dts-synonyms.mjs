@@ -5,7 +5,7 @@
 
 export const SYNONYM_GROUPS = [
   ["git", "status", "diff", "commit", "branch", "repo", "repositorio", "cambios", "git_inspect", "inspect_git_repo", "terminal", "shell", "run"],
-  ["pantalla", "screen", "click", "clic", "double_click", "right_click", "middle_click", "mouse_move", "mouse_down", "mouse_up", "mouse_drag", "mouse_wheel", "ventana", "window", "windows", "ui", "desktop", "escritorio", "automatizar", "teclado", "mouse", "cursor", "drag", "wheel", "pulse", "pulse_run", "pulse_see", "pulse_act", "pulse_record", "snapshot", "capture", "captura", "monitor", "hud", "live", "grabar", "grabacion", "macro", "record", "ocr", "click_text", "texto", "pegar", "prompt", "escribir", "type_instant", "send_keys", "portapapeles", "paste", "paste_prompt", "pasteprompt", "iphone", "remoto"],
+  ["pantalla", "screen", "understand", "entender", "semantic", "semantico", "click", "clic", "double_click", "right_click", "middle_click", "mouse_move", "mouse_down", "mouse_up", "mouse_drag", "mouse_wheel", "ventana", "window", "windows", "ui", "uia", "desktop", "escritorio", "automatizar", "teclado", "mouse", "cursor", "drag", "wheel", "pulse", "pulse_run", "pulse_see", "pulse_act", "pulse_record", "snapshot", "capture", "captura", "monitor", "hud", "toggle", "prender", "apagar", "live", "grabar", "grabacion", "macro", "record", "ocr", "click_text", "texto", "pegar", "prompt", "escribir", "type_instant", "send_keys", "portapapeles", "paste", "paste_prompt", "pasteprompt", "iphone", "remoto"],
   ["video", "clip", "mp4", "render", "remotion", "short", "tiktok", "subtitulos", "subtitles", "srt", "audio", "foley", "bgm", "timeline", "direct_video", "video_run", "edit_patch", "quick_edit", "quick_short", "render_vector", "voz", "voice", "tts", "narracion", "voice_synthesize", "cache", "cache_stats", "cache_clear", "camara", "camera", "zoom", "screencast", "pulse_to_camera", "code_diff", "diagrama", "flujo", "diagram_flow", "recibo", "receipt_scroll", "subtitle_burner"],
   ["archivo", "archivos", "file", "files", "leer", "read", "escribir", "write", "carpeta", "folder", "dir", "ls", "quick_read", "quick_write", "list_dir", "read_text", "write_text", "docx", "pdf", "xlsx", "excel", "word", "patch", "multiPatch", "reemplazar", "lineas", "lines", "readLines", "readBatch", "editLines", "insertLines", "deleteLines", "applyAndCheck", "findAndReplaceBatch", "editar", "codigo", "code", "diff", "grep", "buscar", "tree", "arbol", "outline", "estructura", "readSymbol", "simbolo", "checkSyntax", "sintaxis", "undoLast", "deshacer", "undo"],
   ["comando", "command", "cmd", "powershell", "pwsh", "shell", "terminal", "ejecutar", "exec", "sh", "npm", "node", "python", "dotnet", "winget", "build", "test", "run", "run_powershell", "run_cmd", "run_bg", "project_check"],
@@ -26,7 +26,7 @@ export const RUNTIME_HELPERS = [
     action: "sh",
     description: "Terminal PowerShell mejorada: auto pwsh/5.1, UTF-8 estricto sin BOM, sesión persistente (sh.session), vía rápida execFile (sh.exec), sh.bg, sh.pipeline y sh.git.",
     tags: ["terminal", "shell", "powershell", "powershell sesion", "pwsh", "sesion", "session", "persistente", "utf8", "git", "exec", "bg", "pipeline", "tail", "grep", "cmd", "comando", "dry_run"],
-    dts: "declare function sh(cmd: string, opts?: { cwd?: string; shell?: 'auto'|'pwsh'|'powershell'|'cmd'; session?: string; env?: Record<string, string>; timeout_ms?: number; timeout_sec?: number; tail?: number; grep?: string; dry_run?: boolean }): Promise<Envelope>; declare namespace sh { function exec(bin: string, args?: string[], opts?: any): Promise<Envelope>; function session(name?: string): { name: string; run(cmd: string, opts?: any): Promise<Envelope>; close(): Promise<Envelope> }; function closeSession(name?: string | true): Promise<Envelope>; function bg(cmd: string, opts?: any): Promise<{ ok: boolean; job_id: string }>; function pipeline(steps: Array<string | { command: string; cwd?: string }>, opts?: any): Promise<Envelope>; function git(op: string, args?: string[], opts?: any): Promise<Envelope>; }",
+    dts: "declare function sh(cmd: string, opts?: { cwd?: string; shell?: 'auto'|'pwsh'|'powershell'|'cmd'|'cold'; session?: string; env?: Record<string, string>; timeout_ms?: number; timeout_sec?: number; tail?: number; grep?: string; dry_run?: boolean }): Promise<Envelope>; declare namespace sh { function exec(bin: string, args?: string[], opts?: any): Promise<Envelope>; function session(name?: string): { name: string; run(cmd: string, opts?: any): Promise<Envelope>; close(): Promise<Envelope> }; function closeSession(name?: string | true): Promise<Envelope>; function bg(cmd: string, opts?: any): Promise<{ ok: boolean; job_id: string }>; function pipeline(steps: Array<string | { command: string; cwd?: string }>, opts?: any): Promise<Envelope>; function git(op: string, args?: string[], opts?: any): Promise<Envelope>; }",
     example: 'const s = sh.session("dev"); await s.run("node -v"); await sh.exec("git", ["status", "-s"]);',
   },
   {
@@ -36,6 +36,22 @@ export const RUNTIME_HELPERS = [
     tags: ["pantalla", "screen", "click", "clic", "ventana", "window", "ui", "desktop", "pulse_run", "automatizar"],
     dts: "pulse(stepsOrCode: PulseStep[] | string, opts?: { task_label?: string; hud?: boolean; capture_at_end?: boolean }): Promise<Envelope>;",
     example: 'const res = await pulse([{ verb: "attach", window_title: "Bloc" }, { verb: "read" }]);',
+  },
+  {
+    domain: "Runtime",
+    action: "desktop_understand",
+    description: "Comprensión semántica total de Windows sin ver píxeles (ideal para Gemini App remoto): fusiona árbol UIA + Windows OCR + jerarquía espacial + estado de botones/campos/pestañas + readable_outline y refs @1..@N clickables.",
+    tags: ["understand", "entender", "semantic", "semantico", "uia", "ocr", "pantalla", "screen", "windows", "gemini", "remoto", "readable_outline", "botones", "buttons"],
+    dts: "desktop.understand(opts?: string | { scope?: 'foreground'|'window'|'screen'; window_title?: string; hwnd?: number; include_ocr?: boolean; interactive_only?: boolean; max_elements?: number }): Promise<{ ok: boolean; scope: string; foreground: any; other_windows: any[]; elements: Array<{ ref: string; role: string; name: string; text: string; value?: string; state: any; section: string; source: 'uia'|'uia+ocr'|'ocr_only'; cx: number; cy: number; nx: number; ny: number }>; readable_outline: string; stats: { uia_count: number; ocr_merged_count: number; ocr_only_count: number; total_elements: number; duration_ms: number } }>;",
+    example: 'const u = await desktop.understand({ scope: "foreground" }); return u.readable_outline;',
+  },
+  {
+    domain: "Runtime",
+    action: "desktop_hud",
+    description: "Activa, desactiva o alterna en vivo Pulse X, su HUD 3D Gemini Agent y el sonido adaptativo (persiste en pulse-config.json).",
+    tags: ["hud", "toggle", "prender", "apagar", "sonido", "sound", "pulse", "activar", "desactivar"],
+    dts: "desktop.hud(opts?: boolean | 'on'|'off'|'toggle' | { enabled?: boolean; hud_enabled?: boolean; sound?: boolean; toggle?: boolean; quality?: 'ultra'|'balanced' }): Promise<{ ok: boolean; config: any }>;",
+    example: 'await desktop.hud({ toggle: true });',
   },
   {
     domain: "Runtime",
@@ -180,6 +196,14 @@ export const RUNTIME_HELPERS = [
     tags: ["docs", "web", "sys", "roblox", "audio", "music", "word", "pdf", "excel", "telemetry", "processes", "luau", "sfx", "bgm"],
     dts: "declare const docs: { read(p: string): Promise<Envelope>; write(p: string, o: any): Promise<Envelope>; wordRead(p: string): Promise<Envelope>; wordCreate(p: string, o: any): Promise<Envelope>; pdfRead(p: string): Promise<Envelope>; pdfCreate(p: string, o: any): Promise<Envelope>; excelRead(p: string): Promise<Envelope>; excelWrite(p: string, o: any): Promise<Envelope>; csv(p: string, o?: any): Promise<Envelope> }; declare const web: { testConnection(o: any): Promise<Envelope>; httpGet(url: string, o?: any): Promise<Envelope>; fetch(url: string, o?: any): Promise<Envelope>; dnsResolve(host: string): Promise<Envelope> }; declare const sys: { telemetry(): Promise<Envelope>; processes(o?: any): Promise<Envelope>; clipboard(): Promise<Envelope>; env(): Promise<Envelope>; services(o?: any): Promise<Envelope> }; declare const roblox: { status(): Promise<Envelope>; execute(code: string, o?: any): Promise<Envelope>; listInstances(o?: any): Promise<Envelope>; getScript(o?: any): Promise<Envelope>; setScript(o?: any): Promise<Envelope>; playtest(o?: any): Promise<Envelope> }; declare const audio: { sfx(o?: any): Promise<Envelope>; bgm(o?: any): Promise<Envelope>; mix(o?: any): Promise<Envelope>; voice(o?: any): Promise<Envelope> }; declare const music: typeof audio;",
     example: 'const t = await sys.telemetry(); const c = await web.testConnection("https://example.com");',
+  },
+  {
+    domain: "Runtime",
+    action: "batch",
+    description: "Ejecución paralela o secuencial en lote de múltiples acciones MCP en 1 llamada desde execute.",
+    tags: ["batch", "parallel", "lote", "concurrencia", "multiples"],
+    dts: "declare function batch(calls: Array<{ domain: string; action: string; args?: Record<string, unknown> }>, opts?: { parallel?: boolean; stop_on_error?: boolean }): Promise<{ total: number; completed: number; parallel: boolean; results: any[] }>; declare function parallel<T>(tasks: Array<() => Promise<T>>, opts?: { concurrency?: number }): Promise<T[]>;",
+    example: 'const res = await batch([{ domain: "System", action: "get_telemetry" }, { domain: "Guide", action: "overview" }]);',
   },
   {
     domain: "Runtime",

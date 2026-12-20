@@ -1,7 +1,7 @@
 {
   "name": "zalvryx-plus",
-  "version": "9.9.2",
-  "description": "Zalvryx Plus v9.9.2 — Modernized 2-Tier 10-Skill Catalog + Skill Validator, Pulse X 3D Gemini Agent HUD (15 Blender 5.3.1 3D Icons + 57 Task-Adaptive SFX), Accelerated Node 24 Core & 5-Stage Blender HD Domain.",
+  "version": "9.9.3",
+  "description": "Zalvryx Plus v9.9.3 — Pre-Warmed Shell & Turbo Code Mode, Windows Semantic Understanding (UIA+OCR @refs), True 3D Animated Pulse X HUD + 5-Way User Toggle, Studio-Grade Blender 5.x HD Toolkit & Full GitHub Polish.",
   "type": "module",
   "main": "server.mjs",
   "bin": {

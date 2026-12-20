@@ -292,7 +292,7 @@ export class ExecutionEngine {
           dryRisk = RiskLevel.READ;
           dryReqHuman = false;
         }
-        return createSuccessEnvelope({
+        const dryEnv = createSuccessEnvelope({
           domain: domainName,
           operation: opName,
           risk: dryRisk,
@@ -304,9 +304,12 @@ export class ExecutionEngine {
             would_execute: `${domainName}.${opName}`,
             risk: dryRisk,
             requires_human_verification: dryReqHuman,
+            requires_user_confirmation: dryReqHuman,
             validated_args: redactData(cleanArgs),
           },
         });
+        dryEnv.requires_user_confirmation = dryReqHuman;
+        return dryEnv;
       }
 
       // 5. AGY Approval Policy + Anti-Spoofing Human Gate

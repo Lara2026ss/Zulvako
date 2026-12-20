@@ -51,6 +51,36 @@ import {
 import { createImageCollector } from "./code-mode/image-extractor.mjs";
 import { VM_PREFIX, VM_SUFFIX } from "./code-mode/sdk-facades.mjs";
 
+const DELIVER_VM_SCRIPT = new vm.Script("try { __z_fn(__z_arg); } finally { __z_fn = undefined; __z_arg = undefined; }", {
+  filename: "zalvryx-deliver.mjs",
+});
+const INVOKE_VM_SCRIPT = new vm.Script("try { __z_runner(); } finally { __z_runner = undefined; }", {
+  filename: "zalvryx-invoke.mjs",
+});
+const PREFIX_LINE_COUNT = VM_PREFIX.split("\n").length - 1;
+const MAX_COMPILED_SCRIPTS = 64;
+const COMPILED_SCRIPT_CACHE = new Map();
+
+function getOrCompileFactoryScript(code) {
+  if (code.length <= 16_384 && COMPILED_SCRIPT_CACHE.has(code)) {
+    const cached = COMPILED_SCRIPT_CACHE.get(code);
+    COMPILED_SCRIPT_CACHE.delete(code);
+    COMPILED_SCRIPT_CACHE.set(code, cached);
+    return { script: cached, cached: true };
+  }
+  const compiled = new vm.Script(`${VM_PREFIX}${code}${VM_SUFFIX}`, {
+    filename: "zalvryx-code-mode.mjs",
+  });
+  if (code.length <= 16_384) {
+    if (COMPILED_SCRIPT_CACHE.size >= MAX_COMPILED_SCRIPTS) {
+      const oldestKey = COMPILED_SCRIPT_CACHE.keys().next().value;
+      if (oldestKey !== undefined) COMPILED_SCRIPT_CACHE.delete(oldestKey);
+    }
+    COMPILED_SCRIPT_CACHE.set(code, compiled);
+  }
+  return { script: compiled, cached: false };
+}
+
 export async function runCodeMode(plusKernel, params = {}, ctx = {}) {
   const code = String(params.code || params.script || "").trim();
   if (!code) {
@@ -114,8 +144,7 @@ export async function runCodeMode(plusKernel, params = {}, ctx = {}) {
     context.__z_fn = fn;
     context.__z_arg = arg;
     try {
-      new vm.Script("try { __z_fn(__z_arg); } finally { __z_fn = undefined; __z_arg = undefined; }")
-        .runInContext(context, { timeout: syncTimeout });
+      DELIVER_VM_SCRIPT.runInContext(context, { timeout: syncTimeout });
     } catch (vmErr) {
       aborted = true;
       if (rejectOuter) rejectOuter(vmErr);
@@ -220,22 +249,33 @@ export async function runCodeMode(plusKernel, params = {}, ctx = {}) {
         return JSON.stringify(redactData(vmRes));
       }
 
+      if (kind === "batch") {
+        const batchRes = await runBatchMode(plusKernel, parsedArgs, execCtx);
+        const vmRes = collectImagesFromEnvelope(batchRes);
+        return JSON.stringify(redactData(vmRes?.data ?? vmRes));
+      }
+
       if (kind === "desktop") {
         const method = String(arg1 || "");
         const dHud = detectHudForSubAction({ kind: "desktop", domain: "Workspace", action: method, args: parsedArgs, isRemote: Boolean(execCtx?.isRemote) });
-        // Transparent auto-start of Pulse X daemon before any desktop/pulse action
-        if (method !== "stop") {
+        // Transparent auto-start of Pulse X daemon before any desktop/pulse action (except stop / hud off)
+        const skipAutoStart = method === "stop" || (method === "hud" && parsedArgs.enabled === false && !parsedArgs.toggle);
+        if (!skipAutoStart) {
           await ensurePulseXService();
-          notifyHudStateBestEffort("thinking", dHud.label, {
-            isRemote: Boolean(execCtx?.isRemote),
-            icon: dHud.icon,
-            pillHidden: false,
-            stayStandby: Boolean(execCtx?.isRemote),
-            standbyMs: execCtx?.isRemote ? 60000 : 0,
-          }).catch(() => {});
+          if (method !== "hud") {
+            notifyHudStateBestEffort("thinking", dHud.label, {
+              isRemote: Boolean(execCtx?.isRemote),
+              icon: dHud.icon,
+              pillHidden: false,
+              stayStandby: Boolean(execCtx?.isRemote),
+              standbyMs: execCtx?.isRemote ? 60000 : 0,
+            }).catch(() => {});
+          }
         }
         let res;
         if (method === "status") res = await plusKernel.execute("Workspace", { action: "pulse_service", args: { mode: "status", auto_start: true } }, execCtx);
+        else if (method === "hud") res = await plusKernel.execute("Workspace", { action: "pulse_service", args: { mode: "hud_config", ...parsedArgs } }, execCtx);
+        else if (method === "understand") res = await plusKernel.execute("Workspace", { action: "pulse_see", args: { what: "understand", ...parsedArgs } }, execCtx);
         else if (method === "windows") res = await plusKernel.execute("Workspace", { action: "pulse_see", args: { what: "windows", title_filter: parsedArgs.titleFilter || "" } }, execCtx);
         else if (method === "launch") res = await plusKernel.execute("Workspace", { action: "pulse_act", args: { do: "launch", ...parsedArgs } }, execCtx);
         else if (method === "focus") res = await plusKernel.execute("Workspace", { action: "pulse_act", args: { do: "focus", ...parsedArgs } }, execCtx);
@@ -246,10 +286,13 @@ export async function runCodeMode(plusKernel, params = {}, ctx = {}) {
         else if (method === "scanRegions") res = await plusKernel.execute("Workspace", { action: "pulse_see", args: { what: "scan_regions", ...parsedArgs } }, execCtx);
         else if (method === "watch") res = await plusKernel.execute("Workspace", { action: "pulse_see", args: { what: "burst", ...parsedArgs } }, execCtx);
         else if (method === "see") {
-          const hasTarget = Boolean(parsedArgs.window_title || parsedArgs.hwnd || parsedArgs.window);
-          if (hasTarget) {
-            res = await plusKernel.execute("Workspace", { action: "pulse_see", args: { what: "all", ...parsedArgs } }, execCtx);
+          if (String(parsedArgs.mode || parsedArgs.what || "").toLowerCase() === "semantic" || String(parsedArgs.mode || "").toLowerCase() === "understand") {
+            res = await plusKernel.execute("Workspace", { action: "pulse_see", args: { what: "understand", ...parsedArgs } }, execCtx);
           } else {
+            const hasTarget = Boolean(parsedArgs.window_title || parsedArgs.hwnd || parsedArgs.window);
+            if (hasTarget) {
+              res = await plusKernel.execute("Workspace", { action: "pulse_see", args: { what: "all", ...parsedArgs } }, execCtx);
+            } else {
             const [wins, cap, ocr] = await Promise.all([
               plusKernel.execute("Workspace", { action: "pulse_see", args: { what: "windows" } }, execCtx),
               plusKernel.execute("Workspace", { action: "pulse_see", args: { what: "capture", monitor: parsedArgs.monitor || "primary", ...parsedArgs } }, execCtx),
@@ -261,18 +304,19 @@ export async function runCodeMode(plusKernel, params = {}, ctx = {}) {
                 : Array.isArray(ocr?.data?.lines)
                 ? ocr.data.lines.map((l) => l?.text || "").filter(Boolean).join("\n")
                 : "";
-            res = {
-              ok: cap.ok || wins.ok,
-              success: cap.ok || wins.ok,
-              domain: "Workspace",
-              action: "pulse_see",
-              data: {
-                windows: wins.data?.windows || [],
-                capture: cap.data || null,
-                ocr_text: ocrText,
-              },
-              error: cap.error || null,
-            };
+              res = {
+                ok: cap.ok || wins.ok,
+                success: cap.ok || wins.ok,
+                domain: "Workspace",
+                action: "pulse_see",
+                data: {
+                  windows: wins.data?.windows || [],
+                  capture: cap.data || null,
+                  ocr_text: ocrText,
+                },
+                error: cap.error || null,
+              };
+            }
           }
         }
         else if (method === "pastePrompt") res = await plusKernel.execute("Workspace", { action: "pulse_act", args: { do: "paste_prompt", ...parsedArgs } }, execCtx);
@@ -548,22 +592,15 @@ export async function runCodeMode(plusKernel, params = {}, ctx = {}) {
   }
 
 
-  const vmPrefix = VM_PREFIX;
-  const vmSuffix = VM_SUFFIX;
-  const prefixLineCount = vmPrefix.split("\n").length - 1;
-
   const started = Date.now();
+  let vmCached = false;
   try {
-    const factoryScript = new vm.Script(
-      `${vmPrefix}${code}${vmSuffix}`,
-      { filename: "zalvryx-code-mode.mjs" }
-    );
+    const compiled = getOrCompileFactoryScript(code);
+    vmCached = compiled.cached;
 
-    const factoryFn = factoryScript.runInContext(context, { timeout: syncTimeout });
+    const factoryFn = compiled.script.runInContext(context, { timeout: syncTimeout });
     context.__z_runner = factoryFn(bridgeCall, hostLog);
-    const execPromise = new vm.Script("try { __z_runner(); } finally { __z_runner = undefined; }", {
-      filename: "zalvryx-invoke.mjs",
-    }).runInContext(context, { timeout: syncTimeout });
+    const execPromise = INVOKE_VM_SCRIPT.runInContext(context, { timeout: syncTimeout });
 
     let watchdogTimer = null;
     let onAbortSignal = null;
@@ -613,6 +650,7 @@ export async function runCodeMode(plusKernel, params = {}, ctx = {}) {
         duration_ms: durationMs,
         output_chars: shaped.output_chars,
         truncated: shaped.truncated,
+        vm_cached: vmCached,
         ...(sessionId ? { session_id: sessionId } : {}),
       },
       data,
@@ -621,7 +659,7 @@ export async function runCodeMode(plusKernel, params = {}, ctx = {}) {
   } catch (err) {
     aborted = true;
     const msg = appendSandboxHint(redactString(err?.message || String(err)));
-    const loc = extractUserLine(err, prefixLineCount);
+    const loc = extractUserLine(err, PREFIX_LINE_COUNT);
     const errData = { logs };
     if (collectedImages.length > 0) {
       errData._mcp_images = collectedImages;

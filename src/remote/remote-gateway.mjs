@@ -15,7 +15,7 @@ import { OAuthStore } from "./oauth-store.mjs";
 import { OAuthBodyError, createOAuthRouter, readBoundedBody } from "./oauth-router.mjs";
 import { getRemotePolicy, isTunneledRequest } from "./remote-policy.mjs";
 import { readRecentAuditEvents, renderLocalDashboardHtml } from "./local-dashboard.mjs";
-import { notifyHudStateBestEffort } from "../plus/pulse-x-domain.mjs";
+import { applyPulseConfigLive, loadPulseConfig, notifyHudStateBestEffort } from "../plus/pulse-x-domain.mjs";
 import { VERSION } from "../../host/src/version.mjs";
 
 const __remoteDir = path.dirname(fileURLToPath(import.meta.url));
@@ -265,7 +265,7 @@ export class RemoteGateway {
         lastToolLabel: this.stats.lastToolLabel,
         lastToolAt: this.stats.lastToolAt,
       },
-      pulseX: { alive: Boolean(this.pulseXAlive) },
+      pulseX: { alive: Boolean(this.pulseXAlive), config: loadPulseConfig() },
       clients: typeof this.store.listClients === "function" ? this.store.listClients() : [],
       pinInfo,
       auditEvents: readRecentAuditEvents(20),
@@ -376,6 +376,21 @@ export class RemoteGateway {
           }
           this.remotePolicy = nextPolicy;
           return sendJson(res, 200, { ok: true, remotePolicy: this.remotePolicy });
+        }
+        if (pathname === "/admin/pulse/toggle" && method === "POST") {
+          const raw = await readBoundedBody(req, 8 * 1024);
+          let body = {};
+          try {
+            body = raw.trim() ? JSON.parse(raw) : {};
+          } catch {
+            return sendJson(res, 400, { ok: false, error: "INVALID_JSON" });
+          }
+          const applied = await applyPulseConfigLive(body, {
+            stopDaemonWhenDisabled: Boolean(body.stop_daemon),
+            startDaemonWhenEnabled: Boolean(body.start_daemon),
+          });
+          this.pulseXAlive = Boolean(applied.daemon_running);
+          return sendJson(res, 200, applied);
         }
       }
     }
@@ -541,6 +556,7 @@ export class RemoteGateway {
           await transport.handleRequest(req, res, parsedBody);
           this._notifyHud("standby", "", {
             isRemote: true,
+            source: reqSource || "gemini_app",
             icon: "gemini_blue",
             ttlMs: 18000,
             pillHidden: true,

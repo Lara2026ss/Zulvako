@@ -1,7 +1,8 @@
 """
-Zalvryx Plus v9.9.0 — Parametric bmesh & Modifier Toolkit (Blender 4.1+ / 5.x safe).
-Provides clean, non-boxy geometry builders, multi-segment bevels, adaptive subsurf,
-curves-to-mesh, safe booleans, smart UVs, and exact Z=0 grounding.
+Zalvryx Plus v9.9.3 — Studio-Grade Parametric bmesh & Modifier Toolkit (Blender 4.1+ / 5.x safe).
+Provides clean multi-part hard-surface (panel seams, lofts, vents, radial bolts), organic subsurf
+with controlled creases/deformers, revolved lathes, NURBS curve tubes, safe booleans, collection
+hierarchy, Smart UVs, and exact Z=0 grounding.
 """
 
 import math
@@ -250,6 +251,249 @@ def build_beveled_box(name, size=(1.0, 1.0, 1.0), location=(0.0, 0.0, 0.0), beve
     bpy.context.collection.objects.link(obj)
     ensure_smooth_shading(obj)
     return obj
+
+
+def build_panel_box(
+    name,
+    size=(1.0, 1.0, 1.0),
+    location=(0.0, 0.0, 0.0),
+    bevel_width=0.02,
+    segments=3,
+    inset_thickness=0.04,
+    recess_depth=0.015,
+    panel_axes=("Y", "Z"),
+):
+    """Hard-surface housing with recessed panel seams, compound bevels, and weighted normals."""
+    sx, sy, sz = float(size[0]), float(size[1]), float(size[2])
+    bm = bmesh.new()
+    bmesh.ops.create_cube(bm, size=1.0, matrix=Matrix.Diagonal((sx, sy, sz, 1.0)))
+
+    axes = {str(a).upper() for a in (panel_axes or ("Y",))}
+    target_faces = []
+    for f in bm.faces:
+        n = f.normal
+        if ("X" in axes and abs(n.x) > 0.8) or ("Y" in axes and abs(n.y) > 0.8) or ("Z" in axes and abs(n.z) > 0.8):
+            target_faces.append(f)
+
+    min_dim = min(sx, sy, sz)
+    ins = min(float(inset_thickness), min_dim * 0.24)
+    dep = min(abs(float(recess_depth)), min_dim * 0.16)
+    if target_faces and ins > 0.001:
+        bmesh.ops.inset_individual(
+            bm,
+            faces=target_faces,
+            thickness=ins,
+            depth=-dep,
+            use_even_offset=True,
+        )
+
+    bw = min(float(bevel_width), min_dim * 0.14)
+    if bw > 0.0005:
+        bmesh.ops.bevel(
+            bm,
+            geom=list(bm.edges),
+            offset=bw,
+            segments=max(2, int(segments)),
+            affect="EDGES",
+            clamp_overlap=True,
+            profile=0.55,
+        )
+    bmesh.ops.recalc_face_normals(bm, faces=bm.faces)
+    me = bpy.data.meshes.new(name)
+    bm.to_mesh(me)
+    bm.free()
+
+    obj = bpy.data.objects.new(name, me)
+    obj.location = Vector(location)
+    bpy.context.collection.objects.link(obj)
+    ensure_smooth_shading(obj)
+    wn = obj.modifiers.new(name="WeightedNormal", type="WEIGHTED_NORMAL")
+    wn.keep_sharp = True
+    apply_all_modifiers(obj)
+    return obj
+
+
+def build_loft_mesh(name, profiles_xyz, closed_loop=False, cap_ends=True, subsurf_levels=1, location=(0.0, 0.0, 0.0)):
+    """Loft clean quad topology across a sequence of equal-length 3D cross-section rings."""
+    if not profiles_xyz or len(profiles_xyz) < 2:
+        raise ValueError("profiles_xyz requires at least 2 cross-section rings.")
+    ring_len = len(profiles_xyz[0])
+    if ring_len < 3:
+        raise ValueError("Each loft profile ring must have at least 3 points.")
+
+    bm = bmesh.new()
+    rings = []
+    for ring in profiles_xyz:
+        if len(ring) != ring_len:
+            raise ValueError("All loft profile rings must have identical point counts.")
+        rings.append([bm.verts.new((float(p[0]), float(p[1]), float(p[2]))) for p in ring])
+
+    num_rings = len(rings)
+    limit = num_rings if closed_loop else (num_rings - 1)
+    for r_idx in range(limit):
+        r_a = rings[r_idx]
+        r_b = rings[(r_idx + 1) % num_rings]
+        for i in range(ring_len):
+            j = (i + 1) % ring_len
+            try:
+                bm.faces.new((r_a[i], r_a[j], r_b[j], r_b[i]))
+            except ValueError:
+                pass
+
+    if cap_ends and not closed_loop:
+        try:
+            bm.faces.new(list(reversed(rings[0])))
+            bm.faces.new(rings[-1])
+        except ValueError:
+            pass
+
+    bmesh.ops.remove_doubles(bm, verts=bm.verts, dist=0.0002)
+    bmesh.ops.recalc_face_normals(bm, faces=bm.faces)
+    me = bpy.data.meshes.new(name)
+    bm.to_mesh(me)
+    bm.free()
+
+    obj = bpy.data.objects.new(name, me)
+    obj.location = Vector(location)
+    bpy.context.collection.objects.link(obj)
+    ensure_smooth_shading(obj)
+    if int(subsurf_levels) > 0:
+        add_subsurf(obj, levels=int(subsurf_levels), render_levels=int(subsurf_levels))
+        apply_all_modifiers(obj)
+    return obj
+
+
+def build_vent_grille(name, slot_size=(0.14, 0.018, 0.012), count=5, spacing=0.024, location=(0.0, 0.0, 0.0)):
+    """Build a single combined hard-surface louver/vent grille mesh with beveled slats."""
+    bm = bmesh.new()
+    sx, sy, sz = float(slot_size[0]), float(slot_size[1]), float(slot_size[2])
+    n = max(2, min(24, int(count)))
+    step = float(spacing)
+    start_z = -0.5 * (n - 1) * step
+    for i in range(n):
+        mat = Matrix.Translation((0.0, 0.0, start_z + i * step)) @ Matrix.Diagonal((sx, sy, sz, 1.0))
+        bmesh.ops.create_cube(bm, size=1.0, matrix=mat)
+
+    bw = min(sx, sy, sz) * 0.22
+    if bw > 0.0004:
+        bmesh.ops.bevel(bm, geom=list(bm.edges), offset=bw, segments=2, affect="EDGES", clamp_overlap=True)
+    bmesh.ops.recalc_face_normals(bm, faces=bm.faces)
+    me = bpy.data.meshes.new(name)
+    bm.to_mesh(me)
+    bm.free()
+
+    obj = bpy.data.objects.new(name, me)
+    obj.location = Vector(location)
+    bpy.context.collection.objects.link(obj)
+    ensure_smooth_shading(obj)
+    return obj
+
+
+def build_radial_bolts(name, count=6, radius=0.08, z=0.02, bolt_r=0.007, bolt_h=0.006, location=(0.0, 0.0, 0.0)):
+    """Create a unified ring of chamfered hex/dome tertiary fasteners for authentic mechanical detail."""
+    bm = bmesh.new()
+    n = max(3, min(32, int(count)))
+    rad = float(radius)
+    br = max(0.001, float(bolt_r))
+    bh = max(0.001, float(bolt_h))
+    for i in range(n):
+        ang = (i / float(n)) * math.tau
+        cx = math.cos(ang) * rad
+        cy = math.sin(ang) * rad
+        mat = Matrix.Translation((cx, cy, float(z) + bh * 0.5))
+        bmesh.ops.create_cone(
+            bm,
+            cap_ends=True,
+            cap_tris=False,
+            segments=6,
+            radius1=br,
+            radius2=br * 0.86,
+            depth=bh,
+            matrix=mat,
+        )
+    bw = min(br, bh) * 0.24
+    if bw > 0.0002:
+        bmesh.ops.bevel(bm, geom=list(bm.edges), offset=bw, segments=2, affect="EDGES", clamp_overlap=True)
+    bmesh.ops.recalc_face_normals(bm, faces=bm.faces)
+    me = bpy.data.meshes.new(name)
+    bm.to_mesh(me)
+    bm.free()
+
+    obj = bpy.data.objects.new(name, me)
+    obj.location = Vector(location)
+    bpy.context.collection.objects.link(obj)
+    ensure_smooth_shading(obj)
+    return obj
+
+
+def build_organic_subsurf(
+    name,
+    size=(0.3, 0.3, 0.4),
+    location=(0.0, 0.0, 0.0),
+    subsurf_levels=2,
+    taper_factor=0.0,
+    twist_angle_deg=0.0,
+    top_crease=0.0,
+    bottom_crease=0.35,
+):
+    """Build an organic sculptural volume with Subdivision Surface, controlled boundary creases, and deformers."""
+    sx, sy, sz = float(size[0]), float(size[1]), float(size[2])
+    bm = bmesh.new()
+    bmesh.ops.create_cube(bm, size=1.0, matrix=Matrix.Diagonal((sx, sy, sz, 1.0)))
+    bmesh.ops.subdivide_edges(bm, edges=list(bm.edges), cuts=1, use_grid_fill=True)
+
+    crease_layer = bm.edges.layers.float.get("crease_edge") or bm.edges.layers.float.new("crease_edge")
+    half_z = sz * 0.5
+    for e in bm.edges:
+        avg_z = (e.verts[0].co.z + e.verts[1].co.z) * 0.5
+        if avg_z < -half_z * 0.85 and bottom_crease > 0:
+            e[crease_layer] = min(1.0, float(bottom_crease))
+        elif avg_z > half_z * 0.85 and top_crease > 0:
+            e[crease_layer] = min(1.0, float(top_crease))
+
+    bmesh.ops.recalc_face_normals(bm, faces=bm.faces)
+    me = bpy.data.meshes.new(name)
+    bm.to_mesh(me)
+    bm.free()
+
+    obj = bpy.data.objects.new(name, me)
+    obj.location = Vector(location)
+    bpy.context.collection.objects.link(obj)
+    add_subsurf(obj, levels=max(2, min(3, int(subsurf_levels))), render_levels=max(2, min(3, int(subsurf_levels))))
+
+    if abs(float(taper_factor)) > 1e-4:
+        mod = obj.modifiers.new(name="Taper", type="SIMPLE_DEFORM")
+        mod.deform_method = "TAPER"
+        mod.deform_axis = "Z"
+        mod.factor = float(taper_factor)
+
+    if abs(float(twist_angle_deg)) > 1e-3:
+        mod = obj.modifiers.new(name="Twist", type="SIMPLE_DEFORM")
+        mod.deform_method = "TWIST"
+        mod.deform_axis = "Z"
+        mod.angle = math.radians(float(twist_angle_deg))
+
+    apply_all_modifiers(obj)
+    recalc_normals_outward(obj)
+    ensure_smooth_shading(obj)
+    return obj
+
+
+def organize_into_collection(collection_name, objs):
+    """Group objects cleanly into a named Blender Collection for structured scene hierarchy."""
+    col = bpy.data.collections.get(collection_name)
+    if col is None:
+        col = bpy.data.collections.new(collection_name)
+        bpy.context.scene.collection.children.link(col)
+    for o in objs:
+        if not o:
+            continue
+        if o.name not in col.objects:
+            col.objects.link(o)
+        for other in list(o.users_collection):
+            if other != col:
+                other.objects.unlink(o)
+    return col
 
 
 def world_bbox(objs):

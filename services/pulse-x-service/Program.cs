@@ -36,11 +36,12 @@ internal static class Program
         listener.Start();
 
         EscKillSwitch.StartParentWatchdog(parentPid, cts.Token, () => Shutdown(cts, listener));
+        BackgroundDispatcher.GetHud().EnsureStarted(); // Registers global Ctrl+Alt+Shift+P hotkey at 0% idle CPU
         LiveSessionWatcher.Start(cts.Token, live => BackgroundDispatcher.GetHud().SetLiveState(live));
         AntigravityActivityWatcher.Start(
             cts.Token,
             () => BackgroundDispatcher.GetHud().IsBusyWithRemote || BackgroundDispatcher.GetHud().IsRecording,
-            (state, icon, label) => BackgroundDispatcher.GetHud().SetHudState(state, label, isRemote: false, targetHwnd: IntPtr.Zero, ttlMs: 65000, iconKind: icon));
+            (state, icon, label) => BackgroundDispatcher.GetHud().SetHudState(state, label, isRemote: false, targetHwnd: IntPtr.Zero, ttlMs: 65000, iconKind: icon, source: "antigravity"));
         var server = new LocalAuthServer(port);
 
         await server.RunAsync(async (path, body) =>
@@ -51,7 +52,7 @@ internal static class Program
                 {
                     ok = true,
                     service = "ZalvryxPulseX",
-                    version = "9.9.2",
+                    version = "9.9.3",
                     engine = "pulse-x-skydive",
                     headless_default = true,
                     hud_supported = true,
@@ -60,7 +61,20 @@ internal static class Program
                     esc_kill_switch = true,
                     capture_mode_default = "auto",
                     ocr_presets = new[] { "default", "pixel_hud", "minecraft_f3" },
-                    backends = new[] { "uia_ttl_cache", "background_win32_postmessage", "auto_foreground_dxgi_fallback", "pixel_hud_ocr", "single_capture_grid_scan", "burst_pipeline_short_circuit", "skydive_hud_noactivate" }
+                    icons_3d_loaded = Hud3DIconRenderer.Loaded3DIconCount,
+                    strips_3d_loaded = Hud3DIconRenderer.Loaded3DStripCount,
+                    pulse_config = PulseConfigManager.ToJsonDto(PulseConfigManager.Load()),
+                    backends = new[] { "semantic_understand_uia_ocr", "uia_ttl_cache", "background_win32_postmessage", "auto_foreground_dxgi_fallback", "pixel_hud_ocr", "single_capture_grid_scan", "burst_pipeline_short_circuit", "skydive_3d_strip_hud_noactivate" }
+                },
+                "/config" or "/hud/config" => body.Count == 0
+                    ? new { ok = true, config = PulseConfigManager.ToJsonDto(PulseConfigManager.Load(forceDisk: true)) }
+                    : new { ok = true, config = BackgroundDispatcher.GetHud().ApplyConfig(PulseConfigManager.Update(body), showFeedback: body["show_feedback"]?.GetValue<bool>() ?? false) },
+                "/hud/toggle" => new
+                {
+                    ok = true,
+                    config = BackgroundDispatcher.GetHud().ApplyConfig(
+                        PulseConfigManager.Update(body.Count > 0 ? body : new JsonObject { ["toggle"] = true }),
+                        showFeedback: true)
                 },
                 "/windows" => new { ok = true, windows = UiaIndexerCache.ListWindows(body["title_filter"]?.GetValue<string>() ?? "", body["include_hud"]?.GetValue<bool>() ?? false) },
                 "/launch" => await BackgroundDispatcher.LaunchAppAsync(body).ConfigureAwait(false),
@@ -69,6 +83,7 @@ internal static class Program
                 "/close" => BackgroundDispatcher.CloseWindow(body),
                 "/find" => BackgroundDispatcher.FindTopCandidates(body),
                 "/find_target" => await BackgroundDispatcher.FindTargetUnifiedAsync(body).ConfigureAwait(false),
+                "/understand" => await SemanticUnderstandEngine.UnderstandAsync(body).ConfigureAwait(false),
                 "/snapshot" => UiaIndexerCache.BuildSnapshotWithDiff(body),
                 "/ref_act" => BackgroundDispatcher.ActOnRef(body, out _),
                 "/read_text" => UiaIndexerCache.ReadWindowText(body),

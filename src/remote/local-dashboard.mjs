@@ -63,13 +63,13 @@ export function renderLocalDashboardHtml({
   activeSessions = 0,
   pinInfo = { active: false, pin: "", expiresAt: 0 },
   auditEvents = [],
-  version = "9.9.2",
+  version = "9.9.3",
   toolMode = "cloudflare",
   tunnelProvider = "none",
   tunnelState = "local",
   uptimeSec = 0,
   stats = { callsTotal: 0, callsError: 0, avgLatencyMs: 0, lastToolLabel: "" },
-  pulseX = { alive: false },
+  pulseX = { alive: false, config: { pulse_x_enabled: true, hud_enabled: true, hud_sound_enabled: true, hud_animation_quality: "ultra", hud_hotkey: "Ctrl+Alt+Shift+P" } },
 } = {}) {
   const mcpUrl = `${(publicUrl || `http://127.0.0.1:${port}`).replace(/\/+$/, "")}/mcp`;
   const statusLabel = paused ? "PAUSED" : "ACTIVE";
@@ -221,6 +221,23 @@ export function renderLocalDashboardHtml({
           <button id="revokeAllBtn" class="btn-danger">Revocar Todas las Sesiones</button>
         </div>
       </div>
+
+      <div class="card">
+        <div class="label">Pulse X 3D &amp; HUD Control</div>
+        <div class="row">
+          <button id="togglePulseBtn">Pulse X: --</button>
+          <button id="toggleHudBtn" class="btn-primary">HUD 3D: --</button>
+          <button id="toggleSoundBtn">Sonido: --</button>
+        </div>
+        <div class="row">
+          <label for="hudQualitySelect" class="muted">Calidad 3D:</label>
+          <select id="hudQualitySelect">
+            <option value="ultra">Ultra (60 FPS + Blend)</option>
+            <option value="balanced">Balanced (42 FPS)</option>
+          </select>
+          <span id="hudHotkeyMeta" class="muted mono"></span>
+        </div>
+      </div>
     </div>
 
     <div class="card">
@@ -266,7 +283,21 @@ export function renderLocalDashboardHtml({
       const tm = document.getElementById("tunnelMeta");
       if (tm) tm.textContent = (state.tunnelProvider || "none") + " (" + (state.tunnelState || "local") + ")";
       const pm = document.getElementById("pulseMeta");
-      if (pm) pm.textContent = state.pulseX && state.pulseX.alive ? "activo" : "offline";
+      const pcfg = (state.pulseX && state.pulseX.config) || {};
+      if (pm) pm.textContent = (state.pulseX && state.pulseX.alive ? "activo" : "offline") + (pcfg.hud_enabled === false ? " (HUD off)" : "");
+      const pBtn = document.getElementById("togglePulseBtn");
+      if (pBtn) pBtn.textContent = "Pulse X: " + (pcfg.pulse_x_enabled !== false ? "ON" : "OFF");
+      const hBtn = document.getElementById("toggleHudBtn");
+      if (hBtn) {
+        hBtn.textContent = "HUD 3D: " + (pcfg.hud_enabled !== false ? "ON" : "OFF");
+        hBtn.className = pcfg.hud_enabled !== false ? "btn-primary" : "";
+      }
+      const sBtn = document.getElementById("toggleSoundBtn");
+      if (sBtn) sBtn.textContent = "Sonido: " + (pcfg.hud_sound_enabled !== false ? "ON" : "MUTE");
+      const qSel = document.getElementById("hudQualitySelect");
+      if (qSel && pcfg.hud_animation_quality) qSel.value = pcfg.hud_animation_quality;
+      const hkMeta = document.getElementById("hudHotkeyMeta");
+      if (hkMeta) hkMeta.textContent = pcfg.hud_hotkey || "Ctrl+Alt+Shift+P";
       const sm = document.getElementById("statsMeta");
       if (sm) {
         const st = state.stats || {};
@@ -378,6 +409,30 @@ export function renderLocalDashboardHtml({
         body: JSON.stringify({ policy: e.target.value }),
       });
       await refreshStatus();
+    });
+
+    async function postPulseToggle(payload) {
+      await fetch("/admin/pulse/toggle", {
+        method: "POST",
+        headers: headers(),
+        body: JSON.stringify(payload),
+      });
+      await refreshStatus();
+    }
+
+    document.getElementById("togglePulseBtn").addEventListener("click", () => {
+      const pcfg = (state.pulseX && state.pulseX.config) || {};
+      const nextOn = pcfg.pulse_x_enabled === false;
+      postPulseToggle({ pulse_x_enabled: nextOn, stop_daemon: !nextOn, start_daemon: nextOn });
+    });
+    document.getElementById("toggleHudBtn").addEventListener("click", () => {
+      postPulseToggle({ toggle: true, show_feedback: true, start_daemon: true });
+    });
+    document.getElementById("toggleSoundBtn").addEventListener("click", () => {
+      postPulseToggle({ toggle_sound: true });
+    });
+    document.getElementById("hudQualitySelect").addEventListener("change", (e) => {
+      postPulseToggle({ hud_animation_quality: e.target.value });
     });
 
     document.getElementById("refreshBtn").addEventListener("click", refreshStatus);

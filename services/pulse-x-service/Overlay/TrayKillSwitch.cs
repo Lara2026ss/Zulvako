@@ -22,6 +22,9 @@ internal static class TrayKillSwitch
     private static SWF.Control _marshalControl;
     private static SWF.NotifyIcon _notifyIcon;
     private static SWF.ToolStripMenuItem _toggleItem;
+    private static SWF.ToolStripMenuItem _hudToggleItem;
+    private static SWF.ToolStripMenuItem _soundToggleItem;
+    private static SWF.ToolStripMenuItem _pulseDaemonItem;
     private static Icon _activeIcon;
     private static Icon _pausedIcon;
     private static readonly ManualResetEventSlim Ready = new(false);
@@ -114,6 +117,13 @@ internal static class TrayKillSwitch
             _pausedIcon = CreateCircleIcon(Color.FromArgb(239, 68, 68));
 
             var menu = new SWF.ContextMenuStrip();
+            _hudToggleItem = new SWF.ToolStripMenuItem("Desactivar Pulse X HUD (Ctrl+Alt+Shift+P)");
+            _hudToggleItem.Click += (_, _) => OnToggleHudClicked();
+            _soundToggleItem = new SWF.ToolStripMenuItem("Sonido HUD: ON");
+            _soundToggleItem.Click += (_, _) => OnToggleSoundClicked();
+            _pulseDaemonItem = new SWF.ToolStripMenuItem("Desactivar / Detener Pulse X");
+            _pulseDaemonItem.Click += (_, _) => OnTogglePulseDaemonClicked();
+
             _toggleItem = new SWF.ToolStripMenuItem("Pausar Acceso Remoto");
             _toggleItem.Click += (_, _) => OnTogglePauseClicked();
             var dashItem = new SWF.ToolStripMenuItem("Abrir Dashboard Local (/ui)");
@@ -123,6 +133,10 @@ internal static class TrayKillSwitch
             var hideItem = new SWF.ToolStripMenuItem("Ocultar Tray");
             hideItem.Click += (_, _) => OnHideClicked();
 
+            menu.Items.Add(_hudToggleItem);
+            menu.Items.Add(_soundToggleItem);
+            menu.Items.Add(_pulseDaemonItem);
+            menu.Items.Add(new SWF.ToolStripSeparator());
             menu.Items.Add(_toggleItem);
             menu.Items.Add(dashItem);
             menu.Items.Add(pinItem);
@@ -167,6 +181,47 @@ internal static class TrayKillSwitch
         {
             _toggleItem.Text = paused ? "Reanudar Acceso Remoto" : "Pausar Acceso Remoto";
         }
+        var cfg = PulseConfigManager.Load();
+        if (_hudToggleItem != null)
+        {
+            _hudToggleItem.Text = cfg.HudEnabled
+                ? $"Desactivar Pulse X HUD ({cfg.HudHotkey})"
+                : $"Activar Pulse X HUD ({cfg.HudHotkey})";
+        }
+        if (_soundToggleItem != null)
+        {
+            _soundToggleItem.Text = cfg.HudSoundEnabled ? "Sonido HUD: ON (Clic para mutear)" : "Sonido HUD: OFF (Clic para activar)";
+        }
+        if (_pulseDaemonItem != null)
+        {
+            _pulseDaemonItem.Text = cfg.PulseXEnabled ? "Desactivar Pulse X Auto-Start" : "Activar Pulse X Auto-Start";
+        }
+    }
+
+    public static void RefreshMenuFromConfig()
+    {
+        InvokeUi(ApplyStateOnUiThread);
+    }
+
+    private static void OnToggleHudClicked()
+    {
+        var next = PulseConfigManager.Update(new JsonObject { ["toggle"] = true });
+        ZalvryxPulseX.Input.BackgroundDispatcher.GetHud().ApplyConfig(next, showFeedback: next.HudEnabled);
+        ApplyStateOnUiThread();
+    }
+
+    private static void OnToggleSoundClicked()
+    {
+        var next = PulseConfigManager.Update(new JsonObject { ["toggle_sound"] = true });
+        ZalvryxPulseX.Input.BackgroundDispatcher.GetHud().ApplyConfig(next, showFeedback: false);
+        ApplyStateOnUiThread();
+    }
+
+    private static void OnTogglePulseDaemonClicked()
+    {
+        var next = PulseConfigManager.Update(new JsonObject { ["toggle_pulse"] = true });
+        ZalvryxPulseX.Input.BackgroundDispatcher.GetHud().ApplyConfig(next, showFeedback: false);
+        ApplyStateOnUiThread();
     }
 
     private static void InvokeUi(Action action)

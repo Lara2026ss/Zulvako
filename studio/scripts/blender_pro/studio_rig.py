@@ -22,14 +22,34 @@ def setup_eevee_lightweight(scene, width=280, height=280, samples=4, use_workben
     else:
         scene.render.engine = "BLENDER_EEVEE"
         if hasattr(scene, "eevee") and hasattr(scene.eevee, "taa_render_samples"):
-            scene.eevee.taa_render_samples = max(1, min(16, int(samples)))
-    scene.render.resolution_x = max(128, int(width))
-    scene.render.resolution_y = max(128, int(height))
+            scene.eevee.taa_render_samples = max(1, min(32, int(samples)))
+    scene.render.resolution_x = max(64, int(width))
+    scene.render.resolution_y = max(64, int(height))
     scene.render.resolution_percentage = 100
     try:
         scene.view_settings.view_transform = "AgX"
     except Exception:
         pass
+    return scene
+
+
+def setup_render_engine(scene, engine="EEVEE", width=320, height=320, samples=12, denoise=True):
+    """Configure EEVEE Next (fast preview) or Cycles CPU with Denoising (optional final HD render)."""
+    eng = str(engine or "EEVEE").upper()
+    if eng == "CYCLES":
+        scene.render.engine = "CYCLES"
+        if hasattr(scene, "cycles"):
+            scene.cycles.device = "CPU"
+            scene.cycles.samples = max(4, min(64, int(samples)))
+            if hasattr(scene.cycles, "use_denoising"):
+                scene.cycles.use_denoising = bool(denoise)
+    elif eng == "WORKBENCH":
+        setup_eevee_lightweight(scene, width=width, height=height, samples=samples, use_workbench=True)
+    else:
+        setup_eevee_lightweight(scene, width=width, height=height, samples=samples, use_workbench=False)
+    scene.render.resolution_x = max(64, int(width))
+    scene.render.resolution_y = max(64, int(height))
+    scene.render.resolution_percentage = 100
     return scene
 
 
@@ -104,7 +124,7 @@ def setup_cyclorama(radius=2.0, z=0.0):
     return floor
 
 
-def auto_frame_camera(objs, azimuth_deg=35.0, elevation_deg=22.0, distance_mult=2.6, focal_mm=50.0, name="ZStudio_Cam"):
+def auto_frame_camera(objs, azimuth_deg=35.0, elevation_deg=22.0, distance_mult=2.6, focal_mm=50.0, dof_fstop=None, name="ZStudio_Cam"):
     mins, maxs = world_bbox(objs)
     center = (mins + maxs) * 0.5
     radius = max(0.18, (maxs - mins).length * 0.5)
@@ -120,6 +140,10 @@ def auto_frame_camera(objs, azimuth_deg=35.0, elevation_deg=22.0, distance_mult=
 
     cam_data = bpy.data.cameras.get(name) or bpy.data.cameras.new(name)
     cam_data.lens = float(focal_mm)
+    if dof_fstop is not None and hasattr(cam_data, "dof"):
+        cam_data.dof.use_dof = True
+        cam_data.dof.focus_distance = dist
+        cam_data.dof.aperture_fstop = max(1.2, float(dof_fstop))
     cam = bpy.data.objects.get(name) or bpy.data.objects.new(name, cam_data)
     if cam.name not in bpy.context.collection.objects:
         bpy.context.collection.objects.link(cam)
@@ -127,6 +151,21 @@ def auto_frame_camera(objs, azimuth_deg=35.0, elevation_deg=22.0, distance_mult=
     _aim_object(cam, center)
     bpy.context.scene.camera = cam
     return cam, center, radius
+
+
+def render_hero_still(objs, out_path, engine="EEVEE", width=512, height=512, samples=16, dof_fstop=None):
+    """Render a high-detail 3/4 hero still using EEVEE Next or Cycles CPU with Denoising."""
+    os.makedirs(os.path.dirname(os.path.abspath(out_path)), exist_ok=True)
+    scene = bpy.context.scene
+    setup_render_engine(scene, engine=engine, width=width, height=height, samples=samples, denoise=True)
+    auto_frame_camera(objs, azimuth_deg=36.0, elevation_deg=24.0, distance_mult=2.55, focal_mm=55.0, dof_fstop=dof_fstop)
+    ext = os.path.splitext(out_path)[1].lower()
+    scene.render.image_settings.file_format = "PNG" if ext == ".png" else "JPEG"
+    if ext != ".png":
+        scene.render.image_settings.quality = 88
+    scene.render.filepath = out_path
+    bpy.ops.render.render(write_still=True)
+    return {"hero_path": out_path, "width": width, "height": height, "engine": scene.render.engine, "bytes": os.path.getsize(out_path)}
 
 
 def render_contact_sheet_2x2(objs, out_path, tile_w=280, tile_h=280, use_workbench=False, samples=4):

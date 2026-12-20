@@ -71,6 +71,8 @@ export const VM_PREFIX = `(function(__bridgeCall, __hostLog) {
       viewImage: (p, opts = {}) => invoke("desktop", "viewImage", "", typeof p === "string" ? { path: p, ...(opts || {}) } : (p || {})),
       inspectImage: (p, opts = {}) => invoke("desktop", "viewImage", "", typeof p === "string" ? { path: p, ...(opts || {}) } : (p || {})),
       ocr: (opts = {}) => invoke("desktop", "ocr", "", typeof opts === "string" ? { window_title: opts } : (opts || {})),
+      understand: (opts = {}) => invoke("desktop", "understand", "", typeof opts === "string" ? { window_title: opts } : (opts || {})),
+      hud: (opts = {}) => invoke("desktop", "hud", "", typeof opts === "boolean" ? { enabled: opts } : typeof opts === "string" ? { mode: opts } : (opts || {})),
       scanRegions: (opts = {}) => invoke("desktop", "scanRegions", "", typeof opts === "string" ? { preset: opts } : (opts || {})),
       see: (opts = {}) => invoke("desktop", "see", "", typeof opts === "string" ? { window_title: opts } : (opts || {})),
       pastePrompt: (opts = {}) => invoke("desktop", "pastePrompt", "", typeof opts === "string" ? { text: opts } : (opts || {})),
@@ -383,6 +385,7 @@ export const VM_PREFIX = `(function(__bridgeCall, __hostLog) {
         const winCall = (op, opts = {}) => invoke("desktop", "window_op", "", { op, base, opts });
         return {
           snapshot: (opts = {}) => winCall("snapshot", opts),
+          understand: (opts = {}) => invoke("desktop", "understand", "", { ...base, ...(opts || {}) }),
           readText: () => winCall("readText", {}),
           capture: (opts = {}) => winCall("capture", opts),
           waitFor: (q, opts = {}) => winCall("waitFor", typeof q === "string" ? { query: q, ...opts } : { ...(q || {}), ...opts }),
@@ -637,9 +640,14 @@ export const VM_PREFIX = `(function(__bridgeCall, __hostLog) {
       }
       throw lastErr;
     };
+    const batch = (calls, opts = {}) => {
+      const list = Array.isArray(calls) ? calls : [];
+      if (list.length > 0 && typeof list[0] === "function") return parallel(list, opts);
+      return invoke("batch", "run", "", { calls: list, ...(opts || {}) });
+    };
     const session = {};
 
-    return async function runUserCode(zalvryx, z, desktop, console, sleep, wait, parallel, mapLimit, retry, session, sh, pulse, video, files, blender, help, snippets, jobs, state, browser, plugins, workspace, docs, web, sys, roblox, audio, music, debug) {
+    return async function runUserCode(zalvryx, z, desktop, console, sleep, wait, parallel, mapLimit, retry, session, sh, pulse, video, files, blender, help, snippets, jobs, state, browser, plugins, workspace, docs, web, sys, roblox, audio, music, debug, batch) {
       "use strict";\n`;
-export const VM_SUFFIX = `\n    }.bind(null, zalvryx, zalvryx, desktop, console, sleep, wait, parallel, mapLimit, retry, session, sh, pulse, video, files, blender, help, snippets, jobs, state, browser, plugins, workspace, docs, web, sys, roblox, audio, music, debug);
+export const VM_SUFFIX = `\n    }.bind(null, zalvryx, zalvryx, desktop, console, sleep, wait, parallel, mapLimit, retry, session, sh, pulse, video, files, blender, help, snippets, jobs, state, browser, plugins, workspace, docs, web, sys, roblox, audio, music, debug, batch);
   })`;

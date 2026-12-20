@@ -39,6 +39,8 @@ const PRESET_SPECS = {
       { id: "joint_collar", kind: "lathe", profile_rz: [[0.0, 0.038], [0.028, 0.038], [0.028, 0.068], [0.022, 0.075], [0.0, 0.075]], segments: 32, material: "brushed_metal", role: "secondary" },
       { id: "shade_outer", kind: "lathe", profile_rz: [[0.028, 0.0], [0.048, 0.018], [0.095, 0.075], [0.112, 0.135], [0.105, 0.145], [0.096, 0.140], [0.082, 0.082], [0.042, 0.028], [0.022, 0.010], [0.028, 0.0]], segments: 40, location: [0.0, -0.15, 0.51], rotation_deg: [18, 0, 0], material: "matte_ceramic", role: "primary" },
       { id: "bulb_diffuser", kind: "lathe", profile_rz: [[0.0, 0.0], [0.032, 0.010], [0.042, 0.036], [0.028, 0.062], [0.0, 0.068]], segments: 24, location: [0.0, -0.145, 0.44], rotation_deg: [18, 0, 0], material: "emissive_warm", role: "secondary" },
+      { id: "power_switch", kind: "beveled_box", size: [0.026, 0.018, 0.008], location: [0.0, -0.072, 0.032], bevel_width: 0.003, segments: 3, material: "brass_gold", role: "tertiary" },
+      { id: "base_bolts", kind: "radial_bolts", count: 6, radius: 0.092, z: 0.024, bolt_r: 0.0045, bolt_h: 0.0035, material: "brushed_metal", role: "tertiary" },
     ],
     lighting: "studio",
   },
@@ -46,11 +48,47 @@ const PRESET_SPECS = {
     name: "GeometricTrophy",
     dimensions_m: [0.18, 0.18, 0.42],
     parts: [
-      { id: "plinth", kind: "beveled_box", size: [0.16, 0.16, 0.06], location: [0.0, 0.0, 0.03], bevel_width: 0.012, segments: 4, material: "slate_stone", role: "primary" },
+      { id: "plinth", kind: "panel_box", size: [0.16, 0.16, 0.06], location: [0.0, 0.0, 0.03], bevel_width: 0.010, segments: 4, inset_thickness: 0.012, recess_depth: 0.004, material: "slate_stone", role: "primary" },
+      { id: "plaque", kind: "beveled_box", size: [0.096, 0.008, 0.028], location: [0.0, -0.081, 0.03], bevel_width: 0.002, segments: 3, material: "brass_gold", role: "tertiary" },
       { id: "collar", kind: "lathe", profile_rz: [[0.0, 0.06], [0.055, 0.06], [0.055, 0.085], [0.036, 0.10], [0.0, 0.10]], segments: 36, material: "anodized_aluminum", role: "secondary" },
       { id: "cup", kind: "lathe", profile_rz: [[0.0, 0.10], [0.024, 0.10], [0.018, 0.18], [0.038, 0.23], [0.078, 0.30], [0.088, 0.38], [0.082, 0.39], [0.074, 0.38], [0.064, 0.30], [0.028, 0.23], [0.0, 0.21], [0.0, 0.10]], segments: 40, material: "brass_gold", role: "primary" },
       { id: "handle_l", kind: "curve_tube", points: [[-0.07, 0.0, 0.36], [-0.125, 0.0, 0.34], [-0.115, 0.0, 0.26], [-0.045, 0.0, 0.24]], bevel_depth: 0.008, bevel_res: 8, resolution: 16, material: "brass_gold", role: "secondary" },
       { id: "handle_r", kind: "curve_tube", points: [[0.07, 0.0, 0.36], [0.125, 0.0, 0.34], [0.115, 0.0, 0.26], [0.045, 0.0, 0.24]], bevel_depth: 0.008, bevel_res: 8, resolution: 16, material: "brass_gold", role: "secondary" },
+      { id: "collar_bolts", kind: "radial_bolts", count: 8, radius: 0.062, z: 0.06, bolt_r: 0.004, bolt_h: 0.003, material: "brass_gold", role: "tertiary" },
+    ],
+    lighting: "dramatic",
+  },
+  clay_water_filter: {
+    name: "BrazilianClayWaterFilter",
+    dimensions_m: [0.28, 0.30, 0.56],
+    parts: [
+      { id: "base_ring", kind: "lathe", profile_rz: [[0.0, 0.0], [0.122, 0.0], [0.126, 0.024], [0.116, 0.038], [0.0, 0.038]], segments: 44, material: "rubber_grip", role: "secondary" },
+      { id: "lower_reservoir", kind: "lathe", profile_rz: [[0.0, 0.035], [0.116, 0.035], [0.128, 0.14], [0.128, 0.25], [0.120, 0.268], [0.0, 0.268]], segments: 48, material: "terracotta_clay", role: "primary" },
+      { id: "mid_collar", kind: "lathe", profile_rz: [[0.0, 0.262], [0.133, 0.262], [0.135, 0.282], [0.126, 0.292], [0.0, 0.292]], segments: 48, material: "terracotta_clay", role: "secondary" },
+      { id: "upper_chamber", kind: "lathe", profile_rz: [[0.0, 0.288], [0.125, 0.288], [0.128, 0.40], [0.122, 0.485], [0.112, 0.50], [0.0, 0.50]], segments: 48, material: "terracotta_clay", role: "primary" },
+      { id: "ceramic_lid", kind: "lathe", profile_rz: [[0.0, 0.496], [0.126, 0.496], [0.128, 0.512], [0.095, 0.530], [0.026, 0.538], [0.0, 0.538]], segments: 44, material: "terracotta_clay", role: "primary" },
+      { id: "lid_knob", kind: "lathe", profile_rz: [[0.0, 0.536], [0.018, 0.536], [0.024, 0.554], [0.018, 0.566], [0.0, 0.566]], segments: 32, material: "glossy_ceramic", role: "tertiary" },
+      { id: "spigot_body", kind: "curve_tube", points: [[0.0, -0.118, 0.115], [0.0, -0.158, 0.115], [0.0, -0.172, 0.092]], bevel_depth: 0.011, bevel_res: 8, resolution: 14, material: "brushed_metal", role: "secondary" },
+      { id: "spigot_lever", kind: "beveled_box", size: [0.014, 0.042, 0.010], location: [0.0, -0.154, 0.134], bevel_width: 0.003, segments: 3, material: "anodized_aluminum", role: "tertiary" },
+    ],
+    lighting: "studio",
+  },
+  architectural_lantern: {
+    name: "ArchitecturalStudioLantern",
+    dimensions_m: [0.30, 0.30, 0.62],
+    parts: [
+      { id: "plinth_base", kind: "panel_box", size: [0.26, 0.26, 0.055], location: [0.0, 0.0, 0.0275], bevel_width: 0.010, segments: 4, inset_thickness: 0.022, recess_depth: 0.006, material: "slate_stone", role: "primary" },
+      { id: "lower_housing", kind: "panel_box", size: [0.19, 0.19, 0.09], location: [0.0, 0.0, 0.098], bevel_width: 0.009, segments: 3, inset_thickness: 0.018, recess_depth: 0.005, material: "anodized_aluminum", role: "secondary" },
+      { id: "vent_front", kind: "vent_grille", slot_size: [0.11, 0.012, 0.007], count: 4, spacing: 0.014, location: [0.0, -0.096, 0.098], material: "brushed_metal", role: "tertiary" },
+      { id: "glass_core", kind: "lathe", profile_rz: [[0.0, 0.14], [0.076, 0.14], [0.084, 0.28], [0.078, 0.43], [0.0, 0.43]], segments: 40, material: "frosted_glass", role: "primary" },
+      { id: "warm_filament", kind: "lathe", profile_rz: [[0.0, 0.19], [0.026, 0.20], [0.032, 0.29], [0.022, 0.37], [0.0, 0.38]], segments: 28, material: "emissive_warm", role: "secondary" },
+      { id: "corner_rib_ne", kind: "curve_tube", points: [[0.082, 0.082, 0.135], [0.092, 0.092, 0.285], [0.078, 0.078, 0.44]], bevel_depth: 0.008, bevel_res: 8, resolution: 14, material: "brass_gold", role: "secondary" },
+      { id: "corner_rib_nw", kind: "curve_tube", points: [[-0.082, 0.082, 0.135], [-0.092, 0.092, 0.285], [-0.078, 0.078, 0.44]], bevel_depth: 0.008, bevel_res: 8, resolution: 14, material: "brass_gold", role: "secondary" },
+      { id: "corner_rib_se", kind: "curve_tube", points: [[0.082, -0.082, 0.135], [0.092, -0.092, 0.285], [0.078, -0.078, 0.44]], bevel_depth: 0.008, bevel_res: 8, resolution: 14, material: "brass_gold", role: "secondary" },
+      { id: "corner_rib_sw", kind: "curve_tube", points: [[-0.082, -0.082, 0.135], [-0.092, -0.092, 0.285], [-0.078, -0.078, 0.44]], bevel_depth: 0.008, bevel_res: 8, resolution: 14, material: "brass_gold", role: "secondary" },
+      { id: "canopy_cap", kind: "lathe", profile_rz: [[0.0, 0.43], [0.138, 0.43], [0.145, 0.448], [0.088, 0.505], [0.032, 0.545], [0.0, 0.555]], segments: 44, material: "anodized_aluminum", role: "primary" },
+      { id: "top_ring", kind: "curve_tube", points: [[0.028, 0.0, 0.58], [0.0, 0.0, 0.608], [-0.028, 0.0, 0.58], [0.0, 0.0, 0.552]], bevel_depth: 0.007, bevel_res: 8, resolution: 16, closed: true, material: "brass_gold", role: "tertiary" },
+      { id: "deck_bolts", kind: "radial_bolts", count: 8, radius: 0.084, z: 0.143, bolt_r: 0.0045, bolt_h: 0.0035, material: "brass_gold", role: "tertiary" },
     ],
     lighting: "dramatic",
   },
@@ -61,7 +99,13 @@ export function blenderPlan(brief = "", opts = {}) {
   const low = text.toLowerCase();
   const presetKey =
     opts.preset ||
-    (low.includes("trofeo") || low.includes("trophy") || low.includes("copa")
+    (PRESET_SPECS[low]
+      ? low
+      : low.includes("filtro") || low.includes("barro") || low.includes("clay") || low.includes("filter")
+      ? "clay_water_filter"
+      : low.includes("farol") || low.includes("linterna") || low.includes("lantern") || low.includes("arquitect")
+      ? "architectural_lantern"
+      : low.includes("trofeo") || low.includes("trophy") || low.includes("copa")
       ? "trophy"
       : "desk_lamp");
   const preset = PRESET_SPECS[presetKey] || PRESET_SPECS.desk_lamp;
@@ -88,10 +132,11 @@ export function blenderPlan(brief = "", opts = {}) {
       pbr_palette: [...new Set(preset.parts.map((p) => p.material))],
       lighting: opts.lighting || preset.lighting,
       quality_checklist: [
-        "score >= 80",
+        "score >= 85",
+        "min_parts >= 3 (primary + secondary + tertiary detail)",
         "boxy_objects === 0",
         "non_manifold === 0",
-        "pbr_materials > 0",
+        "pbr_materials > 0 (with pointiness edge wear & micro-roughness)",
         "grounded_z === true",
       ],
       parts: preset.parts,
@@ -123,16 +168,29 @@ for p in parts:
     loc = tuple(p.get('location') or [0.0, 0.0, 0.0])
     rot = tuple(math.radians(float(a)) for a in (p.get('rotation_deg') or [0.0, 0.0, 0.0]))
     if kind == 'lathe':
-        obj = bmt.build_lathe_profile(name, p['profile_rz'], segments=int(p.get('segments', 32)), location=loc)
+        obj = bmt.build_lathe_profile(name, p['profile_rz'], segments=int(p.get('segments', 36)), location=loc)
     elif kind == 'curve_tube':
         obj = bmt.build_curve_tube(name, p['points'], bevel_depth=float(p.get('bevel_depth', 0.015)), bevel_res=int(p.get('bevel_res', 8)), resolution=int(p.get('resolution', 16)), closed=bool(p.get('closed', False)))
         obj.location = loc
+    elif kind == 'panel_box':
+        sz = tuple(p.get('size') or [0.2, 0.2, 0.1])
+        obj = bmt.build_panel_box(name, size=sz, location=loc, bevel_width=float(p.get('bevel_width', 0.012)), segments=int(p.get('segments', 3)), inset_thickness=float(p.get('inset_thickness', 0.02)), recess_depth=float(p.get('recess_depth', 0.006)), panel_axes=tuple(p.get('panel_axes') or ['Y', 'Z']))
+    elif kind == 'loft':
+        obj = bmt.build_loft_mesh(name, p['profiles_xyz'], closed_loop=bool(p.get('closed_loop', False)), cap_ends=bool(p.get('cap_ends', True)), subsurf_levels=int(p.get('subsurf_levels', 1)), location=loc)
+    elif kind == 'vent_grille':
+        obj = bmt.build_vent_grille(name, slot_size=tuple(p.get('slot_size') or [0.12, 0.015, 0.008]), count=int(p.get('count', 4)), spacing=float(p.get('spacing', 0.016)), location=loc)
+    elif kind == 'radial_bolts':
+        obj = bmt.build_radial_bolts(name, count=int(p.get('count', 6)), radius=float(p.get('radius', 0.08)), z=float(p.get('z', 0.02)), bolt_r=float(p.get('bolt_r', 0.005)), bolt_h=float(p.get('bolt_h', 0.004)), location=loc)
+    elif kind == 'organic_subsurf':
+        sz = tuple(p.get('size') or [0.24, 0.24, 0.32])
+        obj = bmt.build_organic_subsurf(name, size=sz, location=loc, subsurf_levels=int(p.get('subsurf_levels', 2)), taper_factor=float(p.get('taper_factor', 0.0)), twist_angle_deg=float(p.get('twist_angle_deg', 0.0)), top_crease=float(p.get('top_crease', 0.0)), bottom_crease=float(p.get('bottom_crease', 0.35)))
     else:
         sz = tuple(p.get('size') or [0.2, 0.2, 0.1])
         obj = bmt.build_beveled_box(name, size=sz, location=loc, bevel_width=float(p.get('bevel_width', 0.015)), segments=int(p.get('segments', 3)))
     obj.rotation_euler = rot
     created.append(obj)
 bmt.ground_objects_to_z(created, 0.0)
+bmt.organize_into_collection(str(PAYLOAD.get('collection_name') or 'ZalvryxHDAsset'), created)
 bpy.ops.wm.save_as_mainfile(filepath=out_path)
 prev_info = None
 if PAYLOAD.get('preview_path'):
@@ -220,9 +278,11 @@ _write_result({'ok': True, 'stage': 'lookdev', 'output_path': PAYLOAD['out_path'
   );
 }
 
-export async function blenderAuditQuality(modelPath, _opts = {}, ctx = {}) {
+export async function blenderAuditQuality(modelPath, opts = {}, ctx = {}) {
   const safeIn = validateSafePath(String(modelPath || ""));
   if (!fs.existsSync(safeIn)) return { ok: false, code: "FILE_NOT_FOUND", error: `Modelo no encontrado: ${safeIn}` };
+  const minParts = Math.max(1, Number(opts.min_parts ?? 1));
+  const targetScore = Math.max(60, Math.min(100, Number(opts.target_score ?? 85)));
   const pyBody = `
 ${PY_HEADER}
 _clear_scene()
@@ -237,10 +297,10 @@ elif ext == '.obj':
     bpy.ops.wm.obj_import(filepath=PAYLOAD['model_path'])
 else:
     raise ValueError(f"Formato no soportado para auditoría: {ext}")
-report = qgate.audit_scene()
+report = qgate.audit_scene(min_parts=int(PAYLOAD['min_parts']), target_score=int(PAYLOAD['target_score']))
 _write_result({'ok': True, 'model_path': PAYLOAD['model_path'], **report})
 `;
-  return runBlenderJsonJob(pyBody, { model_path: safeIn }, { timeoutMs: 60_000, signal: ctx?.signal });
+  return runBlenderJsonJob(pyBody, { model_path: safeIn, min_parts: minParts, target_score: targetScore }, { timeoutMs: 60_000, signal: ctx?.signal });
 }
 
 export async function blenderHdBuild(spec = {}, opts = {}, ctx = {}) {
@@ -270,13 +330,24 @@ export async function blenderHdBuild(spec = {}, opts = {}, ctx = {}) {
   const lookRes = await blenderLookdev(blendPath, matMap, bp.lighting || "studio", { output_path: blendPath }, ctx);
   if (!lookRes.ok) return lookRes;
 
-  // Stage 5: Quality Gate (+ 1 auto-repair pass if score < 80)
-  let auditRes = await blenderAuditQuality(blendPath, {}, ctx);
+  // Stage 5: Quality Gate (min_parts=3, target_score=85) + Iterative Auto-Refinement
+  const reqMinParts = Math.max(1, Number(opts.min_parts ?? spec?.min_parts ?? 3));
+  const reqTargetScore = Math.max(75, Number(opts.target_score ?? spec?.target_score ?? 85));
+  let auditRes = await blenderAuditQuality(blendPath, { min_parts: reqMinParts, target_score: reqTargetScore }, ctx);
+  const beforeScore = auditRes.ok ? auditRes.score : 0;
+  let afterScore = beforeScore;
   let repaired = false;
-  if (auditRes.ok && !auditRes.passed && auditRes.score < 80) {
+
+  if (auditRes.ok && (!auditRes.passed || auditRes.score < reqTargetScore)) {
     repaired = true;
-    await blenderRefine(blendPath, { output_path: blendPath, bevel_width: 0.01, bevel_segments: 3 }, ctx);
-    auditRes = await blenderAuditQuality(blendPath, {}, ctx);
+    await blenderRefine(
+      blendPath,
+      { output_path: blendPath, bevel_width: 0.011, bevel_segments: 4, subsurf_levels: 1 },
+      ctx
+    );
+    await blenderLookdev(blendPath, matMap, bp.lighting || "studio", { output_path: blendPath }, ctx);
+    auditRes = await blenderAuditQuality(blendPath, { min_parts: reqMinParts, target_score: reqTargetScore }, ctx);
+    afterScore = auditRes.ok ? auditRes.score : beforeScore;
   }
 
   let exportRes = null;
@@ -301,6 +372,15 @@ export async function blenderHdBuild(spec = {}, opts = {}, ctx = {}) {
     stage: "hd_build",
     blend_path: blendPath,
     repaired,
+    before_score: beforeScore,
+    after_score: afterScore,
+    refinement_history: {
+      auto_refined: repaired,
+      before_score: beforeScore,
+      after_score: afterScore,
+      target_score: reqTargetScore,
+      min_parts: reqMinParts,
+    },
     quality: auditRes.ok
       ? { score: auditRes.score, passed: auditRes.passed, issues: auditRes.issues, metrics: auditRes.metrics }
       : auditRes,

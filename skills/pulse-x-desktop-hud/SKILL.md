@@ -1,33 +1,57 @@
 ---
 name: pulse-x-desktop-hud
-description: "Windows desktop automation with Pulse X (desktop.*, pulse(), OCR, SoM @N, typeInstant, pastePrompt) and maintenance of the 3D Gemini Agent HUD (Overlay/ + Assets/icons3d/). Use when: inspecting screens, clicking/typing in Windows apps or games, pasting prompts into apps, or updating Pulse X HUD/audio. Do NOT use when: automating Chrome/Edge DOM (use browser-cdp-automation) or editing source files (use zalvryx-agent-ops)."
+description: "Windows semantic perception (desktop.understand UIA+OCR fusion, @1..@N refs, OCR boxes), fast desktop/game automation (desktop.*, pulse(), typeInstant, pastePrompt), and 3D Gemini Agent HUD control (5-way user toggle, 16 Blender 3D animated strips, 57 WAV sounds). Use when: inspecting or controlling Windows apps/games, toggling Pulse X HUD/sound, or maintaining services/pulse-x-service/. Do NOT use when: automating Chrome/Edge DOM (use browser-cdp-automation) or editing source files (use zalvryx-agent-ops)."
 ---
 
-# Pulse X Desktop & 3D HUD
+# Pulse X Desktop & 3D HUD (v9.9.3)
 
 ## Trigger & Scope
 
-Use this skill for background/foreground Windows automation via Pulse X and for maintaining the Win32 layered 3D HUD (`SkydiveHudWindow.cs`, `Hud3DIconRenderer.cs`, `HudPillRenderer.cs`, `HudLayoutEngine.cs`, `HudAssets.cs`, `HudAudioMixer.cs`).
+Use this skill for all Windows desktop perception, background/foreground UI automation, game input, and maintenance of the Win32 layered 3D HUD (`services/pulse-x-service/`).
 
-## Fast Workflow
+## Semantic Perception (Zero-Pixel Remote Ready)
 
-1. Desktop perception:
-   - `await desktop.windows()` to list active windows.
-   - `await desktop.captureScreen({ format: "jpeg", max_width: 960 })` (delivers `_mcp_images`).
-   - `await desktop.ocr({ preset: "default" | "pixel_hud" | "minecraft_f3" })` for structured `lines` and `boxes` with `space: "screen"` coordinates.
-   - `await desktop.mouse.pos()` returns `space: "screen"`, `space_rect`, and normalized `nx/ny`.
-2. Actions:
-   - Burst automation: `await pulse([{ verb: "attach", window_title: "..." }, { verb: "click_text", text: "..." }, { verb: "read" }])`.
-   - Long prompt pasting: `await desktop.pastePrompt({ window: "Antigravity", text: "...", submit: false, restore_clipboard: true })`. Never rely on character-by-character typing for Unicode prompts.
-   - Game input: `desktop.game.{click,place,mine,press,holdKey,hudRead,scanGrid,scan360,turnDeg,turnTo}`.
-3. 3D HUD architecture (`services/pulse-x-service/`):
-   - 15 Blender 5.3.1 3D RGBA icons in `Assets/icons3d/` (`103.5 KB` total, regenerated via `Assets/3d-icons/build_3d_icons.py`).
-   - Real-time beveled 4-point 3D Gemini star with Yaw/Pitch rotation and inverse Y-axis 3D morphs.
-   - 57 embedded WAV sounds in `Assets/sounds/` (polyphonic 8-voice `HudAudioMixer.cs` with soft-knee limiting).
+When working from Gemini App (where remote tool image blocks may not render) or when you need exact clickable coordinates fast, call `desktop.understand()` first:
+
+```js
+// Single call: fuses live Windows UIA + in-memory Windows OCR + spatial zones + @1..@N refs
+const view = await desktop.understand({ max_elements: 60 });
+// Returns: window, cursor, fusion stats, zones (titlebar/menu/toolbar/sidebar/content/dialog/statusbar/taskbar),
+// clickable elements with @ref, role, states, x/y/nx/ny, and compact readable_outline.
+await desktop.click({ target: "@3" }); // clicks registered @ref directly
+```
+
+Additional perception tools:
+- `await desktop.windows()` to list active windows with handles, rects, and process names.
+- `await desktop.captureScreen({ format: "jpeg", max_width: 960 })` to return `_mcp_images` JPEG + `space_rect`.
+- `await desktop.ocr({ preset: "default" | "pixel_hud" | "minecraft_f3" })` for structured `lines` and `boxes` (`space: "screen"`).
+- `await desktop.mouse.pos()` for exact cursor coordinates (`space: "screen"`, `space_rect`, `nx/ny`).
+
+## Fast Action & Burst Pipelines
+
+- **Burst pipeline:** `await pulse([{ verb: "attach", window_title: "..." }, { verb: "click_text", text: "..." }, { verb: "read" }])` (supports `@N` refs and accent-insensitive fuzzy matching).
+- **Unicode prompt pasting:** `await desktop.pastePrompt({ window: "Antigravity", text: "...", submit: false, restore_clipboard: true })`. Never type long Unicode prompts character-by-character.
+- **Game input (LWJGL/DirectX/RawInput):** `desktop.game.{click,place,mine,press,holdKey,hudRead,scanGrid,scan360,turnDeg,turnTo}`.
+
+## 5-Way User Toggle for Pulse X HUD & Audio
+
+Users have full persistent control stored in `%LOCALAPPDATA%\ZalvryxHost\pulse-config.json` (overridable via `ZALVRYX_PULSE_CONFIG_PATH`):
+1. **CLI:** `zalvryx-plus pulse on|off|toggle`, `pulse hud on|off`, `pulse sound on|off`, `pulse status --json`.
+2. **System Tray:** `Pulse X HUD ON/OFF`, `Sonido HUD ON/OFF`, `Auto-Start ON/OFF`.
+3. **Local Dashboard (`/ui`):** `POST /admin/pulse/toggle` (protected by `403` tunnel guard + CSRF token).
+4. **Global Hotkey:** `Ctrl+Alt+Shift+P` (registered via Win32 `RegisterHotKey` in `SkydiveHudWindow.Config.cs`).
+5. **MCP (`execute`):** `await desktop.hud({ action: "status" | "on" | "off" | "toggle" | "sound_on" | "sound_off" })`.
+
+## 3D HUD Architecture (`services/pulse-x-service/`)
+
+- **16 Blender 5.3.1 3D RGBA icons** (`256x256` heroes) + **16 12-frame animated 3D turntable strips** (`1728x144` RGBA) in `Assets/icons3d/`, built via `Assets/3d-icons/build_3d_icons.py`.
+- **60 FPS spring physics:** damped harmonic oscillator (`SkydiveHudWindow.cs` + `Hud3DIconRenderer.cs`) with fractional strip cross-blending and smooth Y-axis morphs.
+- **57 embedded WAV sounds** in `Assets/sounds/` mixed by 8-voice `HudAudioMixer.cs` with 40ms mute fade-out.
+- **Multi-source awareness:** distinguishes `gemini_app` (blue/purple Gemini star, thoughts drawer) vs `antigravity` (Antigravity 3D icon, steps drawer).
 
 ## Guardrails & Verification
 
-- Keep `WS_EX_LAYERED`, `WS_EX_TOPMOST`, `WS_EX_NOACTIVATE`, `WDA_EXCLUDEFROMCAPTURE`, `Esc` kill-switch, and `0%` CPU when hidden.
-- Do not add WPF or WebView2 (RAM cap).
-- Keep `SkydiveHudWindow.cs` under 700 lines; place rendering/layout/audio logic in dedicated `Overlay/` classes.
+- Keep `WS_EX_LAYERED`, `WS_EX_TOPMOST`, `WS_EX_NOACTIVATE`, `WDA_EXCLUDEFROMCAPTURE`, `Esc` kill-switch, and `0%` CPU when hidden/disabled.
+- Never add WPF or WebView2 to `ZalvryxPulseX.csproj`.
+- Keep `SkydiveHudWindow.cs` under 700 lines; place config/rendering/layout/audio logic in dedicated `Overlay/` classes.
 - Never force-click through lost focus in `pastePrompt`; report `FOCUS_FAILED` or `unverified` honestly.

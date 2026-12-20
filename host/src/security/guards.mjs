@@ -37,8 +37,8 @@ const CATASTROPHIC_SHELL_RULES = [
 const CRITICAL_SHELL_RULES = [
   {
     id: "disk_format_partition_boot",
-    pattern: /\b(?:format(?:\.com|\.exe)?\s+[a-z]:|diskpart\b|clear-disk\b|initialize-disk\b|format-volume\b|remove-partition\b|stop-computer\b|restart-computer\b|bcdedit(?:\.exe)?\b|cipher(?:\.exe)?\s+\/w\b)/i,
-    warning: "Este comando puede formatear discos, modificar particiones, alterar el arranque de Windows, apagar el equipo o sobreescribir espacio libre de forma irreversible.",
+    pattern: /\b(?:format(?:\.com|\.exe)?\s+[a-z]:|diskpart\b|clear-disk\b|initialize-disk\b|format-volume\b|remove-partition\b|bcdedit(?:\.exe)?\s+\/(?:delete|deletevalue|set|create|createstore|import)\b|cipher(?:\.exe)?\s+\/w\b)/i,
+    warning: "Este comando puede formatear discos, modificar particiones, alterar el arranque de Windows o sobreescribir espacio libre de forma irreversible.",
   },
   {
     id: "recursive_mass_delete",
@@ -47,13 +47,13 @@ const CRITICAL_SHELL_RULES = [
   },
   {
     id: "powershell_recursive_critical_delete",
-    pattern: /\b(?:remove-item|ri)\b[^\n]*(?:-(?:recurse|r)\b[^\n]*-(?:force|fo)\b|-(?:force|fo)\b[^\n]*-(?:recurse|r)\b)[^\n]*(?:c:\\windows|c:\\users(?:\s|$|['"\\])|c:\\program\s*files|\s+['"]?[a-z]:\\|[a-z]:\\[^\\\s]+\\|\$env:userprofile|\$home|~(?:\\|\/)?(?:\s|$|['"]))/i,
-    warning: "Este comando ejecuta Remove-Item/ri -Recurse -Force sobre una ruta crítica de sistema, raíz de disco o carpeta de usuario.",
+    pattern: /\b(?:remove-item|ri)\b[^\n]*(?:-(?:recurse|r)\b[^\n]*-(?:force|fo)\b|-(?:force|fo)\b[^\n]*-(?:recurse|r)\b)[^\n]*(?:c:\\windows(?:\b|\\|$)|c:\\program\s*files(?:\b|\\|$)|c:\\users\\?['"]?(?:\s|$|[;|&])|c:\\users\\[^\\/'"]+\\?['"]?(?:\s|$|[;|&])|\s+['"]?[a-z]:\\?['"]?(?:\s|$|[;|&])|(?:\$env:userprofile|%userprofile%|\$home)\\?['"]?(?:\s|$|[;|&])|~(?:\\|\/)?['"]?(?:\s|$|[;|&]))/i,
+    warning: "Este comando ejecuta Remove-Item/ri -Recurse -Force sobre una ruta crítica de sistema, raíz de disco o raíz del perfil de usuario.",
   },
   {
     id: "powershell_system_wipe",
-    pattern: /\b(?:remove-item|ri|erase|del|rd|rmdir)\b[^\n]*(?:c:\\windows|c:\\users(?:\s|$|['"\\])|c:\\program\s*files|\s+['"]?[a-z]:\\['"]?(?:\s|$))/i,
-    warning: "Este comando intenta eliminar directorios protegidos del sistema operativo o raíces de disco.",
+    pattern: /\b(?:remove-item|ri|erase|del|rd|rmdir)\b[^\n]*(?:c:\\windows(?:\b|\\|$)|c:\\users\\?['"]?(?:\s|$|[;|&])|c:\\program\s*files(?:\b|\\|$)|\s+['"]?[a-z]:\\?['"]?(?:\s|$|[;|&])|hklm:\\?(?:system|software|sam|security)\b)/i,
+    warning: "Este comando intenta eliminar directorios protegidos del sistema operativo, claves HKLM críticas o raíces de disco.",
   },
   {
     id: "shadow_copy_delete",
@@ -62,8 +62,8 @@ const CRITICAL_SHELL_RULES = [
   },
   {
     id: "registry_service_system_destructive",
-    pattern: /\b(?:reg(?:\.exe)?\s+delete\s+hklm|sc(?:\.exe)?\s+delete\b|stop-service\b[^\n]*(?:windefend|mpssvc|wuauserv|eventlog|dhcp|dnscache|lanman|rpcss|bthserv|winmgmt)|shutdown(?:\.exe)?\s+\/[sr]\s+\/f|shutdown(?:\.exe)?\s+\/f\s+\/[sr]|set-mppreference\b[^\n]*-disable[a-z]*|netsh\s+advfirewall\s+set\s+[^\n]*state\s+off|sc(?:\.exe)?\s+(?:stop|config)\s+windefend)\b/i,
-    warning: "Este comando modifica o destruye claves de registro HKLM, servicios críticos de Windows, protecciones de Defender/Firewall o fuerza un apagado/reinicio inmediato.",
+    pattern: /\b(?:reg(?:\.exe)?\s+delete\s+hklm\b|sc(?:\.exe)?\s+delete\b|stop-service\b[^\n]*(?:windefend|mpssvc|eventlog|dhcp|dnscache|lanman|rpcss|winmgmt|samss)|set-mppreference\b[^\n]*-disable[a-z]*|netsh\s+advfirewall\s+set\s+[^\n]*state\s+off|sc(?:\.exe)?\s+(?:stop|config)\s+(?:windefend|mpssvc|eventlog|rpcss))\b/i,
+    warning: "Este comando modifica o destruye claves de registro HKLM, servicios críticos del sistema operativo o protecciones de Windows Defender/Firewall.",
   },
   {
     id: "remote_opaque_exec",

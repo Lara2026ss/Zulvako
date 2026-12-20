@@ -1,13 +1,20 @@
-# Zalvryx Plus v9.9.2
+# Zalvryx Plus v9.9.3
 
-Servidor MCP unificado y modular (**Node.js ESM + `.NET 10` Windows + Remotion 4 + FFmpeg**) que consolida **Zalvryx Host**, **Studio Suite**, **Gateway Remoto OAuth 2.1** y **Plugins ESM de Usuario** sobre 4 pilares diseñados para agentes rápidos, deterministas y de mínimo consumo de tokens:
+Servidor MCP unificado y modular (**Node.js 24 ESM + `.NET 10` Windows + Blender 5.x + Remotion 4 + FFmpeg**) que consolida **Zalvryx Host**, **Studio Suite**, **Pulse X 3D**, **Gateway Remoto OAuth 2.1** y **Plugins ESM de Usuario** sobre 4 pilares diseñados para agentes ultrarrápidos, deterministas y de mínimo consumo de tokens:
 
-1. **Cloudflare Code Mode Puro (`cloudflare` por defecto — 2 herramientas):** Expone solo **`search`** y **`execute`** en `tools/list` (**~209 tokens**, **92.7 % de ahorro** frente al modo `full`), con búsqueda tokenizada ES/EN + firmas TypeScript (`.d.ts`), pre-validación ligera de argumentos, sesiones efímeras en RAM (`state.*`), conector Chrome/Edge CDP nativo (`browser.*`), cancelación real vía `notifications/cancelled` (`AbortSignal`), `JobManager` asíncrono (`jobs.*`), MCP Resources/Templates/Prompts/Logging y runtime `node:vm` blindado (`deliverInVm`) con helpers (`sh`, `pulse`, `desktop.*`, `browser.*`, `state.*`, `video.*`, `files.*`, `jobs.*`, `plugins.*`, `help`, `snippets.*`, `zalvryx.*`).
-2. **Política Personal de Terminal (`personal` por defecto) + Hardening v8.0:** Cero fricción en comandos cotidianos/dev, reservando el desafío humano de 6 caracteres (`CRITICAL_RISK`) para operaciones destructivas con evaluación por segmento compuesto (`;`, `&&`, `||`, `|`, `$(...)`), decodificación `-EncodedCommand`, cobertura de aliases (`ri`, `erase`, `RunAs`) y `isTempPathOnly()` estricto.
-3. **Pulse X (`.NET 10` + OCR Nativo + HUD STA/DPI v2):** Automatización de escritorio en 2º plano sin robar foco ni mover el cursor, Barra Dinámica *top-center* con marshaling STA real y `PerMonitorV2` DPI (`WS_EX_NOACTIVATE` + `WDA_EXCLUDEFROMCAPTURE`), fallback automático **OCR nativo `Windows.Media.Ocr`** + verbo `click_text`, y `screenshot_on_fail` en `_mcp_images` incluso en fallos.
-4. **Motor de Video Estudio (`Video Director`) + Suite 3D/Roblox Modular:** Compilador `TimelineProjectV7` → Remotion 4 (11 primitivas editoriales) + TTS word-sync (`sapi`/`edge-tts`) + caché SHA-256 + `pulse_to_camera` + Auto-Foley + BGM `-14 LUFS`, y dominios Blender/Roblox Studio modulares con auto-detección de Blender (estándar, PATH y Microsoft Store).
+1. **Cloudflare Code Mode Turbo (`cloudflare` por defecto — 2 herramientas):** Expone solo **`search`** y **`execute`** en `tools/list` (**~246 tokens**, **>90 % de ahorro** frente al modo `full`), con índice invertido precompilado ES/EN + `.d.ts`, shell PowerShell pre-calentado (`default_session`, ~25–80 ms), caché LRU de scripts VM, ejecución paralela nativa `batch()`, sesiones efímeras (`state.*`), Chrome/Edge CDP aislado (`browser.*`), `JobManager` asíncrono (`jobs.*`) y sandbox `node:vm` blindado (`deliverInVm`).
+2. **Política Personal sin Fricción (`personal` por defecto) + Hardening Selectivo:** Permite tareas cotidianas de PC (`shutdown /s /t 30`, `Restart-Computer`, `HKCU`, gestores de paquetes) sin bloqueos, reservando el desafío humano de 6 caracteres (`CRITICAL_RISK`) estrictamente para comandos catastróficos (`format`, `diskpart`, `bcdedit /delete`, `cipher /w`, `powershell -ec`, `irm|iex`, borrado de `C:\Windows`/`HKLM:\SYSTEM`, `git push --force main`).
+3. **Pulse X 3D (`.NET 10` + Comprensión Semántica `desktop.understand()` + Control Total 5 Vías):** Fusión UIA + OCR en memoria + zonas espaciales + referencias `@1..@N` para que incluso agentes remotos sin píxeles (Gemini App) entiendan Windows al 100 %; **16 íconos 3D HD** (`256×256` RGBA) + **16 tiras animadas de 12 cuadros** en Blender 5.3.1 a 60 FPS; y control libre ON/OFF desde **CLI, System Tray, Dashboard `/ui`, Hotkey global `Ctrl+Alt+Shift+P` y MCP (`desktop.hud()`)**.
+4. **Blender 5.x HD Profesional + Video Director (Remotion 4) + Roblox Studio:** Pipeline 3D obligatorio de 5 etapas (`plan` → `blockout` → `refine` → `lookdev` → `auditQuality` `>= 85`) con auto-refinamiento iterativo y rechazo anti-cajas (`studio/scripts/blender_pro/`), motor editorial Remotion 4 (`video.direct` + Auto-Foley `-14 LUFS` + `yt-dlp`) y puente Roblox Studio modular.
 
 ---
+
+## Novedades v9.9.3
+- **Velocidad Skydive + Terminal Pre-Calentada (`shell-session.mjs`, `code-mode.mjs`, `guards.mjs`):** sesión PowerShell `default_session` pre-calentada (~25–80 ms, `cwd` aislado, UTF-8, escape `shell: "cold"`), caché LRU de compilación VM + helper `batch()` paralelo, y guardia `personal` sin fricción para uso diario manteniendo `CRITICAL_RISK` intacto.
+- **Percepción Semántica Total de Windows (`SemanticUnderstandEngine.cs`, `desktop.understand()`):** endpoint nativo `/understand` en `.NET 10` fusionando UIA + OCR + zonas espaciales + `@1..@N` + búsqueda difusa insensible a acentos + `readable_outline` compacto.
+- **Pulse X 3D Real + Toggle Libre 5 Vías (`build_3d_icons.py`, `PulseConfigManager.cs`, `Hud3DIconRenderer.cs`):** 16 íconos 3D HD (`256×256`) + 16 tiras animadas de 12 cuadros (`1728×144` RGBA) a 60 FPS con física de resorte, controlables por CLI (`pulse on|off|toggle`), Tray, `/ui`, `Ctrl+Alt+Shift+P` y `desktop.hud()`.
+- **Blender 5.x HD Profesional (`studio/scripts/blender_pro/`, `blender-hd.mjs`):** nuevas geometrías (`panel_box`, `loft`, `vent_grille`, `radial_bolts`, `organic_subsurf`), shaders PBR con desgaste por curvatura (`terracotta_clay`, `automotive_clearcoat`, `clear_glass`, `google_jelly_gem`), presets `architectural_lantern` y `clay_water_filter`, y auto-refinamiento iterativo (`target_score: 85`).
+- **Catálogo de Skills + Enrutamiento Activo (`skills/*/SKILL.md`):** 10 skills enriquecidos y validados por `scripts/validate-skills.mjs` (`0` errores) y documentación GitHub actualizada al 100 %.
 
 ## Novedades v9.9.2
 - **Catálogo moderno de 10 skills en 2 niveles (`skills/`):** `zalvryx-core-dev`, `zalvryx-agent-ops`, `pulse-x-desktop-hud`, `blender-hd-mastery`, `video-director-studio`, `browser-cdp-automation`, `docs-office-pdf`, `roblox-studio-pipeline`, `prompt-engineering-pro` y `bug-triage-and-qa` (`299` líneas totales, `4,102` chars de frontmatter, cero colisiones de triggers).
@@ -127,23 +134,23 @@ Servidor MCP unificado y modular (**Node.js ESM + `.NET 10` Windows + Remotion 4
 
 ---
 
-## Arquitectura General (v9.5.0)
+## Arquitectura General (v9.9.3)
 
 ```text
 zalvryx-plus/
 ├── server.mjs                              # Entrada MCP STDIO + fábrica createZalvryxMcpServer (cloudflare 2-tool / compact / full)
-├── package.json                            # v8.5.0 (MCP SDK, Zod, @resvg/resvg-js, Office/PDF, remote, audit:all)
+├── package.json                            # v9.9.3 (MCP SDK, Zod, @resvg/resvg-js, Office/PDF, remote, audit:all, bench)
 ├── src/remote/
 │   ├── remote-cli.mjs                      # CLI `npm run remote` (--tunnel, --policy, --tray, --port)
 │   ├── remote-gateway.mjs                  # Servidor HTTP local + StreamableHTTPServerTransport (/mcp) + /ui + /admin/*
 │   ├── oauth-router.mjs                    # Endpoints OAuth 2.1 + PKCE S256 + DCR + pantalla PIN
 │   ├── oauth-store.mjs                     # Almacén DPAPI (hashes SHA-256, rotación/reuso de refresh tokens)
 │   ├── remote-policy.mjs                   # Perfiles readonly / balanced / full + anti-tunnel guard
-│   ├── local-dashboard.mjs                 # Dashboard HTML autocontenido en GET /ui
+│   ├── local-dashboard.mjs                 # Dashboard HTML autocontenido en GET /ui (+ toggles Pulse X 3D/HUD)
 │   └── tunnel-adapter.mjs                  # Adaptador tailscale / cloudflared / ngrok
-├── skills/zalvryx-gemini-app/SKILL.md      # Guía / Gem para Gemini App (iPhone & Web)
+├── skills/                                 # Catálogo modular de 10 skills validados (`scripts/validate-skills.mjs`)
 ├── src/plus/
-│   ├── plus-kernel.mjs                     # Kernel v8.5.0: 9 Mega-Dominios + Plugins ESM, _runWithSecurity, JobManager, SessionStore
+│   ├── plus-kernel.mjs                     # Kernel v9.9.3: 9 Mega-Dominios + Plugins ESM, pre-warm shell, JobManager, SessionStore
 │   ├── plugin-loader.mjs                   # Cargador ESM de plugins de usuario (~/.zalvryx/plugins, tolerante a fallos, anti-override)
 │   ├── domain-specs.mjs                    # Especificaciones canónicas de los 9 Mega-Dominios y modos de herramientas
 │   ├── guide-handler.mjs                   # Guía unificada, explain (Host/Studio/Plugin), doctor --fix y Guide.plugins (list/reload/scaffold)

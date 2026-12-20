@@ -6,6 +6,7 @@ import { ErrorCode, RiskLevel, ZalvryxError } from "../contracts.mjs";
 import { DomainDefinition } from "../engine.mjs";
 import { assessCriticalShellCommand, buildSandboxedEnv, redactString, validateSafePath, validateShellCommand } from "../security/index.mjs";
 import {
+  DEFAULT_WARM_SESSION_NAME,
   applyTailGrep,
   clipAndRedactWithMeta,
   closeAllShellSessions,
@@ -14,11 +15,22 @@ import {
   getOrCreateShellSession,
   killProcessTree,
   listShellSessions,
+  prewarmDefaultShellSession,
   resolveShellExecutable,
+  scheduleShellPrewarm,
   wrapPowerShellUtf8,
 } from "./shell-session.mjs";
 
-export { closeAllShellSessions, closeShellSession, detectPwsh, listShellSessions, resolveShellExecutable };
+export {
+  DEFAULT_WARM_SESSION_NAME,
+  closeAllShellSessions,
+  closeShellSession,
+  detectPwsh,
+  listShellSessions,
+  prewarmDefaultShellSession,
+  resolveShellExecutable,
+  scheduleShellPrewarm,
+};
 
 const jobs = new Map();
 let jobSeq = 0;
@@ -139,7 +151,7 @@ const RunShellSchema = z.object({
   command: z.string().min(1).max(8192),
   reason: z.string().min(8).max(500),
   cwd: z.string().optional(),
-  shell: z.enum(["auto", "pwsh", "powershell", "cmd"]).optional(),
+  shell: z.enum(["auto", "pwsh", "powershell", "cmd", "cold"]).optional(),
   session: z.string().min(1).max(64).optional(),
   env: z.record(z.string()).optional(),
   timeout_sec: z.number().min(1).max(180).default(30),
@@ -193,7 +205,8 @@ export function createShellDomain() {
     inputSchema: RunShellSchema,
     handler: async (args) => {
       const cmd = validateShellCommand(args.command, "powershell");
-      const shellInfo = resolveShellExecutable(args.shell || "auto");
+      const reqShell = args.shell === "cold" ? "auto" : (args.shell || "auto");
+      const shellInfo = resolveShellExecutable(reqShell);
       if (args.dry_run === true) {
         const crit = assessCriticalShellCommand(cmd);
         if (crit.isCritical) {
@@ -213,6 +226,7 @@ export function createShellDomain() {
           ok: true,
           dry_run: true,
           executed: false,
+          requires_user_confirmation: false,
           shell: shellInfo.kind,
           command: redactString(cmd),
           risk_level: "sensitive",
@@ -222,14 +236,24 @@ export function createShellDomain() {
 
       const cwd = args.cwd ? validateSafePath(args.cwd, { mustExist: true }) : null;
       const timeoutMs = resolveTimeoutMs(args);
+      const hasCustomEnv = Boolean(args.env && Object.keys(args.env).length > 0);
 
       if (args.session) {
         const sess = getOrCreateShellSession(args.session, {
-          shell: args.shell || "auto",
+          shell: reqShell,
           cwd,
           env: args.env || null,
+          isolateCwd: false,
         });
         return sess.run(cmd, { cwd, timeoutMs, tail: args.tail, grep: args.grep });
+      }
+
+      if (args.shell !== "cold" && !hasCustomEnv) {
+        const warmSess = getOrCreateShellSession(DEFAULT_WARM_SESSION_NAME, {
+          shell: reqShell,
+          isolateCwd: true,
+        });
+        return warmSess.run(cmd, { cwd, timeoutMs, tail: args.tail, grep: args.grep });
       }
 
       const utf8Wrapped = wrapPowerShellUtf8(cmd);

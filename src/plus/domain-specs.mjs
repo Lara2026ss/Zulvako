@@ -13,7 +13,14 @@ export const PLUS_DOMAIN_SPECS = [
   {
     name: "Workspace",
     description:
-      "Gemini Workspace unificado + Motor Pulse X v7 (pulse_run, pulse_see, pulse_act, pulse_service: ráfagas en 1 llamada con attach/launch/find/fill/click/click_text/wait_until/assert/read/close, Barra Dinámica top-center sin robar foco + WDA_EXCLUDEFROMCAPTURE, live_summary, auth local 256-bit y kill-switch Esc), Files, Documents, Orbit, LinkedIn, WindowControl y Shortcuts.",
+      "Percepción semántica de Windows y escritorio en 2º plano (Pulse X .NET 10: desktop.understand UIA+OCR, pulse_run, pulse_see, pulse_act, pulse_service, HUD 3D Gemini Agent con toggle libre y kill-switch Esc), edición quirúrgica de archivos (files.*), Office/PDF (docs.*) y automatización de ventanas.",
+    starCapabilities: [
+      "desktop.understand({ scope: 'foreground' }) — Mapa semántico UIA + OCR sin necesitar píxeles",
+      "pulse([{ op: 'attach', window_title: '...' }, { op: 'click_text', text: '...' }]) — Ráfagas UI en 1 turno",
+      "files.{readLines,patch,multiPatch,outline,grep,tree} + docs.{wordRead,wordCreate,pdfRead,pdfCreate,excelRead,excelWrite}",
+      "desktop.hud({ enabled, sound, toggle }) — Control en vivo del HUD 3D de Pulse X",
+    ],
+    executeOneLiner: 'await desktop.understand({ scope: "foreground", include_ocr: true })',
     hostDomains: ["Files", "Documents", "Orbit", "LinkedIn", "WindowControl", "Shortcuts"],
     studioSubdomains: [],
     simpleActions: [...Object.keys(SIMPLE_ACTIONS.Workspace), ...Object.keys(PULSE_X_ACTIONS)],
@@ -25,7 +32,14 @@ export const PLUS_DOMAIN_SPECS = [
   {
     name: "Terminal",
     description:
-      "Terminal, Dev y Workflows unificados (Shell + Dev + Workflows): acciones simples (run, run_bg, job_status, job_stop, run_pipeline, git_inspect, project_check) y avanzadas (PowerShell, CMD, workflows, tareas programadas).",
+      "Terminal PowerShell pre-calentada (default_session ~25-80ms, UTF-8 garantizado, shell:'cold' opcional), execFile directo sin shell, jobs en segundo plano, pipelines multi-paso e inspección Git/proyecto con cero fricción personal.",
+    starCapabilities: [
+      "sh(cmd, { cwd?, tail?, grep?, shell?: 'auto'|'cold' }) — PowerShell persistente pre-calentado",
+      "sh.exec(bin, args) / sh.git(op, args) — Ejecución directa execFile ultrarrápida",
+      "sh.bg(cmd) + jobs.{status,logs,stop} — Trabajos largos asincrónicos",
+      "Terminal.git_inspect / project_check — Estado Git + diff y validación de proyecto en 1 llamada",
+    ],
+    executeOneLiner: 'await sh("git status --short")',
     hostDomains: ["Shell", "Dev", "Workflows"],
     studioSubdomains: [],
     simpleActions: Object.keys(SIMPLE_ACTIONS.Terminal).filter(
@@ -35,7 +49,13 @@ export const PLUS_DOMAIN_SPECS = [
   {
     name: "System",
     description:
-      "Sistema Windows, Portapapeles, Seguridad/Vault y PSeInt (System + Security + Services).",
+      "Telemetría del equipo Windows (CPU, RAM instalada/usable, discos, procesos, servicios), portapapeles, entorno, bóveda DPAPI, política de seguridad y ejecución PSeInt.",
+    starCapabilities: [
+      "sys.telemetry() / sys.processes() / sys.services(filter) — Diagnóstico vivo de Windows",
+      "sys.clipboard() / sys.env() — Portapapeles y variables seguras",
+      "sys.lastErrors() — Últimos fallos capturados en el Flight Recorder",
+    ],
+    executeOneLiner: "await sys.telemetry()",
     hostDomains: ["System", "Security", "Services"],
     studioSubdomains: [],
     simpleActions: [],
@@ -43,7 +63,13 @@ export const PLUS_DOMAIN_SPECS = [
   {
     name: "Web",
     description:
-      "Red, Conexiones, Chrome/Edge CDP nativo (cdp_*) y Hosts/MCP (Network + Hosts + test_connection).",
+      "Automatización nativa de Chrome/Edge vía CDP en perfil aislado (browser.* / cdp_*), peticiones HTTP protegidas contra SSRF, diagnóstico de conectividad y resolución DNS.",
+    starCapabilities: [
+      "browser.launch({ browser: 'chrome' }) -> browser.open(url) -> browser.dom() -> browser.click/fill()",
+      "browser.screenshot() — Captura real del viewport vía CDP con entrega _mcp_images",
+      "web.fetch(url) / web.dnsResolve(host) / web.testConnection(url)",
+    ],
+    executeOneLiner: 'await browser.open("https://example.com")',
     hostDomains: ["Network", "Hosts"],
     studioSubdomains: [],
     simpleActions: Object.keys(SIMPLE_ACTIONS.Web),
@@ -51,7 +77,13 @@ export const PLUS_DOMAIN_SPECS = [
   {
     name: "Code",
     description:
-      "Cloudflare Code Mode: execute (JS async en VM aislado con zalvryx.*, desktop.*, browser.*, state.*, jobs.*), search (.d.ts), describe (.d.ts granular), snippet (macros) y batch.",
+      "Cloudflare Code Mode acelerado en Node.js 24: execute (sandbox node:vm con barrera real de realm, compilación cacheada, parallel/mapLimit/batch/sleep y estado de sesión), search (.d.ts indexado), describe y snippets.",
+    starCapabilities: [
+      "execute({ code }) — Orquesta 5-20 pasos multi-dominio en 1 sola llamada MCP",
+      "parallel(tasks) / mapLimit(items, n, fn) / batch(calls) — Concurrencia controlada",
+      "state.{get,set,keys} + snippets.{save,run,list} — Memoria entre turnos y macros reutilizables",
+    ],
+    executeOneLiner: 'await parallel([() => sys.telemetry(), () => desktop.windows()])',
     hostDomains: [],
     studioSubdomains: [],
     simpleActions: ["execute", "batch", "search", "describe", "snippet"],
@@ -59,7 +91,13 @@ export const PLUS_DOMAIN_SPECS = [
   {
     name: "Blender",
     description:
-      "Suite completa Blender 3D: acciones simples (quick_scene, quick_model, quick_animate, quick_render) y avanzadas en 11 subdominios (Blender, BlenderStudio, Animation, Facial, Characters, Sets, VFX, Lookdev, MeshEdit, Interact, Commercial3D).",
+      "Estudio profesional Blender 5.x HD: pipeline obligatorio de 5 etapas con auto-refinamiento (plan -> blockout -> refine -> lookdev PBR -> auditQuality >= 85), bmesh hard-surface/orgánico, imagen a 3D (relief/silhouette/reference), export GLB/FBX y contact sheet 2x2.",
+    starCapabilities: [
+      "blender.hdBuild(spec, { export_format: 'glb', preview: true }) — Modelo 3D HD multi-parte auditado",
+      "blender.fromImage(imagePath, { mode: 'relief'|'silhouette'|'reference' }) — Imagen a 3D offline",
+      "blender.{plan,blockout,refine,lookdev,auditQuality,inspect,preview,export} — Control quirúrgico por etapa",
+    ],
+    executeOneLiner: 'await blender.hdBuild({ preset: "architectural_lantern" }, { export_format: "glb", preview: true })',
     hostDomains: [],
     studioSubdomains: [
       "Blender",
@@ -81,7 +119,13 @@ export const PLUS_DOMAIN_SPECS = [
   {
     name: "Video",
     description:
-      "Motor de Video Estudio ($0): TimelineProjectV7 + Remotion 4 (11 primitivas) + TTS word-sync + caché SHA-256 + pulse_to_camera + Auto-Foley + BGM -14 LUFS + edición quirúrgica.",
+      "Estudio editorial de video y audio ($0): TimelineProject -> Remotion 4, TTS word-sync, Auto-Foley, mezcla BGM -14 LUFS, síntesis SFX/música y descargas/subtítulos multimedia con yt-dlp + FFmpeg.",
+    starCapabilities: [
+      "video.direct(timeline) / video.run(code) — Producción editorial MP4 con Remotion 4",
+      "video.info(url) / video.subtitles(url) / video.download(url) — Ingesta multimedia yt-dlp",
+      "audio.{sfx,bgm,mix,voice} — Diseño sonoro, locución y masterización a -14 LUFS",
+    ],
+    executeOneLiner: 'await video.info("https://www.youtube.com/watch?v=dQw4w9WgXcQ")',
     hostDomains: ["Creative"],
     studioSubdomains: ["VideoEditor", "VideoFX", "MusicStudio", "TikTokPipeline", "ScreenSim", "MotionWeb"],
     simpleActions: Object.keys(SIMPLE_ACTIONS.Video),
@@ -92,7 +136,13 @@ export const PLUS_DOMAIN_SPECS = [
   {
     name: "RobloxStudio",
     description:
-      "Control unificado de Roblox Studio (15 subdominios) + Pipeline Blender ↔ Roblox Studio (export/import/validate).",
+      "Ingeniería en vivo para Roblox Studio (16 subdominios: instancias, scripts Luau, mundo, terreno, iluminación, UI, física, rigging, playtest) y pipeline directo Blender HD -> Roblox GLB/FBX.",
+    starCapabilities: [
+      "roblox.status() / roblox.execute(luauCode) — Inspección y ejecución Luau en Studio",
+      "roblox.{listInstances,getScript,setScript,playtest} — Edición de scripts y pruebas",
+      "zalvryx.RobloxStudio['Pipeline.import_blender_asset'](...) — Puente Blender HD -> Roblox",
+    ],
+    executeOneLiner: "await roblox.status()",
     hostDomains: [],
     studioSubdomains: [
       "Studio",
@@ -119,7 +169,13 @@ export const PLUS_DOMAIN_SPECS = [
   {
     name: "Guide",
     description:
-      "Guía unificada, buscador de acciones, diagnóstico/auto-reparación (doctor), plugins y recetas listas para usar.",
+      "Mapa vivo de los 9 Mega-Dominios, buscador tokenizado .d.ts, recetas ejecutables, diagnóstico integral de herramientas (doctor), gestión de plugins ESM y Flight Recorder de errores/trazas.",
+    starCapabilities: [
+      "zalvryx.Guide.overview() / recipes() / doctor({ fix: true }) — Mapa completo y auto-reparación",
+      "debug.diagnostics() / debug.trace(traceId) — Flight Recorder de bugs y latencias",
+      "zalvryx.Guide.plugins({ op: 'list'|'reload'|'scaffold' }) — Extensibilidad ESM en caliente",
+    ],
+    executeOneLiner: "await debug.diagnostics({ limit: 10 })",
     hostDomains: [],
     studioSubdomains: [],
     simpleActions: ["overview", "list_domains", "list_actions", "search", "explain", "doctor", "recipes", "plugins", "diagnostics"],

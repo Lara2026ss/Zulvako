@@ -30,21 +30,15 @@ internal static partial class BackgroundDispatcher
         if (Win32.IsTargetWindowElevated(hwnd))
             return new { ok = false, error_code = "UIPI_ELEVATED", error = "Ventana objetivo elevada (UIPI_ELEVATED)." };
 
-        // 1. UIA short-TTL cache, then live UIA refresh
-        var uia = UiaIndexerCache.FindCandidates(hwnd, query, typeFilter, 1, forceRefresh: false);
-        string uiaSource = "uia_cache";
-        if (uia.Count == 0)
+        // 1. Fast UIA cache check first
+        var uiaCached = UiaIndexerCache.FindCandidates(hwnd, query, typeFilter, 1, forceRefresh: false);
+        if (uiaCached.Count > 0)
         {
-            uia = UiaIndexerCache.FindCandidates(hwnd, query, typeFilter, 1, forceRefresh: true);
-            uiaSource = "uia_live";
-        }
-        if (uia.Count > 0)
-        {
-            var c = uia[0];
+            var c = uiaCached[0];
             return new
             {
                 ok = true,
-                backend_used = uiaSource,
+                backend_used = "uia_cache",
                 hwnd = (long)hwnd,
                 query,
                 matched = c.Name,
@@ -55,8 +49,30 @@ internal static partial class BackgroundDispatcher
             };
         }
 
-        // 2. Fast in-memory Windows.Media.Ocr
-        var ocrBox = await WindowsOcrEngine.FindTextBoxAsync(hwnd, query).ConfigureAwait(false);
+        // 2. Simultaneous live UIA refresh + in-memory Windows.Media.Ocr search (accent-insensitive fuzzy)
+        var uiaLiveTask = Task.Run(() => UiaIndexerCache.FindCandidates(hwnd, query, typeFilter, 1, forceRefresh: true));
+        var ocrTask = WindowsOcrEngine.FindTextBoxAsync(hwnd, query);
+        await Task.WhenAll(uiaLiveTask, ocrTask).ConfigureAwait(false);
+
+        var uiaLive = uiaLiveTask.Result;
+        if (uiaLive.Count > 0)
+        {
+            var c = uiaLive[0];
+            return new
+            {
+                ok = true,
+                backend_used = "uia_live",
+                hwnd = (long)hwnd,
+                query,
+                matched = c.Name,
+                @ref = "@" + c.RefId,
+                bbox = new { x = c.X, y = c.Y, width = c.Width, height = c.Height },
+                center = new { x = c.CenterX, y = c.CenterY },
+                elapsed_ms = sw.ElapsedMilliseconds
+            };
+        }
+
+        var ocrBox = ocrTask.Result;
         if (ocrBox != null)
         {
             return new
@@ -502,8 +518,9 @@ internal static partial class BackgroundDispatcher
                 {
                     r = CloseWindow(s);
                 }
-                else if (s["ref"] != null)
+                else if (s["ref"] != null || (s["target"]?.GetValue<string>()?.TrimStart().StartsWith("@") ?? false))
                 {
+                    if (s["ref"] == null) s["ref"] = s["target"]?.DeepClone();
                     s["act"] = op;
                     r = ActOnRef(s, out stepBox);
                 }

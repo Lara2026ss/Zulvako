@@ -114,6 +114,7 @@ const PLUS_PROMPTS = [
 
 export function createZalvryxMcpServer(kernel, options = {}) {
   const isRemote = Boolean(options.isRemote);
+  const clientSource = String(options.source || (isRemote ? "gemini_app" : "antigravity"));
   const toolMode = options.toolMode || (isRemote ? process.env.ZALVRYX_REMOTE_TOOL_MODE || "cloudflare" : undefined);
   const getRemotePolicy = typeof options.remotePolicy === "function" ? options.remotePolicy : () => options.remotePolicy || null;
   const isPaused = typeof options.isPaused === "function" ? options.isPaused : () => Boolean(options.isPaused);
@@ -164,6 +165,7 @@ export function createZalvryxMcpServer(kernel, options = {}) {
     if (!isPulseOwnHud) {
       notifyHudStateBestEffort("thinking", hudLabel, {
         isRemote,
+        source: clientSource,
         icon: hudIcon,
         ttlMs: 65000,
         agents: activeToolCalls,
@@ -190,6 +192,7 @@ export function createZalvryxMcpServer(kernel, options = {}) {
       const ok = envelope?.ok !== false && envelope?.success !== false;
       notifyHudStateBestEffort(ok ? "done" : "error", ok ? "Listo" : "Error", {
         isRemote,
+        source: clientSource,
         icon: getAgentBaseIcon(isRemote),
         stayStandby: isRemote,
         standbyMs: isRemote ? 60000 : 0,

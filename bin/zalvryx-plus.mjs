@@ -5,7 +5,7 @@ import { fileURLToPath } from "node:url";
 import { runCli, runStatus } from "../src/cli/init-cli.mjs";
 import { createUi } from "../src/cli/terminal-ui.mjs";
 import { VERSION } from "../host/src/version.mjs";
-import { callPulseXService, ensurePulseXService } from "../src/plus/pulse-x-domain.mjs";
+import { applyPulseConfigLive, callPulseXService, ensurePulseXService, loadPulseConfig } from "../src/plus/pulse-x-domain.mjs";
 
 const __dirname = path.dirname(fileURLToPath(import.meta.url));
 const ROOT_DIR = path.resolve(__dirname, "..");
@@ -30,7 +30,7 @@ function printHelp(ui) {
   console.log(`                                 --port <N|auto> --public-url --policy --tool-mode --tray --new-pin --json`);
   console.log(`    ${ui.accent("status [--json]")}       Resumen de clientes, Pulse X y entorno.`);
   console.log(`    ${ui.accent("doctor [--fix]")}        Ejecuta diagnóstico de herramientas (Guide.doctor).`);
-  console.log(`    ${ui.accent("pulse <cmd>")}           Controla Pulse X: start | stop | restart | status.`);
+  console.log(`    ${ui.accent("pulse <cmd>")}           Controla Pulse X: on|off|toggle | hud on|off|toggle | sound on|off | start|stop|restart|status.`);
   console.log(`    ${ui.accent("init [flags]")}          Configura clientes MCP (antigravity, claude, cursor, windsurf).`);
   console.log(`    ${ui.accent("bench")}                 Ejecuta benchmarks reproducibles.`);
   console.log(`    ${ui.accent("audit")}                 Ejecuta audit:all completo.`);
@@ -65,8 +65,53 @@ async function main() {
   }
 
   if (cmd === "pulse") {
-    const sub = rest[0] || "status";
+    const sub = (rest[0] || "status").toLowerCase();
+    const arg2 = (rest[1] || "").toLowerCase();
+
+    if (sub === "on" || sub === "off" || sub === "toggle") {
+      const cur = loadPulseConfig();
+      const targetOn = sub === "toggle" ? !cur.pulse_x_enabled : sub === "on";
+      const applied = await applyPulseConfigLive(
+        { pulse_x_enabled: targetOn, hud_enabled: targetOn, show_feedback: targetOn },
+        { stopDaemonWhenDisabled: !targetOn, startDaemonWhenEnabled: targetOn }
+      );
+      console.log(
+        isJson
+          ? JSON.stringify(applied, null, 2)
+          : `${ui.badge(targetOn ? "ON" : "OFF")} Pulse X ${targetOn ? "activado (daemon + HUD 3D listos)" : "desactivado (daemon detenido, 0% CPU)"}`
+      );
+      return;
+    }
+
+    if (sub === "hud") {
+      const cur = loadPulseConfig();
+      const targetHud = arg2 === "on" ? true : arg2 === "off" ? false : !cur.hud_enabled;
+      const applied = await applyPulseConfigLive(
+        { hud_enabled: targetHud, ...(targetHud ? { pulse_x_enabled: true } : {}), show_feedback: targetHud },
+        { startDaemonWhenEnabled: targetHud }
+      );
+      console.log(
+        isJson
+          ? JSON.stringify(applied, null, 2)
+          : `${ui.badge(targetHud ? "HUD ON" : "HUD OFF")} Pulse X HUD 3D ${targetHud ? `activado (${applied.config.hud_hotkey})` : "oculto"}`
+      );
+      return;
+    }
+
+    if (sub === "sound") {
+      const cur = loadPulseConfig();
+      const targetSnd = arg2 === "on" ? true : arg2 === "off" ? false : !cur.hud_sound_enabled;
+      const applied = await applyPulseConfigLive({ hud_sound_enabled: targetSnd });
+      console.log(
+        isJson
+          ? JSON.stringify(applied, null, 2)
+          : `${ui.badge(targetSnd ? "SOUND ON" : "MUTE")} Sonido HUD ${targetSnd ? "activado" : "silenciado"}`
+      );
+      return;
+    }
+
     if (sub === "start") {
+      await applyPulseConfigLive({ pulse_x_enabled: true });
       const st = await ensurePulseXService();
       console.log(isJson ? JSON.stringify(st, null, 2) : `${ui.badge("OK")} Pulse X activo v${st.version} (${st.capture_mode_default || "auto"})`);
       return;
@@ -83,8 +128,13 @@ async function main() {
       console.log(isJson ? JSON.stringify(st, null, 2) : `${ui.badge("OK")} Pulse X reiniciado v${st.version}`);
       return;
     }
-    const st = await callPulseXService("/health", {}, 1500).catch(() => null);
-    console.log(isJson ? JSON.stringify({ ok: Boolean(st?.ok), service: st }) : `${st?.ok ? ui.badge("ACTIVO") : ui.badge("OFFLINE")} Pulse X ${st?.ok ? `v${st.version}` : "(apagado)"}`);
+    const cfg = loadPulseConfig();
+    const st = cfg.pulse_x_enabled ? await callPulseXService("/health", {}, 1500).catch(() => null) : null;
+    console.log(
+      isJson
+        ? JSON.stringify({ ok: Boolean(st?.ok), config: cfg, service: st }, null, 2)
+        : `${st?.ok ? ui.badge("ACTIVO") : ui.badge("OFFLINE")} Pulse X ${st?.ok ? `v${st.version}` : "(apagado)"} · HUD=${cfg.hud_enabled ? "on" : "off"} · Sound=${cfg.hud_sound_enabled ? "on" : "off"} · Hotkey=${cfg.hud_hotkey}`
+    );
     return;
   }
 

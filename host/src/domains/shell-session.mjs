@@ -7,9 +7,11 @@ import { assessCriticalShellCommand, buildSandboxedEnv, redactString, validateSh
 
 const MAX_OUTPUT_CHARS = 65_536;
 const DEFAULT_IDLE_TTL_MS = 10 * 60_000;
+export const DEFAULT_WARM_SESSION_NAME = "default_session";
 const sessions = new Map();
 let cachedPwshProbe = null;
 let exitHookRegistered = false;
+let prewarmTimer = null;
 
 export function clipAndRedactWithMeta(raw) {
   const txt = Buffer.isBuffer(raw) ? raw.toString("utf8") : String(raw || "");
@@ -123,12 +125,13 @@ const SESSION_INIT_SCRIPT = [
 ].join("; ") + "\r\n";
 
 class PersistentShellSession {
-  constructor(name, { shell = "auto", idleTtlMs = DEFAULT_IDLE_TTL_MS, cwd = null, env = null } = {}) {
+  constructor(name, { shell = "auto", idleTtlMs = DEFAULT_IDLE_TTL_MS, cwd = null, env = null, isolateCwd = false } = {}) {
     this.name = String(name || "default");
     this.requestedShell = shell;
     this.idleTtlMs = Math.max(5_000, Number(idleTtlMs) || DEFAULT_IDLE_TTL_MS);
     this.initialCwd = cwd || null;
     this.envExtra = env || null;
+    this.isolateCwd = Boolean(isolateCwd);
     this.proc = null;
     this.shellInfo = null;
     this.queue = Promise.resolve();
@@ -137,6 +140,21 @@ class PersistentShellSession {
     this.commandCount = 0;
     this.destroyed = false;
     this.currentCwd = cwd || process.cwd();
+  }
+
+  _unrefProcessHandles() {
+    if (!this.proc) return;
+    this.proc.unref?.();
+    this.proc.stdin?.unref?.();
+    this.proc.stdout?.unref?.();
+    this.proc.stderr?.unref?.();
+  }
+
+  _refProcessHandles() {
+    if (!this.proc) return;
+    this.proc.ref?.();
+    this.proc.stdout?.ref?.();
+    this.proc.stderr?.ref?.();
   }
 
   _resetIdleTimer() {
@@ -172,6 +190,7 @@ class PersistentShellSession {
       this.proc = null;
     });
     this.proc.stdin.write(SESSION_INIT_SCRIPT);
+    this._unrefProcessHandles();
     this._resetIdleTimer();
   }
 
@@ -197,7 +216,17 @@ class PersistentShellSession {
       });
     }
 
-    const task = this.queue.then(() => this._runInternal(cmd, { cwd, timeoutMs, signal, tail, grep }));
+    const task = this.queue.then(async () => {
+      try {
+        return await this._runInternal(cmd, { cwd, timeoutMs, signal, tail, grep });
+      } catch (err) {
+        // Auto-recover once if warm session process died while idle before executing
+        if (!signal?.aborted && !this.destroyed && String(err?.message || "").includes("terminó inesperadamente") && !this.proc) {
+          return this._runInternal(cmd, { cwd, timeoutMs, signal, tail, grep });
+        }
+        throw err;
+      }
+    });
     // Keep queue moving even if one command rejects
     this.queue = task.catch(() => {});
     return task;
@@ -238,6 +267,7 @@ class PersistentShellSession {
         proc.stderr.off("data", onStderr);
         proc.off("exit", onExit);
         if (signal && onAbort) signal.removeEventListener("abort", onAbort);
+        this._unrefProcessHandles();
       };
 
       const finish = () => {
@@ -330,6 +360,7 @@ class PersistentShellSession {
       }, timeoutMs);
       timer.unref?.();
 
+      this._refProcessHandles();
       proc.stdout.on("data", onStdout);
       proc.stderr.on("data", onStderr);
       proc.on("exit", onExit);
@@ -341,10 +372,17 @@ class PersistentShellSession {
         signal.addEventListener("abort", onAbort, { once: true });
       }
 
-      const cwdPrefix = cwd ? `Set-Location -LiteralPath '${String(cwd).replace(/'/g, "''")}'; ` : "";
-      const fullCmd = cwdPrefix + cmd;
+      const targetCwd = this.isolateCwd ? (cwd || process.cwd()) : cwd;
+      const escapedCwd = targetCwd ? String(targetCwd).replace(/'/g, "''") : "";
+      let fullCmd = cmd;
+      if (this.isolateCwd && escapedCwd) {
+        fullCmd = `$__zlv_prev_cwd = (Get-Location).Path; Set-Location -LiteralPath '${escapedCwd}'; try {\n${cmd}\n} finally { $__zlv_exec_cwd = (Get-Location).Path; try { Set-Location -LiteralPath $__zlv_prev_cwd } catch {} }`;
+      } else if (escapedCwd) {
+        fullCmd = `Set-Location -LiteralPath '${escapedCwd}'; ${cmd}`;
+      }
       const b64 = Buffer.from(fullCmd, "utf8").toString("base64");
-      const payload = `$global:LASTEXITCODE = 0; try { . ([scriptblock]::Create([Text.Encoding]::UTF8.GetString([Convert]::FromBase64String('${b64}')))); $__zlv_ok = $?; $__zlv_code = if ($global:LASTEXITCODE -is [int] -and $global:LASTEXITCODE -ne 0) { $global:LASTEXITCODE } elseif (-not $__zlv_ok) { 1 } else { 0 } } catch { [Console]::Error.WriteLine($_.Exception.Message); $__zlv_code = 1 }; [Console]::Error.WriteLine('${endErrMarker}'); [Console]::Out.WriteLine("${endOutPrefix}$__zlv_code|$((Get-Location).Path)"); [Console]::Out.Flush(); [Console]::Error.Flush()\r\n`;
+      const cwdExpr = this.isolateCwd && escapedCwd ? "$(if ($__zlv_exec_cwd) { $__zlv_exec_cwd } else { (Get-Location).Path })" : "$((Get-Location).Path)";
+      const payload = `$global:LASTEXITCODE = 0; $__zlv_exec_cwd = $null; try { . ([scriptblock]::Create([Text.Encoding]::UTF8.GetString([Convert]::FromBase64String('${b64}')))); $__zlv_ok = $?; $__zlv_code = if ($global:LASTEXITCODE -is [int] -and $global:LASTEXITCODE -ne 0) { $global:LASTEXITCODE } elseif (-not $__zlv_ok) { 1 } else { 0 } } catch { [Console]::Error.WriteLine($_.Exception.Message); $__zlv_code = 1 }; [Console]::Error.WriteLine('${endErrMarker}'); [Console]::Out.WriteLine("${endOutPrefix}$__zlv_code|${cwdExpr}"); [Console]::Out.Flush(); [Console]::Error.Flush()\r\n`;
 
       try {
         proc.stdin.write(payload, "utf8");
@@ -419,6 +457,10 @@ export function closeShellSession(name = "default") {
 }
 
 export function closeAllShellSessions() {
+  if (prewarmTimer) {
+    clearTimeout(prewarmTimer);
+    prewarmTimer = null;
+  }
   let count = 0;
   for (const [, s] of sessions.entries()) {
     s.close();
@@ -430,4 +472,29 @@ export function closeAllShellSessions() {
 
 export function listShellSessions() {
   return [...sessions.values()].map((s) => s.info());
+}
+
+export async function prewarmDefaultShellSession({ shell = "auto", cwd = null } = {}) {
+  const sess = getOrCreateShellSession(DEFAULT_WARM_SESSION_NAME, {
+    shell,
+    cwd,
+    isolateCwd: true,
+  });
+  if (sess.commandCount > 0 && sess.proc && sess.proc.exitCode === null) {
+    return sess.info();
+  }
+  await sess.run("$null", { timeoutMs: 12_000 });
+  return sess.info();
+}
+
+export function scheduleShellPrewarm({ delayMs = 45, shell = "auto" } = {}) {
+  if (process.env.ZALVRYX_NO_SHELL_PREWARM === "1") return;
+  const existing = sessions.get(DEFAULT_WARM_SESSION_NAME);
+  if (existing && !existing.destroyed && existing.proc) return;
+  if (prewarmTimer) return;
+  prewarmTimer = setTimeout(() => {
+    prewarmTimer = null;
+    prewarmDefaultShellSession({ shell }).catch(() => {});
+  }, Math.max(5, Number(delayMs) || 45));
+  prewarmTimer.unref?.();
 }

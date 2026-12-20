@@ -2,6 +2,7 @@ using System;
 using System.Collections.Concurrent;
 using System.Collections.Generic;
 using System.Diagnostics;
+using System.Globalization;
 using System.Text;
 using System.Text.Json.Nodes;
 using System.Threading;
@@ -89,6 +90,67 @@ internal static class UiaIndexerCache
                 return entry.Items.Find(x => x.RefId == refId);
         }
         return null;
+    }
+
+    public static void RegisterSnapshotItems(long hwndKey, List<CachedSnapItem> items)
+    {
+        if (items == null) return;
+        lock (CacheLock)
+        {
+            LastSnapshotsOrder.Remove(hwndKey);
+            LastSnapshotsOrder.AddLast(hwndKey);
+            LastSnapshots[hwndKey] = items;
+            while (LastSnapshotsOrder.Count > MaxCachedWindows)
+            {
+                long oldest = LastSnapshotsOrder.First!.Value;
+                LastSnapshotsOrder.RemoveFirst();
+                LastSnapshots.Remove(oldest);
+            }
+        }
+    }
+
+    public static string NormalizeMatchText(string input)
+    {
+        if (string.IsNullOrWhiteSpace(input)) return "";
+        string formD = input.Trim().Normalize(NormalizationForm.FormD);
+        var sb = new StringBuilder(formD.Length);
+        bool lastSpace = false;
+        foreach (char ch in formD)
+        {
+            var cat = CharUnicodeInfo.GetUnicodeCategory(ch);
+            if (cat == UnicodeCategory.NonSpacingMark) continue;
+            if (char.IsWhiteSpace(ch))
+            {
+                if (!lastSpace) { sb.Append(' '); lastSpace = true; }
+            }
+            else
+            {
+                sb.Append(char.ToLowerInvariant(ch));
+                lastSpace = false;
+            }
+        }
+        return sb.ToString().Trim();
+    }
+
+    private static int LevenshteinDist(string a, string b)
+    {
+        if (a == b) return 0;
+        if (a.Length == 0) return b.Length;
+        if (b.Length == 0) return a.Length;
+        var prev = new int[b.Length + 1];
+        var curr = new int[b.Length + 1];
+        for (int j = 0; j <= b.Length; j++) prev[j] = j;
+        for (int i = 1; i <= a.Length; i++)
+        {
+            curr[0] = i;
+            for (int j = 1; j <= b.Length; j++)
+            {
+                int cost = a[i - 1] == b[j - 1] ? 0 : 1;
+                curr[j] = Math.Min(Math.Min(curr[j - 1] + 1, prev[j] + 1), prev[j - 1] + cost);
+            }
+            (prev, curr) = (curr, prev);
+        }
+        return prev[b.Length];
     }
 
     public static List<Dictionary<string, object>> ListWindows(string titleFilter = "", bool includeHud = false)
@@ -264,26 +326,46 @@ internal static class UiaIndexerCache
 
     public static List<CachedSnapItem> FindCandidates(IntPtr hwnd, string query, string typeFilter = "", int topN = 3, bool forceRefresh = true)
     {
-        var (_, items, _) = GetIndexedItems(hwnd, 150, forceRefresh);
-        string q = (query ?? "").Trim().ToLowerInvariant();
-        string tf = (typeFilter ?? "").Trim().ToLowerInvariant();
+        var (_, items, _) = GetIndexedItems(hwnd, 160, forceRefresh);
+        var combined = new List<CachedSnapItem>(items);
+        lock (CacheLock)
+        {
+            if (LastSnapshots.TryGetValue((long)hwnd, out var lastSnap))
+            {
+                foreach (var ls in lastSnap)
+                {
+                    if (ls.Element == null) // include ocr_only elements registered by /understand!
+                        combined.Add(ls);
+                }
+            }
+        }
+
+        string q = NormalizeMatchText(query);
+        string tf = NormalizeMatchText(typeFilter);
 
         var scored = new List<(int score, CachedSnapItem item)>();
-        foreach (var it in items)
+        foreach (var it in combined)
         {
-            if (!string.IsNullOrEmpty(tf) && !it.Type.ToLowerInvariant().Contains(tf)) continue;
+            if (!string.IsNullOrEmpty(tf) && !NormalizeMatchText(it.Type).Contains(tf)) continue;
             if (string.IsNullOrEmpty(q))
             {
                 scored.Add((1, it));
                 continue;
             }
-            string nm = it.Name.ToLowerInvariant();
-            string id = it.Id.ToLowerInvariant();
+            string nm = NormalizeMatchText(it.Name);
+            string id = NormalizeMatchText(it.Id);
+            string val = NormalizeMatchText(it.Value);
             int score = 0;
             if (id == q || nm == q) score = 100;
-            else if (id.StartsWith(q) || nm.StartsWith(q)) score = 70;
-            else if (nm.Contains(q) || id.Contains(q)) score = 45;
-            else if (it.Value.ToLowerInvariant().Contains(q)) score = 25;
+            else if (id.StartsWith(q) || nm.StartsWith(q)) score = 75;
+            else if (nm.Contains(q) || id.Contains(q)) score = 52;
+            else if (val.Contains(q)) score = 30;
+            else if (q.Length >= 4 && nm.Length >= 3 && Math.Abs(nm.Length - q.Length) <= 2)
+            {
+                int dist = LevenshteinDist(nm, q);
+                int maxDist = q.Length >= 7 ? 2 : 1;
+                if (dist <= maxDist) score = 40 - dist * 8;
+            }
             if (score > 0) scored.Add((score, it));
         }
 

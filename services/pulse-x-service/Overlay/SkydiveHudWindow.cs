@@ -23,9 +23,10 @@ namespace ZalvryxPulseX.Overlay;
 internal sealed partial class SkydiveHudWindow : IDisposable
 {
     private const uint WM_RUN_UI = Win32.WM_APP + 1;
-    private const double SpawnDurationMs = 520.0;
-    private const double MorphDurationMs = 620.0;
-    private const double DetransformDurationMs = 680.0;
+    private const int HOTKEY_ID_HUD_TOGGLE = 0x5A33;
+    private const double SpawnDurationMs = 540.0;
+    private const double MorphDurationMs = 640.0;
+    private const double DetransformDurationMs = 700.0;
     private const double FadeoutDurationMs = 360.0;
 
     private IntPtr _hwnd = IntPtr.Zero;
@@ -79,6 +80,13 @@ internal sealed partial class SkydiveHudWindow : IDisposable
     private int _originX;
     private int _originY;
     private bool _displayAffinityApplied;
+    private bool _hotkeyRegistered;
+    private string _registeredHotkeySpec = "";
+    private float _springScale = 1.0f;
+    private float _springVel = 0.0f;
+    private float _springTilt = 0.0f;
+    private float _springTiltVel = 0.0f;
+    private DateTime _lastTickUtc = DateTime.UtcNow;
 
     public bool DisplayAffinityApplied => _displayAffinityApplied;
     public bool IsRecording { get { lock (_stateLock) return _recordingActive; } }
@@ -125,9 +133,11 @@ internal sealed partial class SkydiveHudWindow : IDisposable
                 // Keep HUD completely invisible to screenshots/screen capture (anti-feedback)
                 _displayAffinityApplied = Win32.SetWindowDisplayAffinity(_hwnd, Win32.WDA_EXCLUDEFROMCAPTURE);
                 ResolveTargetMonitor(IntPtr.Zero);
+                RegisterConfiguredHotkey(PulseConfigManager.Load().HudHotkey);
             }
 
-            _animTimer = new SWF.Timer { Interval = 18 }; // ~55 FPS only while visible
+            var initCfg = PulseConfigManager.Load();
+            _animTimer = new SWF.Timer { Interval = initCfg.HudAnimationQuality == "balanced" ? 24 : 16 }; // 60 FPS ultra / 42 FPS balanced (only while visible)
             _animTimer.Tick += (_, _) => OnTick();
         }
         catch { }
@@ -149,28 +159,13 @@ internal sealed partial class SkydiveHudWindow : IDisposable
             DrainUiQueue();
             return IntPtr.Zero;
         }
-        return Win32.DefWindowProc(hWnd, msg, wParam, lParam);
-    }
-
-    private void ResolveTargetMonitor(IntPtr targetHwnd)
-    {
-        try
+        if (msg == Win32.WM_HOTKEY && wParam.ToInt32() == HOTKEY_ID_HUD_TOGGLE)
         {
-            var screen = targetHwnd != IntPtr.Zero ? SWF.Screen.FromHandle(targetHwnd) : SWF.Screen.PrimaryScreen;
-            var wa = screen.WorkingArea;
-            _dpiScale = 1.0f;
-            try
-            {
-                uint dpi = Win32.GetDpiForWindow(targetHwnd != IntPtr.Zero ? targetHwnd : _hwnd);
-                if (dpi >= 96) _dpiScale = Math.Clamp(dpi / 96f, 1.0f, 2.0f);
-            }
-            catch { }
-            int cw = (int)(HudLayoutEngine.BaseCanvasW * _dpiScale);
-            var pos = HudLayoutEngine.ClampTopCenterToWorkArea(wa, cw, (int)(8 * _dpiScale));
-            _originX = pos.X;
-            _originY = pos.Y;
+            var next = PulseConfigManager.Update(new System.Text.Json.Nodes.JsonObject { ["toggle"] = true });
+            ApplyConfig(next, showFeedback: true);
+            return IntPtr.Zero;
         }
-        catch { }
+        return Win32.DefWindowProc(hWnd, msg, wParam, lParam);
     }
 
     private void DrainUiQueue()
@@ -200,6 +195,8 @@ internal sealed partial class SkydiveHudWindow : IDisposable
         _prevIconKind = _iconKind;
         _iconKind = target;
         _morphStartUtc = now;
+        _springVel += 2.6f;
+        _springTiltVel += returningToGemini ? -68f : 76f;
         _lifecycle = returningToGemini ? HudLifecycleState.MorphingToGemini : HudLifecycleState.MorphingToTarget;
 
         if ((now - _lastMorphSfxUtc).TotalMilliseconds >= 160)
@@ -217,6 +214,7 @@ internal sealed partial class SkydiveHudWindow : IDisposable
 
     public void BeginTask(string taskLabel, bool isRemote = false, IntPtr targetHwnd = default)
     {
+        if (!IsHudAllowedNow()) return;
         EnsureStarted();
         InvokeUi(() =>
         {
@@ -284,6 +282,7 @@ internal sealed partial class SkydiveHudWindow : IDisposable
 
     public void SetLiveState(bool live)
     {
+        if (live && !IsHudAllowedNow()) return;
         EnsureStarted();
         InvokeUi(() =>
         {
@@ -367,7 +366,11 @@ internal sealed partial class SkydiveHudWindow : IDisposable
                     if (_phase != "idle") BeginDetransform(DateTime.UtcNow);
                 }
             });
-            return new { ok = true, state = "idle", icons_3d = Hud3DIconRenderer.Loaded3DIconCount };
+            return new { ok = true, state = "idle", icons_3d = Hud3DIconRenderer.Loaded3DIconCount, strips_3d = Hud3DIconRenderer.Loaded3DStripCount };
+        }
+        if (!IsHudAllowedNow())
+        {
+            return new { ok = true, state = "disabled_by_user", hud_enabled = false, icons_3d = Hud3DIconRenderer.Loaded3DIconCount, strips_3d = Hud3DIconRenderer.Loaded3DStripCount };
         }
 
         InvokeUi(() =>
@@ -399,6 +402,10 @@ internal sealed partial class SkydiveHudWindow : IDisposable
                     _taskStartUtc = now;
                     _animOriginUtc = now;
                     _curAlpha = 0.05f;
+                    _springScale = 0.72f;
+                    _springVel = 3.4f;
+                    _springTilt = -8f;
+                    _springTiltVel = 55f;
                     _phase = "enter";
                     _lifecycle = HudLifecycleState.Spawning;
                     PlaySfx("spawn", 0.58f, 200);
@@ -425,47 +432,6 @@ internal sealed partial class SkydiveHudWindow : IDisposable
             icons_3d = Hud3DIconRenderer.Loaded3DIconCount,
             wda_exclude_capture = _displayAffinityApplied,
         };
-    }
-
-    public void Clear()
-    {
-        InvokeUi(() =>
-        {
-            lock (_stateLock)
-            {
-                _liveActive = false;
-                _recordingActive = false;
-                _drawerOpen = false;
-                _phase = "idle";
-                _lifecycle = HudLifecycleState.Hidden;
-                _curAlpha = 0f;
-                _animTimer?.Stop();
-                Win32.ShowWindow(_hwnd, 0);
-                HudAudioMixer.StopLoop();
-            }
-        });
-    }
-
-    public object GetStatusSnapshot()
-    {
-        lock (_stateLock)
-        {
-            return new
-            {
-                ok = true,
-                visible = _phase != "idle",
-                phase = _phase,
-                lifecycle = _lifecycle.ToString(),
-                state = _hudState,
-                icon = _iconKind,
-                icons_3d_loaded = Hud3DIconRenderer.Loaded3DIconCount,
-                source = _agentSource,
-                is_remote = _isRemote,
-                drawer_open = _drawerOpen,
-                label = _taskLabel,
-                wda_exclude_capture = true,
-            };
-        }
     }
 
     private void BeginDetransform(DateTime now)
@@ -498,6 +464,30 @@ internal sealed partial class SkydiveHudWindow : IDisposable
             }
 
             var now = DateTime.UtcNow;
+            var cfg = PulseConfigManager.Load();
+            if (!cfg.HudEnabled || !cfg.PulseXEnabled)
+            {
+                _phase = "idle";
+                _lifecycle = HudLifecycleState.Hidden;
+                _curAlpha = 0f;
+                _animTimer?.Stop();
+                Win32.ShowWindow(_hwnd, 0);
+                HudAudioMixer.StopLoop();
+                return;
+            }
+
+            float dt = (float)Math.Clamp((now - _lastTickUtc).TotalSeconds, 0.004, 0.050);
+            _lastTickUtc = now;
+
+            // Damped harmonic spring oscillator for jelly/3D bounce & tilt
+            float scaleForce = (1.0f - _springScale) * 185f - _springVel * 16.5f;
+            _springVel += scaleForce * dt;
+            _springScale += _springVel * dt;
+
+            float tiltForce = (0.0f - _springTilt) * 140f - _springTiltVel * 14.0f;
+            _springTiltVel += tiltForce * dt;
+            _springTilt += _springTiltVel * dt;
+
             double animSec = (now - _animOriginUtc).TotalSeconds;
             double phaseMs = (now - _phaseStartUtc).TotalMilliseconds;
             double morphT = (now - _morphStartUtc).TotalMilliseconds / MorphDurationMs;
@@ -621,10 +611,12 @@ internal sealed partial class SkydiveHudWindow : IDisposable
             _curW += (targetW - _curW) * 0.24f;
             _curH += (targetH - _curH) * 0.24f;
 
+            bool ultra = PulseConfigManager.Load().HudAnimationQuality != "balanced";
             Hud3DIconRenderer.DrawIconWithMorph(
-                g, cx, cy, 56f, _curAlpha, animSec,
+                g, cx, cy, 58f, _curAlpha, animSec,
                 _iconKind, _prevIconKind, morphT,
-                _isHovered, isSpawning, spawnT);
+                _isHovered, isSpawning, spawnT,
+                _springScale, _springTilt, ultra);
 
             if (_pillAlpha > 0.02f)
             {
@@ -641,12 +633,6 @@ internal sealed partial class SkydiveHudWindow : IDisposable
         HudAssets.PresentLayeredBitmap(_hwnd, bmp, _originX, _originY);
     }
 
-    private static string TruncateLabel(string label, int max = 36)
-    {
-        string s = (label ?? "Pulse X").Trim();
-        return s.Length <= max ? s : s[..(max - 3)] + "...";
-    }
-
     public void Dispose()
     {
         if (_disposed) return;
@@ -656,7 +642,11 @@ internal sealed partial class SkydiveHudWindow : IDisposable
             _animTimer?.Stop();
             _animTimer?.Dispose();
             HudAudioMixer.Shutdown();
-            if (_hwnd != IntPtr.Zero) Win32.DestroyWindow(_hwnd);
+            if (_hwnd != IntPtr.Zero)
+            {
+                if (_hotkeyRegistered) { try { Win32.UnregisterHotKey(_hwnd, HOTKEY_ID_HUD_TOGGLE); } catch { } }
+                Win32.DestroyWindow(_hwnd);
+            }
         }
         catch { }
         _ready.Dispose();

@@ -41,6 +41,8 @@ internal static class HudLayoutEngine
             return Color.FromArgb(244, 63, 94); // rose
         if (k is "audio" or "audio_music" or "music")
             return Color.FromArgb(168, 85, 247); // violet
+        if (k is "system")
+            return Color.FromArgb(14, 165, 233); // azure
         if (k is "settings" or "tool" or "search")
             return Color.FromArgb(139, 92, 246); // indigo-violet
         return Color.FromArgb(66, 133, 244); // Official Google Gemini Blue
@@ -69,7 +71,7 @@ internal static class HudLayoutEngine
             "audio" or "audio_music" or "music" => "sfx_audio",
             "roblox" => "sfx_roblox",
             "search" => "sfx_search",
-            "settings" => "sfx_settings",
+            "settings" or "system" => "sfx_settings",
             "vision_camera" => "sfx_camera",
             "gemini_star" => "sfx_gemini",
             "terminal" => "sfx_terminal",

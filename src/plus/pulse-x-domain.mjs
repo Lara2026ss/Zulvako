@@ -36,6 +36,126 @@ function getTokenPath() {
   return path.join(localApp, "ZalvryxHost", "security", `pulsex_${PULSE_X_PORT}.token`);
 }
 
+export function getPulseConfigPath() {
+  if (process.env.ZALVRYX_PULSE_CONFIG_PATH && process.env.ZALVRYX_PULSE_CONFIG_PATH.trim()) {
+    return path.resolve(process.env.ZALVRYX_PULSE_CONFIG_PATH.trim());
+  }
+  const localApp = process.env.LOCALAPPDATA || path.join(os.homedir(), "AppData", "Local");
+  return path.join(localApp, "ZalvryxHost", "pulse-config.json");
+}
+
+export function loadPulseConfig() {
+  const defaults = {
+    pulse_x_enabled: true,
+    hud_enabled: true,
+    hud_sound_enabled: true,
+    hud_animation_quality: "ultra",
+    hud_hotkey: "Ctrl+Alt+Shift+P",
+    updated_at: null,
+  };
+  const hudEnv = String(process.env.ZALVRYX_PULSE_HUD || "").trim().toLowerCase();
+  if (hudEnv === "off" || hudEnv === "0" || hudEnv === "false") defaults.hud_enabled = false;
+  if (String(process.env.ZALVRYX_PULSE_HUD_MUTE || "").trim() === "1") defaults.hud_sound_enabled = false;
+
+  const p = getPulseConfigPath();
+  try {
+    if (fs.existsSync(p)) {
+      const raw = JSON.parse(fs.readFileSync(p, "utf8"));
+      return {
+        pulse_x_enabled: typeof raw.pulse_x_enabled === "boolean" ? raw.pulse_x_enabled : defaults.pulse_x_enabled,
+        hud_enabled: typeof raw.hud_enabled === "boolean" ? raw.hud_enabled : defaults.hud_enabled,
+        hud_sound_enabled: typeof raw.hud_sound_enabled === "boolean" ? raw.hud_sound_enabled : defaults.hud_sound_enabled,
+        hud_animation_quality: raw.hud_animation_quality === "balanced" ? "balanced" : "ultra",
+        hud_hotkey: typeof raw.hud_hotkey === "string" && raw.hud_hotkey.trim() ? raw.hud_hotkey.trim() : defaults.hud_hotkey,
+        updated_at: raw.updated_at || null,
+        config_path: p,
+      };
+    }
+  } catch {
+    // ignore corrupted config and use safe defaults
+  }
+  return { ...defaults, config_path: p };
+}
+
+export function savePulseConfig(patch = {}) {
+  const cur = loadPulseConfig();
+  const next = {
+    pulse_x_enabled: cur.pulse_x_enabled,
+    hud_enabled: cur.hud_enabled,
+    hud_sound_enabled: cur.hud_sound_enabled,
+    hud_animation_quality: cur.hud_animation_quality,
+    hud_hotkey: cur.hud_hotkey,
+    updated_at: new Date().toISOString(),
+  };
+
+  if (patch.toggle === true) next.hud_enabled = !next.hud_enabled;
+  if (patch.toggle_pulse === true) next.pulse_x_enabled = !next.pulse_x_enabled;
+  if (patch.toggle_sound === true) next.hud_sound_enabled = !next.hud_sound_enabled;
+
+  const mode = String(patch.op || patch.state || "").trim().toLowerCase();
+  if (mode === "on") {
+    next.pulse_x_enabled = true;
+    next.hud_enabled = true;
+  } else if (mode === "off") {
+    next.hud_enabled = false;
+  } else if (mode === "toggle") {
+    next.hud_enabled = !next.hud_enabled;
+  }
+
+  if (typeof patch.pulse_x_enabled === "boolean") next.pulse_x_enabled = patch.pulse_x_enabled;
+  if (typeof patch.enabled === "boolean" && typeof patch.hud_enabled !== "boolean" && typeof patch.pulse_x_enabled !== "boolean") {
+    next.hud_enabled = patch.enabled;
+    if (patch.enabled) next.pulse_x_enabled = true;
+  }
+  if (typeof patch.hud_enabled === "boolean") next.hud_enabled = patch.hud_enabled;
+  if (typeof patch.hud_sound_enabled === "boolean") next.hud_sound_enabled = patch.hud_sound_enabled;
+  if (typeof patch.sound === "boolean") next.hud_sound_enabled = patch.sound;
+  const q = String(patch.hud_animation_quality || patch.quality || "").trim().toLowerCase();
+  if (q === "ultra" || q === "balanced") next.hud_animation_quality = q;
+  if (typeof patch.hud_hotkey === "string" && patch.hud_hotkey.trim()) next.hud_hotkey = patch.hud_hotkey.trim();
+
+  const p = getPulseConfigPath();
+  fs.mkdirSync(path.dirname(p), { recursive: true });
+  const tmp = `${p}.tmp`;
+  fs.writeFileSync(tmp, JSON.stringify(next, null, 2), "utf8");
+  fs.renameSync(tmp, p);
+  return { ...next, config_path: p };
+}
+
+export async function applyPulseConfigLive(patch = {}, { stopDaemonWhenDisabled = false, startDaemonWhenEnabled = false } = {}) {
+  const saved = savePulseConfig(patch);
+  if (!saved.pulse_x_enabled && stopDaemonWhenDisabled) {
+    const alive = await pingPulseX(250);
+    if (alive) {
+      await fetch(`${PULSE_X_URL}/shutdown`, {
+        method: "POST",
+        headers: { "X-Pulse-Token": readPulseToken() },
+      }).catch(() => {});
+    }
+    return { ok: true, daemon_running: false, config: saved };
+  }
+  if (saved.pulse_x_enabled && startDaemonWhenEnabled) {
+    await ensurePulseXService().catch(() => null);
+  }
+  const alive = await pingPulseX(250);
+  if (alive) {
+    const token = readPulseToken();
+    await fetch(`${PULSE_X_URL}/config`, {
+      method: "POST",
+      headers: { "Content-Type": "application/json", "X-Pulse-Token": token },
+      body: JSON.stringify({
+        pulse_x_enabled: saved.pulse_x_enabled,
+        hud_enabled: saved.hud_enabled,
+        hud_sound_enabled: saved.hud_sound_enabled,
+        hud_animation_quality: saved.hud_animation_quality,
+        hud_hotkey: saved.hud_hotkey,
+        show_feedback: Boolean(patch.show_feedback),
+      }),
+    }).catch(() => {});
+  }
+  return { ok: true, daemon_running: Boolean(alive), config: saved };
+}
+
 function readPulseToken() {
   try {
     const p = getTokenPath();
@@ -108,21 +228,23 @@ export async function ensurePulseXService() {
   throw new Error("Timeout iniciando ZalvryxPulseX en 127.0.0.1:" + PULSE_X_PORT);
 }
 
-export async function notifyHudStateBestEffort(state, label, { isRemote = false, hwnd = 0, ttlMs = 15000, icon = "", agents = 1, pillHidden = null, stayStandby = null, standbyMs = null, ensureRunning = false } = {}) {
+export async function notifyHudStateBestEffort(state, label, { isRemote = false, source = "", hwnd = 0, ttlMs = 15000, icon = "", agents = 1, pillHidden = null, stayStandby = null, standbyMs = null, ensureRunning = false, steps = null, thoughts = null } = {}) {
   const hudEnv = String(process.env.ZALVRYX_PULSE_HUD || "auto").trim().toLowerCase();
   if (hudEnv === "off" || hudEnv === "0" || hudEnv === "false") return;
+  const cfg = loadPulseConfig();
+  if (!cfg.pulse_x_enabled || !cfg.hud_enabled) return;
   try {
-    if (hudEnv === "always" || ensureRunning) {
-      await ensurePulseXService().catch(() => null);
-    } else {
-      const alive = await pingPulseX(120);
-      if (!alive) return;
+    let alive = await pingPulseX(120);
+    if (!alive && (hudEnv === "always" || ensureRunning || cfg.hud_enabled)) {
+      alive = await ensurePulseXService().catch(() => null);
     }
+    if (!alive) return;
     const token = readPulseToken();
     if (!token) return;
     const ctrl = new AbortController();
     const timer = setTimeout(() => ctrl.abort(), 600);
     timer.unref?.();
+    const effSource = source || (isRemote ? "gemini_app" : "antigravity");
     try {
       await fetch(`${PULSE_X_URL}/hud/state`, {
         method: "POST",
@@ -134,13 +256,17 @@ export async function notifyHudStateBestEffort(state, label, { isRemote = false,
           state,
           label,
           is_remote: Boolean(isRemote),
+          source: effSource,
           hwnd: Number(hwnd) || 0,
           ttl_ms: ttlMs,
           icon: String(icon || ""),
+          sound_muted: !cfg.hud_sound_enabled,
           ...(agents > 1 ? { agents } : {}),
           ...(typeof pillHidden === "boolean" ? { pill_hidden: pillHidden } : {}),
           ...(typeof stayStandby === "boolean" ? { stay_standby: stayStandby } : {}),
           ...(typeof standbyMs === "number" ? { standby_ms: standbyMs } : {}),
+          ...(Array.isArray(steps) ? { steps } : {}),
+          ...(Array.isArray(thoughts) ? { thoughts } : {}),
         }),
         signal: ctrl.signal,
       }).catch(() => {});
@@ -240,6 +366,10 @@ export const PULSE_X_ACTIONS = {
       if (what === "windows") {
         const res = await callPulseXService("/windows", { title_filter: params.title_filter || params.query || "" });
         return ok("pulse_see", res);
+      }
+      if (what === "understand" || what === "semantic") {
+        const res = await callPulseXService("/understand", params, 15_000, ctx?.signal);
+        return res?.ok === false ? err("pulse_see", res.error || "desktop.understand falló.", res.error_code || "UNDERSTAND_ERROR") : ok("pulse_see", res);
       }
       if (what === "cursor" || what === "mouse_position") {
         const res = await callPulseXService("/cursor", params);
@@ -468,8 +598,9 @@ export const PULSE_X_ACTIONS = {
         const res = await callPulseXService("/mouse_wheel", params);
         return ok("pulse_act", res);
       }
-      if (params.ref != null) {
-        const res = await callPulseXService("/ref_act", { ...params, act });
+      if (params.ref != null || (typeof params.target === "string" && params.target.trim().startsWith("@"))) {
+        const refVal = params.ref != null ? params.ref : params.target.trim();
+        const res = await callPulseXService("/ref_act", { ...params, ref: refVal, act });
         if (res?.ok === false) return err("pulse_act", res.error || "Ref no encontrada.", res.error_code || "NOT_FOUND");
         return ok("pulse_act", res);
       }
@@ -517,17 +648,33 @@ export const PULSE_X_ACTIONS = {
 
   pulse_service: {
     description:
-      "Gestiona el daemon headless Pulse X y Virtual Display (VDD): mode='status' | 'displays' | 'launch_vdd' | 'stop'.",
+      "Gestiona el daemon Pulse X, su configuración/toggle de HUD 3D y Virtual Display (VDD): mode='status' | 'hud_config' | 'toggle' | 'on' | 'off' | 'displays' | 'launch_vdd' | 'stop'.",
     handler: async (params = {}) => {
       const mode = String(params.mode || "status").toLowerCase();
+      if (mode === "hud_config" || mode === "config" || mode === "toggle" || mode === "on" || mode === "off") {
+        const patch = { ...params };
+        if (mode === "toggle" && patch.toggle === undefined && patch.toggle_pulse === undefined && patch.toggle_sound === undefined) {
+          patch.toggle = true;
+        } else if (mode === "on") {
+          patch.pulse_x_enabled = true;
+          patch.hud_enabled = true;
+        } else if (mode === "off") {
+          patch.hud_enabled = false;
+        }
+        const applied = await applyPulseConfigLive(patch, {
+          stopDaemonWhenDisabled: Boolean(params.stop_daemon),
+          startDaemonWhenEnabled: Boolean(params.start_daemon),
+        });
+        return ok("pulse_service", applied);
+      }
       if (mode === "stop") {
         const alive = await pingPulseX(350);
-        if (!alive) return ok("pulse_service", { stopped: true, was_running: false });
+        if (!alive) return ok("pulse_service", { stopped: true, was_running: false, config: loadPulseConfig() });
         await fetch(`${PULSE_X_URL}/shutdown`, {
           method: "POST",
           headers: { "X-Pulse-Token": readPulseToken() },
         }).catch(() => {});
-        return ok("pulse_service", { stopped: true, was_running: true });
+        return ok("pulse_service", { stopped: true, was_running: true, config: loadPulseConfig() });
       }
       const vddExe = findVddControlPath();
       if (mode === "launch_vdd") {
@@ -548,6 +695,7 @@ export const PULSE_X_ACTIONS = {
         return ok("pulse_service", {
           engine: "pulse-x",
           service_running: Boolean(st),
+          config: loadPulseConfig(),
           vdd_installed: Boolean(vddExe),
           vdd_control_exe: vddExe,
           topology: raw ? JSON.parse(raw) : { screens: [] },
@@ -557,6 +705,7 @@ export const PULSE_X_ACTIONS = {
         engine: "pulse-x",
         service_running: Boolean(st),
         service_exe_exists: fs.existsSync(PULSE_X_EXE),
+        config: loadPulseConfig(),
         service: st,
         vdd_virtual_display: { installed: Boolean(vddExe), vdd_control_exe: vddExe },
       });

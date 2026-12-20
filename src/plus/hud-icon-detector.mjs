@@ -196,7 +196,7 @@ export function detectHudForToolCall({ name = "", args = {}, isRemote = false } 
     const q = String(args?.query || "").trim().slice(0, 20);
     const qSig = detectBySignalText(q, isRemote);
     if (qSig) return { icon: qSig.icon, label: q ? `Buscando: ${q}` : qSig.label };
-    return { icon: "tool", label: q ? `Buscando: ${q}` : "Buscando acciones..." };
+    return { icon: "search", label: q ? `Buscando: ${q}` : "Buscando acciones..." };
   }
 
   const codeHint = String(args?.code || args?.script || "");
@@ -216,6 +216,12 @@ export function detectHudForToolCall({ name = "", args = {}, isRemote = false } 
     }
     if (/\b(browser\.screenshot|desktop\.captureScreen|what:\s*["']capture["']|what:\s*["']screenshot["'])/i.test(codeHint)) {
       return { icon: "camera", label: "Tomando captura..." };
+    }
+    if (/\b(desktop\.understand|what:\s*["'](?:understand|semantic)["']|mode:\s*["']semantic["'])/i.test(codeHint)) {
+      return { icon: "vision", label: "Comprendiendo Windows..." };
+    }
+    if (/\b(desktop\.hud|hud_config)\b/i.test(codeHint)) {
+      return { icon: "settings", label: "Configurando Pulse X..." };
     }
     if (/\b(what:\s*["']ocr["']|what:\s*["']image["']|desktop\.ocr|desktop\.viewImage|desktop\.inspectImage|files\.viewImage|click_text)\b/i.test(codeHint)) {
       return { icon: "vision", label: "Inspeccionando pantalla..." };
@@ -303,8 +309,26 @@ export function detectHudForToolCall({ name = "", args = {}, isRemote = false } 
     if (/\b(pulse\(|desktop\.|pulse_run|pulse_act)\b/.test(codeHint)) {
       return { icon: baseIcon, label: "Controlando escritorio..." };
     }
-    if (/\b(blender\.|Blender\.|RobloxStudio\.|Guide\.|plugins\.|snippets\.|help\()/.test(codeHint)) {
-      return { icon: "tool", label: "Usando herramienta..." };
+    if (/\b(blender\.|Blender\.|BlenderHD)/i.test(codeHint)) {
+      return { icon: "blender_3d", label: "Modelando en Blender 3D..." };
+    }
+    if (/\b(roblox\.|RobloxStudio\.)/.test(codeHint)) {
+      return { icon: "roblox", label: "Operando Roblox Studio..." };
+    }
+    if (/\b(audio\.|music\.|MusicStudio\.)/.test(codeHint)) {
+      return { icon: "audio_music", label: "Procesando audio..." };
+    }
+    if (/\b(Security\.|vault|approval_mode)\b/i.test(codeHint)) {
+      return { icon: "security_shield", label: "Verificando seguridad..." };
+    }
+    if (/\b(sys\.|System\.)/.test(codeHint)) {
+      return { icon: "system", label: "Inspeccionando sistema..." };
+    }
+    if (/\b(debug\.|Guide\.|help\()/.test(codeHint)) {
+      return { icon: "search", label: "Diagnosticando / buscando..." };
+    }
+    if (/\b(plugins\.|snippets\.)/.test(codeHint)) {
+      return { icon: "settings", label: "Usando herramienta..." };
     }
     return { icon: baseIcon, label: "Ejecutando..." };
   }
@@ -331,8 +355,18 @@ export function detectHudForToolCall({ name = "", args = {}, isRemote = false } 
   if (toolName === "Code") {
     return { icon: baseIcon, label: action === "search" ? "Buscando acciones..." : "Ejecutando código..." };
   }
-  if (toolName === "Blender" || toolName === "RobloxStudio" || toolName === "Guide" || toolName === "System") {
-    return { icon: "tool", label: action ? `${toolName}.${action}` : toolName };
+  if (toolName === "Blender") {
+    return { icon: "blender_3d", label: action ? `Blender (${action})...` : "Modelando en Blender 3D..." };
+  }
+  if (toolName === "RobloxStudio") {
+    return { icon: "roblox", label: action ? `Roblox (${action})...` : "Operando Roblox Studio..." };
+  }
+  if (toolName === "System") {
+    if (/security|vault|challenge|policy/i.test(action)) return { icon: "security_shield", label: `Seguridad (${action})...` };
+    return { icon: "system", label: action ? `Sistema (${action})...` : "Inspeccionando sistema..." };
+  }
+  if (toolName === "Guide") {
+    return { icon: "search", label: action ? `Guía (${action})...` : "Consultando catálogo..." };
   }
   return { icon: baseIcon, label: action ? `${toolName}.${action}` : toolName || "Trabajando..." };
 }
@@ -384,8 +418,14 @@ export function detectHudForSubAction({ kind = "", domain = "", action = "", arg
         : "Leyendo código...";
       return { icon: "pencil", label: opLabel };
     }
+    if (act.startsWith("blender.")) {
+      return { icon: "blender_3d", label: act === "blender.hdBuild" ? "Construyendo modelo 3D HD..." : `Blender (${act.slice(8)})...` };
+    }
+    if (act.startsWith("debug.")) {
+      return { icon: "search", label: "Diagnosticando trazas..." };
+    }
     if (act === "help" || act === "snippets") {
-      return { icon: "tool", label: act === "help" ? "Buscando acciones..." : "Ejecutando snippet..." };
+      return { icon: act === "help" ? "search" : "settings", label: act === "help" ? "Buscando acciones..." : "Ejecutando snippet..." };
     }
   }
 
@@ -398,6 +438,8 @@ export function detectHudForSubAction({ kind = "", domain = "", action = "", arg
   }
 
   if (k === "desktop") {
+    if (act === "understand") return { icon: "vision", label: "Comprendiendo Windows..." };
+    if (act === "hud") return { icon: "settings", label: "Configurando Pulse X..." };
     if (act === "watch") return { icon: "camera_live", label: "Capturando en vivo..." };
     if (act === "captureScreen") return { icon: "camera", label: "Tomando captura..." };
     if (act === "viewImage" || act === "inspectImage") return { icon: "vision", label: "Revisando imagen..." };
@@ -455,9 +497,14 @@ export function detectHudForSubAction({ kind = "", domain = "", action = "", arg
   if (specific) return specific;
 
   if (dom === "Terminal") return { icon: "terminal", label: "Ejecutando terminal..." };
+  if (dom === "Blender") return { icon: "blender_3d", label: `Blender (${act})...` };
+  if (dom === "RobloxStudio") return { icon: "roblox", label: `Roblox (${act})...` };
+  if (dom === "System") return /security|vault|policy/i.test(act) ? { icon: "security_shield", label: `Seguridad (${act})...` } : { icon: "system", label: `Sistema (${act})...` };
+  if (dom === "Guide") return { icon: "search", label: `Guía (${act})...` };
   if (dom === "Web") return { icon: "browser", label: `Navegando (${act})...` };
-  if (dom === "Video") return { icon: "camera_live", label: `Video (${act})...` };
+  if (dom === "Video") return /music|sfx|audio|mix/i.test(act) ? { icon: "audio_music", label: `Audio (${act})...` } : { icon: "video", label: `Video (${act})...` };
   if (dom === "Workspace") {
+    if (args?.what === "understand" || args?.what === "semantic") return { icon: "vision", label: "Comprendiendo Windows..." };
     if (args?.what === "ocr" || /ocr/i.test(act)) return { icon: "vision", label: "Leyendo pantalla..." };
     if (args?.what === "capture" || args?.what === "screenshot") return { icon: "camera", label: "Tomando captura..." };
     if (act === "pulse_record") return { icon: "rec", label: "Grabando acciones..." };

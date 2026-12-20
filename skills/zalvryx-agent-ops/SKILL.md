@@ -1,29 +1,39 @@
 ---
 name: zalvryx-agent-ops
-description: "Runtime operation of Zalvryx Plus MCP in Cloudflare 2-tool mode (search + execute), including Gemini App remote sessions. Use when: calling search/execute, workspace.bootstrap, files.* batch edits, sh.session/exec/bg, jobs.*, state by Mcp-Session-Id, snippets, or Guide.diagnostics. Do NOT use when: refactoring Zalvryx source code (use zalvryx-core-dev) or automating Windows GUI pixels (use pulse-x-desktop-hud)."
+description: "High-speed runtime operation of Zalvryx Plus MCP v9.9.3 in Cloudflare 2-tool mode (search + execute), including pre-warmed PowerShell, batch() parallel execution, desktop.understand(), files.* surgical edits, jobs.*, and Gemini App remote sessions. Use when: operating Zalvryx_Plus tools for user tasks. Do NOT use when: refactoring Zalvryx source code (use zalvryx-core-dev) or modeling 3D assets (use blender-hd-mastery)."
 ---
 
-# Zalvryx Agent Ops
+# Zalvryx Agent Ops (v9.9.3)
 
 ## Trigger & Scope
 
-Use this skill for fast, low-token runtime execution against the Zalvryx Plus MCP server (both local Antigravity and remote Gemini App iPhone/Web clients).
+Use this skill for fast, low-token execution against the `Zalvryx_Plus` MCP server from both local Antigravity and remote Gemini App (iPhone/Web) sessions.
 
-## Fast Workflow
+## High-Speed Execution Patterns
 
-1. Discover once with `search({ query: "..." })` (pre-compiled inverted index, `dts_truncated: false`).
-2. Chain multi-step work inside a single `execute({ code })` call instead of many round trips:
-   - Project context: `await workspace.bootstrap(".", { depth: 2 })`
-   - Batch reads: `await files.readBatch([{ path: "package.json" }, { path: "server.mjs", start_line: 1, end_line: 60 }])`
-   - Surgical edits: `files.patch`, `files.multiPatch`, `files.applyAndCheck`, `files.findAndReplaceBatch`, `files.undoLast`, `files.removeTempDir`
-   - Fast shell: `sh.exec("git", ["status", "-s"])`, persistent `sh.session("dev")`, background `sh.bg(cmd)`, or `sh.pipeline([...])`
-   - Async jobs: `jobs.start`, `jobs.status`, `jobs.logs`, `jobs.cancel`
-   - Session state: `state.set` / `state.get` (auto-scoped by `Mcp-Session-Id`)
-   - Diagnostics: `debug.diagnostics()`, `debug.trace(id)`, `sys.lastErrors()`, or `Guide.diagnostics`
-3. Wait safely inside `execute` using `await sleep(ms)` (never `setTimeout`).
+1. **Discover once:** `search({ query: "..." })` queries the pre-compiled inverted index (`dts_truncated: false`, sub-millisecond).
+2. **Pre-warmed PowerShell (~25-80ms):** `await sh("git status -s")` automatically reuses the warm `default_session` with isolated `cwd` and UTF-8 encoding. Use `{ shell: "cold" }` only if you explicitly need a fresh process, or `sh.session("name")` for persistent `cd`/env state.
+3. **Batch parallel calls in 1 turn:** use `await batch([...])` or `Promise.all([...])` inside a single `execute({ code })` call (LRU-cached VM script compilation):
 
-## Guardrails & Verification
+```js
+const [boot, pkg, status] = await batch([
+  () => workspace.bootstrap(".", { depth: 2 }),
+  () => files.read("package.json"),
+  () => sh("git status -s")
+]);
+return { boot, version: JSON.parse(pkg.content).version, status: status.stdout };
+```
 
-- Respect `ZALVRYX_REMOTE_POLICY=balanced`: if an action returns `REMOTE_POLICY_BLOCKED` or `requires_user_confirmation`, stop retrying and ask the user in 1 to 2 lines.
-- If the gateway returns `503 remote_paused`, report that remote access is paused from the local tray or `/ui`.
-- Use `sh(..., { dry_run: true })` to verify sensitive commands; note that `CRITICAL_RISK` commands always stay blocked without human confirmation.
+4. **Surgical file & code operations:**
+   - Structural read: `files.tree`, `files.outline`, `files.readSymbol`, `files.readLines`, `files.readBatch`, `files.grep`.
+   - Surgical write: `files.patch`, `files.editLines`, `files.insertLines`, `files.deleteLines`, `files.multiPatch`, `files.applyAndCheck`, `files.findAndReplaceBatch`, `files.undoLast`.
+5. **Windows perception without pixels:** `await desktop.understand({ max_elements: 50 })` fuses UIA + OCR + `@1..@N` clickable refs.
+6. **Async jobs & session state:** `jobs.start`, `jobs.status`, `jobs.logs`, `jobs.cancel`, `state.set`/`state.get` (scoped by `Mcp-Session-Id`).
+7. **Diagnostics:** `debug.diagnostics({ only_errors: true })`, `debug.trace(id)`, `sys.lastErrors()`, or `Guide.diagnostics`.
+8. **Safe waits:** always use `await sleep(ms)` inside `execute` (never `setTimeout`).
+
+## Security & Personal Profile Rules
+
+- `ZALVRYX_SECURITY_PROFILE=personal` and `ZALVRYX_REMOTE_POLICY=balanced` allow everyday PC operations (`shutdown /s /t 30`, `Restart-Computer`, HKCU settings, package managers, deep project cleanups) without friction.
+- `CRITICAL_RISK` 6-char confirmation blocks remain active ONLY for catastrophic commands (`format C:`, `diskpart`, `bcdedit /delete`, `cipher /w`, `powershell -ec ...`, `irm|iex`, `HKLM:\SYSTEM` deletion, `git push --force main`, `git reset --hard`).
+- If an action returns `REMOTE_POLICY_BLOCKED`, `requires_user_confirmation`, or `503 remote_paused`, stop retrying and inform the user concisely.

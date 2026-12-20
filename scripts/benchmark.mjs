@@ -33,6 +33,24 @@ async function main() {
   await kernel.execute("execute", { code: "return { ok: true };" });
   const executeNoopMs = Number((performance.now() - e0).toFixed(2));
 
+  // Pre-warmed shell benchmark (prime once, then measure warm call)
+  await kernel.execute("execute", { code: "return await sh('Write-Output warm_prime');" });
+  const sh0 = performance.now();
+  await kernel.execute("execute", { code: "return await sh('Write-Output warm_ok');" });
+  const shWarmMs = Number((performance.now() - sh0).toFixed(2));
+
+  // Optional live desktop.understand() benchmark (non-fatal if headless CI)
+  let understandMs = null;
+  try {
+    const u0 = performance.now();
+    const uRes = await kernel.execute("execute", { code: "return await desktop.understand({ max_elements: 25 });" });
+    if (uRes?.data?.result?.ok) {
+      understandMs = Number((performance.now() - u0).toFixed(2));
+    }
+  } catch {
+    understandMs = null;
+  }
+
   await kernel.shutdown();
 
   let testSuiteMs = null;
@@ -58,6 +76,8 @@ async function main() {
     smoke_ms: smokeMs,
     search_ms: searchMs,
     execute_noop_ms: executeNoopMs,
+    sh_warm_ms: shWarmMs,
+    understand_ms: understandMs,
     test_suite_ms: testSuiteMs,
     tools_list: {
       cloudflare_count: cfTools.length,

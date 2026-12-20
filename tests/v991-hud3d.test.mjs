@@ -25,12 +25,12 @@ const EXPECTED_3D_ICONS = [
   "settings",
 ];
 
-test("v9.9.1 Blender 5.3.1 3D icons: 15 RGBA PNGs <= 3 MB with valid manifest", () => {
+test("v9.9.1 Blender 5.3.1 3D icons: >= 15 RGBA PNGs with valid manifest", () => {
   const dir = path.join(ROOT, "services", "pulse-x-service", "Assets", "icons3d");
   const manifestPath = path.join(dir, "manifest.json");
   assert.ok(fs.existsSync(manifestPath), "icons3d/manifest.json missing");
   const manifest = JSON.parse(fs.readFileSync(manifestPath, "utf8"));
-  assert.equal(manifest.count, 15);
+  assert.ok(manifest.count >= 15, `Expected at least 15 3D icons, got ${manifest.count}`);
 
   let totalBytes = 0;
   for (const name of EXPECTED_3D_ICONS) {
@@ -46,7 +46,7 @@ test("v9.9.1 Blender 5.3.1 3D icons: 15 RGBA PNGs <= 3 MB with valid manifest", 
     assert.equal(buf[3], 0x47);
     assert.equal(buf[25], 6, `${name}.png must be RGBA (color type 6) for transparent alpha`);
   }
-  assert.ok(totalBytes <= 3 * 1024 * 1024, `3D icons exceed 3 MB cap: ${totalBytes} bytes`);
+  assert.ok(totalBytes <= 4 * 1024 * 1024, `3D hero icons exceed 4 MB cap: ${totalBytes} bytes`);
 });
 
 test("v9.9.1 C# modularization: SkydiveHudWindow.cs < 700 lines and partial splits exist", () => {

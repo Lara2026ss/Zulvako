@@ -11,6 +11,7 @@ import { ExecutionEngine } from "../../host/src/engine.mjs";
 import { RiskLevel, createErrorEnvelope } from "../../host/src/contracts.mjs";
 import { redactData } from "../../host/src/security/index.mjs";
 import { registerAllDomains as registerHostDomains } from "../../host/src/domains/index.mjs";
+import { closeAllShellSessions, scheduleShellPrewarm } from "../../host/src/domains/shell-session.mjs";
 import { RobloxKernel } from "../../studio/src/kernel/roblox-kernel.mjs";
 import { registerAllDomains as registerStudioDomains } from "../../studio/src/domains/index.mjs";
 import { SIMPLE_ACTIONS } from "./simple-actions.mjs";
@@ -75,10 +76,13 @@ export class PlusKernel {
     this._studioInited = false;
   }
 
-  async init({ lazyRobloxBridge = false, loadPlugins = true } = {}) {
+  async init({ lazyRobloxBridge = false, loadPlugins = true, prewarmShell = true } = {}) {
     if (loadPlugins && !this._pluginsLoaded) {
       await this.reloadPlugins();
       this._pluginsLoaded = true;
+    }
+    if (prewarmShell) {
+      scheduleShellPrewarm({ delayMs: 45 });
     }
     if (!lazyRobloxBridge && !this._studioInited) {
       try {
@@ -141,6 +145,7 @@ export class PlusKernel {
   }
 
   async shutdown() {
+    closeAllShellSessions();
     this.jobManager?.shutdown();
     this.sessionStore?.shutdown();
     if (this._studioInited) {
@@ -177,11 +182,11 @@ export class PlusKernel {
       return [
         {
           name: "search",
-          description: "Busca en ~596 acciones (ver pantalla/OCR, clic, escribir/pegar, Chrome CDP, terminal, archivos, video, Blender/Roblox) y devuelve firmas .d.ts.",
+          description: "Busca en ~615 acciones de los 9 Mega-Dominios (desktop.understand UIA+OCR, Pulse X 3D, terminal caliente, edición de archivos, Office/PDF, Chrome CDP, Blender HD 5 etapas, Video Remotion/yt-dlp, Roblox Studio) y devuelve firmas .d.ts.",
           inputSchema: {
             type: "object",
             properties: {
-              query: { type: "string", description: "Palabras clave ES/EN (ej. 'git status', 'pantalla', 'editar video')." },
+              query: { type: "string", description: "Palabras clave ES/EN (ej. 'understand windows', 'blender hd', 'editar video')." },
               limit: { type: "number" },
               include_dts: { type: "boolean" },
               max_chars: { type: "number" },
@@ -190,7 +195,7 @@ export class PlusKernel {
         },
         {
           name: "execute",
-          description: "Ejecuta JS async con: desktop.see() (pantalla+OCR+ventanas), desktop.window(title).click/type(), desktop.pastePrompt(), pulse(steps), browser.launch({browser:'chrome'})/dom()/click()/screenshot() (CDP), sh(), video.*, files.*, state.*, jobs.*, plugins.*.",
+          description: "Ejecuta JS async con los 9 Mega-Dominios: desktop.understand()/see()/hud()/pastePrompt(), pulse(steps), sh() (PowerShell caliente), files.*, docs.*, browser.* (CDP), blender.hdBuild()/fromImage(), video.direct()/download(), audio.*, roblox.*, sys.*, web.*, debug.*, batch(), parallel(), state.*, jobs.*.",
           inputSchema: {
             type: "object",
             required: ["code"],
@@ -200,6 +205,7 @@ export class PlusKernel {
               timeout_ms: { type: "number" },
               max_calls: { type: "number" },
               max_output_chars: { type: "number" },
+              compact: { type: "boolean" },
             },
           },
         },

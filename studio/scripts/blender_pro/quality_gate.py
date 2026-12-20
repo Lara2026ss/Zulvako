@@ -62,7 +62,7 @@ def _is_boxy_primitive(obj):
     return False
 
 
-def audit_scene(exclude_prefixes=("ZStudio_",)):
+def audit_scene(exclude_prefixes=("ZStudio_",), min_parts=1, target_score=85):
     """Audit all subject mesh objects in the active scene and return score 0..100 + issues."""
     objs = [
         o for o in bpy.data.objects
@@ -82,6 +82,9 @@ def audit_scene(exclude_prefixes=("ZStudio_",)):
                 "non_manifold": 0,
                 "zero_area_faces": 0,
                 "beveled_objects": 0,
+                "bevel_ratio": 0.0,
+                "silhouette_detail": 0.0,
+                "material_richness": 0,
                 "pbr_materials": 0,
                 "flat_materials": 0,
                 "boxy_objects": 0,
@@ -142,9 +145,21 @@ def audit_scene(exclude_prefixes=("ZStudio_",)):
         issues.append({"code": "empty_or_degenerate_geometry", "severity": "critical", "message": f"Degenerate geometry ({total_verts} verts, {total_tris} tris)."})
 
     if boxy_objects > 0:
-        penalty = min(40, 20 + boxy_objects * 8)
+        penalty = min(45, 22 + boxy_objects * 8)
         score -= penalty
         issues.append({"code": "boxy_primitive_detected", "severity": "error", "message": f"{boxy_objects} object(s) appear to be raw un-beveled boxy primitives."})
+
+    req_parts = max(1, int(min_parts))
+    if len(objs) < req_parts:
+        score -= min(30, 12 * (req_parts - len(objs)))
+        issues.append({"code": "cheap_blockout_detected", "severity": "error", "message": f"Model has only {len(objs)} part(s), fewer than required min_parts={req_parts} (secondary/tertiary detail missing)."})
+    elif len(objs) <= 2 and total_verts < 180:
+        score -= 28
+        issues.append({"code": "cheap_blockout_detected", "severity": "error", "message": f"Cheap 1-2 primitive blockout detected ({len(objs)} part(s), {total_verts} verts). Add secondary/tertiary detail and bevels."})
+
+    bevel_ratio = round(beveled_objects / float(max(1, len(objs))), 3)
+    silhouette_detail = round(min(1.0, total_verts / float(max(120, len(objs) * 90))), 3)
+    material_richness = len(pbr_mat_names)
 
     if beveled_objects == 0:
         score -= 20
@@ -175,8 +190,12 @@ def audit_scene(exclude_prefixes=("ZStudio_",)):
         issues.append({"code": "unrealistic_scale", "severity": "warning", "message": f"Unrealistic scene scale dimensions_m={dims}."})
 
     score = max(0, min(100, int(score)))
-    has_blocking = any(i["severity"] == "critical" or i["code"] == "boxy_primitive_detected" for i in issues)
-    passed = score >= 80 and not has_blocking
+    req_score = max(60, min(100, int(target_score)))
+    has_blocking = any(
+        i["severity"] == "critical" or i["code"] in ("boxy_primitive_detected", "cheap_blockout_detected")
+        for i in issues
+    )
+    passed = score >= req_score and not has_blocking
 
     return {
         "score": score,
@@ -189,6 +208,9 @@ def audit_scene(exclude_prefixes=("ZStudio_",)):
             "non_manifold": non_manifold,
             "zero_area_faces": zero_area,
             "beveled_objects": beveled_objects,
+            "bevel_ratio": bevel_ratio,
+            "silhouette_detail": silhouette_detail,
+            "material_richness": material_richness,
             "pbr_materials": len(pbr_mat_names),
             "flat_materials": len(flat_mat_names),
             "boxy_objects": boxy_objects,

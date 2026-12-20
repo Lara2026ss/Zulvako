@@ -20,10 +20,14 @@ internal static class HudAssets
 
     public static void EnsureAudioInit()
     {
-        if (_audioInitialized) return;
-        _audioInitialized = true;
-        bool muted = string.Equals(Environment.GetEnvironmentVariable("ZALVRYX_PULSE_HUD_MUTE"), "1", StringComparison.OrdinalIgnoreCase);
-        HudAudioMixer.Initialize(LoadEmbeddedSounds(), muted);
+        var cfg = PulseConfigManager.Load();
+        bool envMute = string.Equals(Environment.GetEnvironmentVariable("ZALVRYX_PULSE_HUD_MUTE"), "1", StringComparison.OrdinalIgnoreCase);
+        if (!_audioInitialized)
+        {
+            _audioInitialized = true;
+            HudAudioMixer.Initialize(LoadEmbeddedSounds(), disabled: false);
+        }
+        HudAudioMixer.SetMuted(envMute || !cfg.HudSoundEnabled);
     }
 
     private static Dictionary<string, byte[]> LoadEmbeddedSounds()
