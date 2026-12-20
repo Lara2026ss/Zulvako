@@ -134,18 +134,7 @@ internal static class HudAudioMixer
     public static void SetMuted(bool muted)
     {
         _muted = muted;
-        if (muted)
-        {
-            StopLoop();
-            lock (Sync)
-            {
-                foreach (var v in Voices)
-                {
-                    v.Removing = true;
-                    v.FadeStep = -1f / (SampleRate * 0.04f); // 40ms smooth anti-click fade-out
-                }
-            }
-        }
+        if (muted) StopLoop();
     }
 
     public static string ResolveEventKey(string eventName)

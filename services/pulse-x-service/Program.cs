@@ -54,7 +54,7 @@ internal static class Program
                     service = "ZalvryxPulseX",
                     version = "10.0.0",
                     engine = "pulse-x-skydive",
-                    hud_renderer = "gemini_bezier_v10",
+                    hud_renderer = "jelly_3d_classic",
                     headless_default = true,
                     hud_supported = true,
                     auth_required = true,
