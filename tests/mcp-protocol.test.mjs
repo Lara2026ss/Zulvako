@@ -42,7 +42,7 @@ test("Guide, Workspace quick_read, Terminal and Web routing work cleanly", async
   try {
     const ov = await kernel.execute("Guide", { action: "overview" });
     assert.equal(ov.ok, true);
-    assert.equal(ov.data.version, "9.5.0");
+    assert.equal(ov.data.version, "9.7.1");
     assert.equal(ov.data.domains.length, 9);
 
     const exPulse = await kernel.execute("Guide", { action: "explain", operation: "pulse_run" });
@@ -91,7 +91,7 @@ test("MCP Protocol v7.3: Resources, Resource Templates (jobs/snippets), Prompts,
       assert.ok(uris.includes(u), `Missing resource ${u}`);
     }
     const ov = JSON.parse((await client.readResource({ uri: "zalvryx://plus/overview" })).contents[0].text);
-    assert.equal(ov.version, "9.5.0");
+    assert.equal(ov.version, "9.7.1");
     const sessRes = JSON.parse((await client.readResource({ uri: "zalvryx://sessions/active" })).contents[0].text);
     assert.equal(sessRes.ok, true);
     assert.ok(Array.isArray(sessRes.sessions));
@@ -146,5 +146,131 @@ test("MCP Protocol v7.3: Resources, Resource Templates (jobs/snippets), Prompts,
     if (prevSnipDir === undefined) delete process.env.ZALVRYX_SNIPPETS_DIR;
     else process.env.ZALVRYX_SNIPPETS_DIR = prevSnipDir;
     fs.rmSync(tmpSnippets, { recursive: true, force: true });
+  }
+});
+
+test("MCP Vision: nested _mcp_images -> ImageContent, VM strip, desktop.see() ocr_text, security & limits", async () => {
+  const { server, kernel } = await createPlusServer({ lazyRobloxBridge: true });
+  const [clientTransport, serverTransport] = InMemoryTransport.createLinkedPair();
+  const client = new Client({ name: "vision-test-client", version: "1.0.0" });
+  const tmpDir = fs.mkdtempSync(path.join(os.tmpdir(), "zalvryx_vision_test_"));
+  const tinyJpg = Buffer.from([0xff, 0xd8, 0xff, 0xe0, 0x00, 0x10, 0x4a, 0x46, 0x49, 0x46, 0x00, 0x01, 0xff, 0xd9]);
+  const jpgPaths = [0, 1, 2, 3, 4].map((i) => {
+    const p = path.join(tmpDir, `cap_${i}.jpg`);
+    fs.writeFileSync(p, tinyJpg);
+    return p;
+  });
+  const bigJpg = path.join(tmpDir, "big.jpg");
+  fs.writeFileSync(bigJpg, Buffer.alloc(4 * 1024 * 1024 + 128, 0xaa));
+  const outsidePath = path.join(ROOT, "package.json");
+  const missingPath = path.join(tmpDir, "does_not_exist.jpg");
+
+  const origExecute = kernel.execute.bind(kernel);
+  kernel.execute = async (domain, params, ctx) => {
+    if (domain === "Workspace" && params?.action === "pulse_see") {
+      const what = params?.args?.what;
+      if (what === "windows") return { ok: true, success: true, data: { windows: [{ title: "Roblox" }] } };
+      if (what === "capture") {
+        return {
+          ok: true,
+          success: true,
+          data: {
+            ok: true,
+            width: 1280,
+            height: 720,
+            mime_type: "image/jpeg",
+            path: jpgPaths[0],
+            _mcp_images: [{ path: jpgPaths[0], mimeType: "image/jpeg" }],
+          },
+        };
+      }
+      if (what === "ocr") {
+        assert.equal(params.args.include_text, true, "desktop.see() must request include_text: true");
+        return { ok: true, success: true, data: { ok: true, text: "Construye un Barco Para El Tesoro" } };
+      }
+    }
+    return origExecute(domain, params, ctx);
+  };
+
+  await server.connect(serverTransport);
+  await client.connect(clientTransport);
+  try {
+    // 1. Nested capture._mcp_images emitted as ImageContent & ocr_text populated & stripped inside VM
+    const seeCall = await client.callTool({
+      name: "execute",
+      arguments: { code: "const s = await desktop.see(); return { hasImgInVm: Boolean(s.capture && s.capture._mcp_images), ocr_text: s.ocr_text, capOk: s.capture && s.capture.ok, w: s.capture && s.capture.width };" },
+    });
+    assert.equal(seeCall.isError, false);
+    const seeJson = JSON.parse(seeCall.content[0].text);
+    assert.equal(seeJson.data.result.hasImgInVm, false, "_mcp_images must be stripped before entering VM");
+    assert.equal(seeJson.data.result.ocr_text, "Construye un Barco Para El Tesoro");
+    assert.equal(seeJson.data.result.capOk, true);
+    assert.equal(seeJson.data.result.w, 1280);
+    assert.equal(seeJson.data._mcp_images, undefined, "_mcp_images removed from root JSON");
+    const imgBlocks = seeCall.content.filter((c) => c.type === "image");
+    assert.equal(imgBlocks.length, 1);
+    assert.equal(imgBlocks[0].mimeType, "image/jpeg");
+    assert.equal(imgBlocks[0].data, tinyJpg.toString("base64"));
+
+    // 2. Error after capture still emits image block
+    const errCall = await client.callTool({
+      name: "execute",
+      arguments: { code: "await desktop.see(); throw new Error('BOOM_AFTER_CAPTURE');" },
+    });
+    assert.equal(errCall.isError, true);
+    const errImgs = errCall.content.filter((c) => c.type === "image");
+    assert.equal(errImgs.length, 1);
+    assert.equal(errImgs[0].mimeType, "image/jpeg");
+
+    // 3. Deduplication + max cap (4) inside execute
+    const capCall = await client.callTool({
+      name: "execute",
+      arguments: {
+        code: `return { nested: { _mcp_images: [
+          { path: ${JSON.stringify(jpgPaths[0])}, mimeType: "image/jpeg" },
+          { path: ${JSON.stringify(jpgPaths[0])}, mimeType: "image/jpeg" },
+          { path: ${JSON.stringify(jpgPaths[1])}, mimeType: "image/jpeg" },
+          { path: ${JSON.stringify(jpgPaths[2])}, mimeType: "image/jpeg" },
+          { path: ${JSON.stringify(jpgPaths[3])}, mimeType: "image/jpeg" },
+          { path: ${JSON.stringify(jpgPaths[4])}, mimeType: "image/jpeg" }
+        ] } };`,
+      },
+    });
+    assert.equal(capCall.isError, false);
+    assert.equal(capCall.content.filter((c) => c.type === "image").length, 4);
+
+    // 4. Security: path outside temp, traversal, missing, oversized degrade cleanly with warnings
+    const secCall = await client.callTool({
+      name: "execute",
+      arguments: {
+        code: `return { _mcp_images: [
+          { path: ${JSON.stringify(outsidePath)}, mimeType: "image/png" },
+          { path: ${JSON.stringify(path.join(tmpDir, "..", "..", "secret.png"))}, mimeType: "image/png" },
+          { path: ${JSON.stringify(missingPath)}, mimeType: "image/jpeg" },
+          { path: ${JSON.stringify(bigJpg)}, mimeType: "image/jpeg" }
+        ] };`,
+      },
+    });
+    assert.equal(secCall.isError, false);
+    assert.equal(secCall.content.filter((c) => c.type === "image").length, 0);
+    const secJson = JSON.parse(secCall.content[0].text);
+    assert.ok(Array.isArray(secJson.image_warnings) && secJson.image_warnings.length >= 3);
+
+    // 5. desktop.viewImage() lets agent re-open and inspect saved screenshots
+    const viewCall = await client.callTool({
+      name: "execute",
+      arguments: { code: `return await desktop.viewImage(${JSON.stringify(jpgPaths[0])});` },
+    });
+    assert.equal(viewCall.isError, false);
+    const viewImgs = viewCall.content.filter((c) => c.type === "image");
+    assert.equal(viewImgs.length, 1);
+    assert.equal(viewImgs[0].mimeType, "image/jpeg");
+    assert.equal(viewImgs[0].data, tinyJpg.toString("base64"));
+  } finally {
+    kernel.execute = origExecute;
+    await client.close();
+    await server.close();
+    await kernel.shutdown();
+    fs.rmSync(tmpDir, { recursive: true, force: true });
   }
 });

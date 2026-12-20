@@ -17,11 +17,12 @@ export function defaultVaultDir() {
 }
 
 function runPsEncoded(script) {
-  const encoded = Buffer.from(script, "utf16le").toString("base64");
+  const full = `$ProgressPreference = 'SilentlyContinue'; ${script}`;
+  const encoded = Buffer.from(full, "utf16le").toString("base64");
   return execFileSync(
     "powershell.exe",
-    ["-NoProfile", "-NonInteractive", "-EncodedCommand", encoded],
-    { encoding: "utf8", timeout: 10_000, windowsHide: true }
+    ["-NoLogo", "-NoProfile", "-NonInteractive", "-EncodedCommand", encoded],
+    { encoding: "utf8", timeout: 25_000, windowsHide: true, stdio: ["ignore", "pipe", "ignore"] }
   ).trim();
 }
 

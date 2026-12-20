@@ -1,7 +1,7 @@
 {
   "name": "zalvryx-plus",
-  "version": "9.5.0",
-  "description": "Zalvryx Plus v9.5.0 — Unified Modular MCP Server with Windows CI/CD, Strict Security Audit, Modular Bridges/Video Domains, Reproducible Benchmarks, CLI Onboarding (`zalvryx-plus init`), Binary Release Manifests, Pulse X Pro (3D Gemini Star HUD, LiveSessionWatcher, Multi-Monitor DPI v2, pulse_record), Remote Gemini App Gateway (OAuth 2.1 + Streamable HTTP), and Pure Cloudflare Code Mode.",
+  "version": "9.7.1",
+  "description": "Zalvryx Plus v9.7.1 — Unified Modular MCP Server for Gemini App (Clean Search Ranking, Hardened PowerShell -ec/-enc/-EncodedCommand, Persistent UTF-8 PowerShell + execFile Fast-Path, yt-dlp Verified Downloader, files.applyAndCheck/findAndReplaceBatch, Polyphonic 48-SFX 3D HUD, Chrome/Edge CDP, Blender 5.x Pro, Remote OAuth 2.1 Gateway, Pure Cloudflare Code Mode).",
   "type": "module",
   "main": "server.mjs",
   "bin": {
@@ -25,6 +25,9 @@
     "init": "node src/cli/init-cli.mjs",
     "package:pulse": "node scripts/package-pulse-x.mjs",
     "remote": "node src/remote/remote-cli.mjs",
+    "remote:check": "node src/remote/remote-cli.mjs --check-only",
+    "doctor": "node bin/zalvryx-plus.mjs doctor",
+    "status": "node bin/zalvryx-plus.mjs status",
     "smoke": "node server.mjs --smoke-check",
     "bench": "node scripts/benchmark.mjs",
     "test": "node --test tests/*.test.mjs",

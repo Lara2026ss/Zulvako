@@ -131,10 +131,16 @@ export class JobManager {
     return { ok: true, count: items.length, jobs: items };
   }
 
-  logs(id) {
+  logs(id, opts = {}) {
     const job = this.jobs.get(String(id || ""));
     if (!job) return { ok: false, error: `Job '${id}' no encontrado.` };
-    return { ok: true, job_id: job.id, status: job.status, logs: [...job.logs] };
+    const tail = Number(opts?.tail);
+    const lines = Number.isFinite(tail) && tail > 0 ? job.logs.slice(-Math.floor(tail)) : [...job.logs];
+    return { ok: true, job_id: job.id, status: job.status, total_logs: job.logs.length, logs: lines };
+  }
+
+  stop(id) {
+    return this.cancel(id);
   }
 
   cancel(id) {

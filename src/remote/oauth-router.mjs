@@ -140,7 +140,7 @@ function renderAuthorizeHtml({ clientName, scope, csrf, hiddenFields, error = ""
 </html>`;
 }
 
-export function createOAuthRouter({ store, getPublicBaseUrl }) {
+export function createOAuthRouter({ store, getPublicBaseUrl, onPinIssued = null, onLog = null }) {
   return async function handleOAuthRoute(req, res, url) {
     const pathname = url.pathname;
     const method = req.method || "GET";
@@ -161,7 +161,12 @@ export function createOAuthRouter({ store, getPublicBaseUrl }) {
       });
     }
 
-    if (method === "GET" && pathname === "/.well-known/oauth-authorization-server") {
+    if (
+      method === "GET" &&
+      (pathname === "/.well-known/oauth-authorization-server" ||
+        pathname === "/.well-known/oauth-authorization-server/mcp" ||
+        pathname === "/.well-known/openid-configuration")
+    ) {
       return sendJson(res, 200, {
         issuer: baseUrl,
         authorization_endpoint: `${baseUrl}/authorize`,
@@ -171,7 +176,7 @@ export function createOAuthRouter({ store, getPublicBaseUrl }) {
         response_types_supported: ["code"],
         grant_types_supported: ["authorization_code", "refresh_token"],
         code_challenge_methods_supported: ["S256"],
-        token_endpoint_auth_methods_supported: ["none", "client_secret_post"],
+        token_endpoint_auth_methods_supported: ["none", "client_secret_post", "client_secret_basic"],
         scopes_supported: ["mcp:tools", "mcp:resources"],
       });
     }
@@ -186,6 +191,7 @@ export function createOAuthRouter({ store, getPublicBaseUrl }) {
       }
       const redirectUris = Array.isArray(body.redirect_uris) ? body.redirect_uris : [];
       if (redirectUris.length === 0 || !redirectUris.every(isValidRedirectUri)) {
+        onLog?.(`DCR rechazado: redirect_uris=${JSON.stringify(redirectUris).slice(0, 200)}`);
         return sendJson(res, 400, { error: "invalid_redirect_uri", error_description: "Se requieren redirect_uris https:// o loopback." });
       }
       const client = store.registerClient({
@@ -210,6 +216,7 @@ export function createOAuthRouter({ store, getPublicBaseUrl }) {
 
       const client = store.getClient(clientId);
       if (!client || !redirectUri || !client.redirect_uris.includes(redirectUri)) {
+        onLog?.(`authorize rechazado: client=${clientId} redirect=${redirectUri}`);
         return sendJson(res, 400, { error: "invalid_request", error_description: "client_id o redirect_uri no registrado." });
       }
       if (responseType !== "code" || codeChallengeMethod !== "S256" || !codeChallenge) {
@@ -219,6 +226,11 @@ export function createOAuthRouter({ store, getPublicBaseUrl }) {
         return sendJson(res, 400, { error: "invalid_target", error_description: "Parámetro resource inválido (RFC 8707)." });
       }
 
+      const activePin = store.getActivePinInfo();
+      if (!activePin.active && !activePin.locked) {
+        const issued = store.issuePin();
+        try { onPinIssued?.(issued); } catch {}
+      }
       const csrf = store.issueCsrfToken();
       return sendHtml(
         res,

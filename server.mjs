@@ -6,6 +6,7 @@
  */
 
 import fs from "node:fs";
+import os from "node:os";
 import path from "node:path";
 import { fileURLToPath } from "node:url";
 import { Server } from "@modelcontextprotocol/sdk/server/index.js";
@@ -20,7 +21,8 @@ import {
   ReadResourceRequestSchema,
 } from "@modelcontextprotocol/sdk/types.js";
 import { getSecurityProfile } from "./host/src/security/index.mjs";
-import { notifyHudStateBestEffort } from "./src/plus/pulse-x-domain.mjs";
+import { notifyHudStateBestEffort, ensurePulseXService } from "./src/plus/pulse-x-domain.mjs";
+import { detectHudForToolCall, getAgentBaseIcon } from "./src/plus/hud-icon-detector.mjs";
 import {
   PLUS_PRODUCT_NAME,
   PLUS_SERVER_ID,
@@ -32,6 +34,57 @@ import { cleanStaleTempArtifacts } from "./src/plus/temp-gc.mjs";
 
 const CURRENT_FILE = fileURLToPath(import.meta.url);
 const ROOT_DIR = path.dirname(CURRENT_FILE);
+const MAX_MCP_IMAGE_BYTES = 4 * 1024 * 1024;
+const MAX_MCP_IMAGES_PER_CALL = 5;
+
+function inferImageMimeType(img, filePath = "") {
+  const explicit = String(img?.mimeType || img?.mime_type || "").trim().toLowerCase();
+  if (explicit.startsWith("image/")) return explicit;
+  const ext = path.extname(filePath || "").toLowerCase();
+  if (ext === ".jpg" || ext === ".jpeg") return "image/jpeg";
+  if (ext === ".webp") return "image/webp";
+  if (ext === ".png") return "image/png";
+  return "";
+}
+
+function resolveSafeTempImagePath(rawPath) {
+  if (typeof rawPath !== "string" || !rawPath.trim() || rawPath.includes("\0")) {
+    return { ok: false, reason: "ruta de imagen inválida" };
+  }
+  const resolved = path.resolve(rawPath.trim());
+  let tempReal;
+  let targetReal;
+  try {
+    tempReal = fs.realpathSync(os.tmpdir());
+  } catch {
+    tempReal = path.resolve(os.tmpdir());
+  }
+  try {
+    targetReal = fs.realpathSync(resolved);
+  } catch {
+    return { ok: false, reason: "archivo de imagen no existe o no es accesible" };
+  }
+  const rel = path.relative(tempReal, targetReal);
+  if (!rel || rel.startsWith("..") || path.isAbsolute(rel)) {
+    return { ok: false, reason: "ruta de imagen bloqueada (fuera del directorio temporal)" };
+  }
+  let stat;
+  try {
+    stat = fs.statSync(targetReal);
+  } catch {
+    return { ok: false, reason: "no se pudo leer metadata de imagen" };
+  }
+  if (!stat.isFile()) {
+    return { ok: false, reason: "la ruta de imagen no es un archivo regular" };
+  }
+  if (stat.size <= 0) {
+    return { ok: false, reason: "archivo de imagen vacío" };
+  }
+  if (stat.size > MAX_MCP_IMAGE_BYTES) {
+    return { ok: false, reason: `imagen excede límite de ${MAX_MCP_IMAGE_BYTES} bytes (${stat.size} bytes)` };
+  }
+  return { ok: true, realPath: targetReal, size: stat.size };
+}
 
 const PLUS_PROMPTS = [
   {
@@ -83,8 +136,11 @@ export function createZalvryxMcpServer(kernel, options = {}) {
     return { tools: kernel.listTools(toolMode ? { mode: toolMode } : {}) };
   });
 
+  let activeToolCalls = 0;
+
   server.setRequestHandler(CallToolRequestSchema, async (request, extra) => {
     const { name, arguments: args } = request.params;
+    activeToolCalls += 1;
     const progressToken = request.params?._meta?.progressToken;
     const onProgress =
       progressToken !== undefined && typeof extra?.sendNotification === "function"
@@ -97,22 +153,42 @@ export function createZalvryxMcpServer(kernel, options = {}) {
             } catch {}
           }
         : null;
-    const hudLabel = name === "execute" ? "Code Mode" : args?.action ? `${name}.${args.action}` : name;
+    const detectedHud = detectHudForToolCall({ name, args, isRemote });
+    const hudIcon = detectedHud.icon;
+    const hudLabel = detectedHud.label;
     const isPulseOwnHud = name === "Workspace" && ["pulse_run", "pulse_record", "desktop_run", "desktop_record"].includes(String(args?.action || ""));
     if (!isPulseOwnHud) {
-      notifyHudStateBestEffort("thinking", hudLabel, { isRemote }).catch(() => {});
+      notifyHudStateBestEffort("thinking", hudLabel, {
+        isRemote,
+        icon: hudIcon,
+        ttlMs: 65000,
+        agents: activeToolCalls,
+        pillHidden: false,
+        stayStandby: isRemote,
+        standbyMs: isRemote ? 60000 : 0,
+      }).catch(() => {});
     }
-    const envelope = await kernel.execute(name, args || {}, {
-      signal: extra?.signal,
-      onProgress,
-      onLog: emitLog,
-      isRemote,
-      remotePolicy: getRemotePolicy(),
-      isPaused,
-    });
+    let envelope;
+    try {
+      envelope = await kernel.execute(name, args || {}, {
+        signal: extra?.signal,
+        onProgress,
+        onLog: emitLog,
+        isRemote,
+        remotePolicy: getRemotePolicy(),
+        isPaused,
+      });
+    } finally {
+      activeToolCalls = Math.max(0, activeToolCalls - 1);
+    }
     if (!isPulseOwnHud) {
       const ok = envelope?.ok !== false && envelope?.success !== false;
-      notifyHudStateBestEffort(ok ? "done" : "error", ok ? hudLabel : "Error", { isRemote }).catch(() => {});
+      notifyHudStateBestEffort(ok ? "done" : "error", ok ? "Listo" : "Error", {
+        isRemote,
+        icon: getAgentBaseIcon(isRemote),
+        stayStandby: isRemote,
+        standbyMs: isRemote ? 60000 : 0,
+      }).catch(() => {});
     }
 
     let images = [];
@@ -122,14 +198,62 @@ export function createZalvryxMcpServer(kernel, options = {}) {
       envelope.data = rest;
     }
 
-    const content = [{ type: "text", text: JSON.stringify(envelope, null, 2) }];
+    const imageBlocks = [];
+    const imageWarnings = [];
+    const seenImgKeys = new Set();
     for (const img of images) {
-      if (img && typeof img.path === "string" && typeof img.mimeType === "string" && fs.existsSync(img.path)) {
-        content.push({ type: "image", data: fs.readFileSync(img.path).toString("base64"), mimeType: img.mimeType });
-      } else if (img && typeof img.data === "string" && typeof img.mimeType === "string") {
-        content.push({ type: "image", data: img.data, mimeType: img.mimeType });
+      if (imageBlocks.length >= MAX_MCP_IMAGES_PER_CALL) {
+        imageWarnings.push(`límite de ${MAX_MCP_IMAGES_PER_CALL} imágenes alcanzado; se omitieron extras`);
+        break;
+      }
+      if (!img || typeof img !== "object") continue;
+
+      if (typeof img.data === "string" && img.data.length > 0) {
+        const mimeType = inferImageMimeType(img);
+        const maxB64Len = Math.ceil((MAX_MCP_IMAGE_BYTES * 4) / 3) + 16;
+        if (!mimeType) {
+          imageWarnings.push("imagen base64 omitida: mimeType inválido");
+          continue;
+        }
+        if (img.data.length > maxB64Len) {
+          imageWarnings.push("imagen base64 omitida: excede el límite de 4 MB");
+          continue;
+        }
+        const key = `b64:${img.data.length}:${img.data.slice(0, 64)}`;
+        if (seenImgKeys.has(key)) continue;
+        seenImgKeys.add(key);
+        imageBlocks.push({ type: "image", data: img.data, mimeType });
+        continue;
+      }
+
+      if (typeof img.path === "string") {
+        const check = resolveSafeTempImagePath(img.path);
+        if (!check.ok) {
+          imageWarnings.push(`imagen omitida: ${check.reason}`);
+          continue;
+        }
+        const key = process.platform === "win32" ? check.realPath.toLowerCase() : check.realPath;
+        if (seenImgKeys.has(key)) continue;
+        const mimeType = inferImageMimeType(img, check.realPath);
+        if (!mimeType) {
+          imageWarnings.push("imagen omitida: no se pudo determinar mimeType");
+          continue;
+        }
+        try {
+          const data = fs.readFileSync(check.realPath).toString("base64");
+          seenImgKeys.add(key);
+          imageBlocks.push({ type: "image", data, mimeType });
+        } catch {
+          imageWarnings.push("imagen omitida: error al leer archivo temporal");
+        }
       }
     }
+
+    if (imageWarnings.length > 0 && envelope && typeof envelope === "object") {
+      envelope.image_warnings = imageWarnings;
+    }
+
+    const content = [{ type: "text", text: JSON.stringify(envelope, null, 2) }, ...imageBlocks];
 
     return {
       content,
@@ -400,6 +524,12 @@ async function main() {
     try {
       cleanStaleTempArtifacts({ maxAgeHours: 6, rootDir: ROOT_DIR });
     } catch {}
+    if (
+      String(process.env.ZALVRYX_PULSE_HUD || "").toLowerCase() !== "off" &&
+      String(process.env.ZALVRYX_LIVE_WATCHER || "").toLowerCase() !== "off"
+    ) {
+      ensurePulseXService().catch(() => {});
+    }
   });
   const transport = new StdioServerTransport();
 

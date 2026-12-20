@@ -1,4 +1,4 @@
-# Zalvryx Plus v9.5.0
+# Zalvryx Plus v9.7.1
 
 Servidor MCP unificado y modular (**Node.js ESM + `.NET 10` Windows + Remotion 4 + FFmpeg**) que consolida **Zalvryx Host**, **Studio Suite**, **Gateway Remoto OAuth 2.1** y **Plugins ESM de Usuario** sobre 4 pilares diseñados para agentes rápidos, deterministas y de mínimo consumo de tokens:
 
@@ -8,6 +8,52 @@ Servidor MCP unificado y modular (**Node.js ESM + `.NET 10` Windows + Remotion 4
 4. **Motor de Video Estudio (`Video Director`) + Suite 3D/Roblox Modular:** Compilador `TimelineProjectV7` → Remotion 4 (11 primitivas editoriales) + TTS word-sync (`sapi`/`edge-tts`) + caché SHA-256 + `pulse_to_camera` + Auto-Foley + BGM `-14 LUFS`, y dominios Blender/Roblox Studio modulares con auto-detección de Blender (estándar, PATH y Microsoft Store).
 
 ---
+
+## Novedades v9.7.1
+
+- **`search()` limpio y sin truncar (`dts-synonyms.mjs`, `dts-generator.mjs`):** eliminada la contaminación de `cache_clear`/`cache_stats` en `"descargar video youtube"` y `pulse_act`/`pulse_record` en `"workspace bootstrap"`, reubicados `editar`/`codigo` en `Runtime.files` (`files.patch`, `multiPatch`, `editLines`, `readLines`, `readBatch`), y eliminada la copia duplicada de `declare const blender` en `Runtime.files`. **`dts_truncated: false`** en las 6 búsquedas típicas.
+- **Hardening `-ec` (`host/src/security/guards.mjs`):** añadido `-ec` a la decodificación/auditoría de comandos codificados en PowerShell (`-EncodedCommand`, `-ec`, `-enc`, `-enco`, `-encoded`, `-EnC` y opacos bloqueados; `node -e` / `python -c` permitidos).
+- **Edición masiva en 1 llamada (`file-edit-helpers.mjs`, `code-mode.mjs`, `hud-icon-detector.mjs`):** añadidos `files.applyAndCheck` (atómico con rollback si falla `checkSyntax`) y `files.findAndReplaceBatch` (`dry_run: true` por defecto + snapshot `undoLast`), ambos mapeados al ícono `pencil`.
+- **Pulse X HUD (`SkydiveHudWindow.cs` + `Assets/sounds/`):** des-transformación líquida suave (`MorphDurationSec = 1.18f`) al volver a Gemini/Antigravity con sonido `morph_1..4`, fadeout `640ms`, TTL extendido para tareas largas (`180s` mínimo en `thinking`/`acting`, `120s` standby), y filtrado cálido en `sfx_compass`, `loop_compass`, `sfx_tool`, `sfx_camera`, `sfx_github`, `sfx_terminal` y `sfx_despawn`.
+
+## Novedades v9.7.0
+
+- **Terminal PowerShell Persistente + Vía Rápida (`host/src/domains/shell.mjs` + `shell-session.mjs`):** Auto-detección `pwsh`/`powershell.exe` (`shell: "auto" | "pwsh" | "powershell" | "cmd"`), UTF-8 estricto sin BOM, sesiones persistentes reutilizables (`sh.session`) con cola FIFO, `AbortSignal`, timeout duro e inactividad con `.unref?.()`, `sh.exec(bin, args, opts)` vía `execFile`, `sh.bg`, `sh.pipeline`, `sh.git`, `tail`/`grep` y `CRITICAL_RISK` bloqueado dentro de sesión persistente.
+- **Descarga de Videos de Primera Clase (`src/plus/media-downloader.mjs`):** `video.info(url)`, `video.download(url, opts)` (`best|1080p|720p|480p|audio_mp3|audio_wav`, `background: true` en `JobManager`), `video.subtitles(url, opts)` y `video.inspect(filePath)`, con validación estricta `http://`/`https://`, anti-inyección de flags (`--`), `validateSafePath` y detección de `yt-dlp`/`pwsh` en `Guide.doctor`.
+- **`workspace.bootstrap()` + `files.readBatch()`:** Contexto de arranque en 1 llamada (`root`, `tree`, `git`, manifiestos, reglas y runtimes) y lectura paralela en lote con `hash_short` para encadenar hacia `files.multiPatch`.
+- **Atajos Unificados:** Nuevas fachadas cortas en `execute` (`docs.*`, `web.*`, `sys.*`, `roblox.*`, `audio.*`, `music.*`) sincronizadas en `dts-synonyms.mjs`.
+
+## Novedades v9.6.4
+
+- **Coordenadas unificadas en `mouse.pos()` (`BackgroundDispatcher.cs`):** default `space: "screen"` cuando no se pasa `hwnd`, devolviendo `space`, `space_rect: { x, y, w, h }`, `nx`/`ny` exactos (`(960, 540)` → **`nx: 500, ny: 500`** en `1920x1080`) y `window_nx`/`window_ny` separados.
+- **Audio polifónico real (`HudAudioMixer.cs`):** mezclador WinMM `waveOut` de 8 voces + 1 loop con crossfade suave y limitador soft-knee (`tanh`), + **48 sonidos remasterizados Mixkit** (`[-15.9 dB .. -12.8 dB]`) cubriendo los **36 íconos** sin cortes ni explosiones.
+- **SoM secuencial (`ScreenCaptureEngine.cs`):** etiquetas `@1, @2, @3...` consecutivas sin huecos tras el filtrado.
+- **`dry_run: true` honesto (`host/src/engine.mjs`):** siempre devuelve `executed: false` y, en perfil `personal`, marca comandos seguros (`echo`) con `risk: "READ"` / `requires_human_verification: false` manteniendo `CRITICAL_RISK` bloqueado.
+- **Descubrimiento `.d.ts`:** `call: "zalvryx.Blender.import_model"` sin doble prefijo en `search()` y entrada dedicada `desktop_ocr` para `search("ocr boxes")` en el top-3.
+
+## Novedades v9.6.3
+
+- **Chrome/Edge CDP completo (`src/plus/cdp-bridge.mjs`):** `browser.closeTab(targetId)` y `browser.stop()` registrados como acciones simples (`Web.cdp_closeTab` / `Web.cdp_stop`) y documentados en `.d.ts` — cierra únicamente pestañas/PIDs propios de Zalvryx sin tocar el Chrome personal del usuario.
+- **Fix de doble prefijo `.d.ts` (`src/plus/dts-generator.mjs`):** `search("blender image 3d")` muestra `Blender.import_model` sin duplicar `Blender.Blender.*` y ubica `Runtime.blender` en el #1 (`dts_truncated: false`).
+- **32 SFX reales de Mixkit en Pulse X HUD (`services/pulse-x-service/Assets/sounds/`):** 6 base + 20 contextuales `sfx_*` + 6 loops continuos `loop_*` (`22050 Hz` mono 16-bit PCM).
+- **Validación real E2E en Windows:** CDP aislado (`dom`/`fill`/`click`/`eval`/`screenshot`/`closeTab`/`stop`) y entrada real en Notepad (`typeInstant` Unicode, `hotkey`, `mouse.move` `space: "screen"` → `(960, 540)`, `mouse.wheel`, `paste_prompt` honesto).
+
+## Novedades v9.6.2
+
+- **Ojos estructurados:** `desktop.ocr()` devuelve `lines` y `boxes` con `nx/ny` `0..1000`, y `captureScreen({ annotated: true })` añade Set-of-Mark `@1/@2` + `elements[]` JSON también en escritorio/monitor.
+- **Fix `-24 px` y `windows()` limpio:** `normalized: true` usa `space: "screen"` por defecto (`(500, 500)` → `(960, 540)` en `1920x1080`) y `/windows` oculta el overlay del HUD salvo `include_hud: true`.
+- **`dry_run: true` real en `Shell`**, **`files.readLines` compacto**, **caché de `blender.status()` (`< 25 ms`)**, **logs rotativos en `remote-gateway.txt`**, y **pill negro moderno con estrellita arcoíris giratoria + loops de audio `SND_LOOP`**.
+
+## Novedades v9.6.1
+
+- **Lectura estructural y edición quirúrgica segura (`src/plus/file-edit-helpers.mjs`):** `files.tree`, `files.outline`, `files.readSymbol`, `files.readLines` (`eol`/`bom`/`hash_short`), `files.patch` optimista (`STALE_FILE`, `closest_regions`, `verify_syntax`), `files.multiPatch` atómico, `files.checkSyntax`, `files.undoLast` y `files.grep` con `.gitignore`.
+- **Code Mode Turbo + Blender 5.x Pro (`src/plus/blender-pro.mjs`):** `mapLimit`, `retry`, `didYouMean`, fachada `blender.{status,run,fromImage,inspect,export,preview}` (`relief`/`silhouette`/`reference`/`depth_external`, `BLENDER_EEVEE` 2×2 JPEG vía `_mcp_images` `<= 280 KB`) y compatibilidad verificada con **Blender 5.3.1.0 (Microsoft Store)**.
+- **Pulse X HUD 3D:** morph `0.72s` en paleta pura de Gemini (`#4285F4` → `#8B5CF6`) y 6 sonidos contextuales (`sfx_game`, `sfx_pencil`, `sfx_terminal`, `sfx_vision`, `sfx_docs`, `sfx_browser`).
+
+## Novedades v9.6.0
+
+- **Endurecimiento de Gateway Remoto y Reconexión:** manejo seguro de cortes móviles (`aborted`/`close`), logging redactado de `initialize`/`DELETE /mcp`/sesiones expiradas (`Mcp-Session-Id`), recuperación automática de Pulse X ante reinicio del daemon, bloqueo `403` con `Tailscale-User-Login`/`X-Forwarded-For`/`CF-Connecting-IP` y cobertura E2E completa en `tests/remote.test.mjs` con vault DPAPI temporal aislado.
+- **HUD Pulse X 3D SDF Real (`Jelly3DRenderer.cs`):** morph viscoso real silueta-a-silueta y color-a-color con normales 3D, doble brillo especular de estudio, Fresnel e interactividad de perspectiva al acercar el mouse (sin robar foco ni salir en capturas).
 
 ## Novedades v9.5.0
 

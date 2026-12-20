@@ -118,7 +118,25 @@ export function createDesktopSdk(callPulseX) {
     },
     captureScreen: (opts = {}) => callPulseX("/capture", opts),
     pastePrompt: (opts = {}) => callPulseX("/paste_prompt", opts, 25_000),
-    sleep: (ms) => new Promise((r) => setTimeout(r, Math.min(Math.max(Number(ms) || 0, 0), 10_000))),
+    findTarget: (query, opts = {}) => callPulseX("/find_target", { query, ...opts }, 15_000),
+    mouse: {
+      position: (opts = {}) => callPulseX("/cursor", opts),
+      move: (x, y, opts = {}) => callPulseX("/mouse_move", { x, y, ...opts }),
+      moveRelative: (dx, dy, opts = {}) => callPulseX("/mouse_move_relative", { dx, dy, ...opts }),
+      click: (x, y, opts = {}) => callPulseX("/click", typeof x === "object" ? x : { x, y, ...opts }),
+      hold: (opts = {}) => callPulseX("/mouse_hold", opts, 610_000),
+      wheel: (delta = -360, opts = {}) => callPulseX("/mouse_wheel", { delta, ...opts }),
+    },
+    keys: {
+      hold: (key, opts = {}) => callPulseX("/key_hold", typeof key === "string" ? { key, ...opts } : { ...key, ...opts }, 610_000),
+      cancelHolds: (holdId) => callPulseX("/hold/cancel", holdId ? { hold_id: holdId } : {}),
+      status: () => callPulseX("/hold/status", {}),
+    },
+    camera: {
+      rotate: (dx, dy, opts = {}) => callPulseX("/mouse_move_relative", { dx, dy, ...opts }),
+    },
+    sleep: (ms) => new Promise((r) => { const t = setTimeout(r, Math.min(Math.max(Number(ms) || 0, 0), 10_000)); t.unref?.(); }),
+    wait: (ms) => new Promise((r) => { const t = setTimeout(r, Math.min(Math.max(Number(ms) || 0, 0), 10_000)); t.unref?.(); }),
     session: PERSISTENT_SESSION,
   };
 }
@@ -179,6 +197,7 @@ export async function runPulseXScript(callPulseX, params = {}, ctx = {}) {
     win,
     session: PERSISTENT_SESSION,
     sleep: desktop.sleep,
+    wait: desktop.wait,
     console: {
       log: (...a) => logs.push(a.map((x) => (typeof x === "string" ? x : JSON.stringify(x))).join(" ")),
       warn: (...a) => logs.push("[WARN] " + a.map((x) => (typeof x === "string" ? x : JSON.stringify(x))).join(" ")),

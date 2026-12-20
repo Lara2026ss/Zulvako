@@ -15,6 +15,7 @@ import { redactData } from "../../host/src/security/redactor.mjs";
 
 const DEFAULT_CDP_PORT = 9222;
 const LOOPBACK_HOSTS = new Set(["127.0.0.1", "localhost", "::1", "[::1]"]);
+const managedCdpPids = new Map(); // port -> pid (only Zalvryx-launched isolated instances)
 
 function assertLoopbackHost(host = "127.0.0.1") {
   const clean = String(host || "127.0.0.1").trim().toLowerCase();
@@ -264,7 +265,15 @@ export async function cdpStatus(params = {}, ctx = {}) {
       tabs: pages.map(({ id, title, url }) => ({ id, title, url })),
     };
   } catch {
-    return { ok: true, running: false, host, port, tabs_count: 0, tabs: [] };
+    return {
+      ok: true,
+      running: false,
+      host,
+      port,
+      tabs_count: 0,
+      tabs: [],
+      hint: `CDP no activo en ${host}:${port}. Usa browser.launch({ browser: "chrome" }) para abrir Chrome con depuración remota, o desktop.see() / pulse() para ver y controlar ventanas existentes.`,
+    };
   }
 }
 
@@ -279,6 +288,24 @@ export async function cdpLaunch(params = {}, ctx = {}) {
   if (!exe) {
     throw new ZalvryxError(ErrorCode.NOT_FOUND, "No se encontró Microsoft Edge ni Google Chrome instalado en Windows.");
   }
+
+  // mode: "existing_window" opens URL directly in the user's running browser without waiting for port 9222
+  if (String(params.mode || "").toLowerCase() === "existing_window") {
+    const targetUrl = String(params.url || "about:blank");
+    const child = spawn(exe, [targetUrl], { detached: true, stdio: "ignore", windowsHide: false });
+    child.unref();
+    return {
+      ok: true,
+      launched: true,
+      mode: "existing_window",
+      cdp_attached: false,
+      executable: exe,
+      url: targetUrl,
+      pid: child.pid,
+      hint: "URL abierta en el navegador existente (sin puerto CDP). Usa desktop.see() / desktop.ocr() para inspeccionar la pestaña.",
+    };
+  }
+
   const profileDir = params.profile_dir
     ? path.resolve(String(params.profile_dir))
     : path.join(os.tmpdir(), `zalvryx_cdp_profile_${port}`);
@@ -289,11 +316,13 @@ export async function cdpLaunch(params = {}, ctx = {}) {
     `--user-data-dir=${profileDir}`,
     "--no-first-run",
     "--no-default-browser-check",
+    "--disable-features=CalculateNativeWinOcclusion",
   ];
   if (params.url) args.push(String(params.url));
 
   const child = spawn(exe, args, { detached: true, stdio: "ignore", windowsHide: false });
   child.unref();
+  if (child.pid) managedCdpPids.set(port, child.pid);
 
   for (let i = 0; i < 30; i++) {
     if (ctx?.signal?.aborted) throw new ZalvryxError(ErrorCode.CANCELLED, "Lanzamiento CDP cancelado.");
@@ -303,10 +332,42 @@ export async function cdpLaunch(params = {}, ctx = {}) {
     });
     const st = await cdpStatus({ host, port }, ctx);
     if (st.running) {
-      return { ok: true, launched: true, executable: exe, profile_dir: profileDir, pid: child.pid, ...st };
+      return { ok: true, launched: true, mode: "cdp_isolated", executable: exe, profile_dir: profileDir, pid: child.pid, ...st };
     }
   }
-  throw new ZalvryxError(ErrorCode.TIMEOUT, `Timeout esperando a que CDP responda en ${host}:${port}.`);
+  throw new ZalvryxError(
+    ErrorCode.TIMEOUT,
+    `Timeout esperando a que CDP responda en ${host}:${port}. Si Chrome ya está abierto sin depuración remota, usa browser.launch({ browser: "${params.browser || "chrome"}", mode: "existing_window", url: "..." }) o desktop.see().`
+  );
+}
+
+export async function cdpCloseTab(params = {}, ctx = {}) {
+  const targetId = String(params.target_id || params.id || "").trim();
+  if (!targetId) throw new ZalvryxError(ErrorCode.INVALID_ARGUMENT, "cdp_close_tab requiere 'target_id'.");
+  const host = assertLoopbackHost(params.host);
+  const port = resolvePort(params.port);
+  await fetchLoopbackJson(`http://${host}:${port}/json/close/${encodeURIComponent(targetId)}`, { signal: ctx?.signal }).catch(() => null);
+  return { ok: true, closed: true, target_id: targetId, host, port };
+}
+
+export async function cdpStop(params = {}) {
+  const port = resolvePort(params.port);
+  const pid = managedCdpPids.get(port);
+  if (!pid) {
+    return {
+      ok: true,
+      stopped: false,
+      port,
+      reason: "Ninguna instancia CDP en este puerto fue lanzada por Zalvryx (no se cierra el navegador personal).",
+    };
+  }
+  managedCdpPids.delete(port);
+  try {
+    process.kill(pid);
+    return { ok: true, stopped: true, port, pid };
+  } catch {
+    return { ok: true, stopped: false, port, pid, reason: "El proceso ya había finalizado." };
+  }
 }
 
 export async function cdpTargets(params = {}, ctx = {}) {
@@ -420,8 +481,18 @@ export async function cdpClick(params = {}, ctx = {}) {
       }
     }
     if (!el) return { clicked: false, error: "Elemento no encontrado" };
-    el.click();
-    return { clicked: true, tag: (el.tagName || "").toLowerCase(), text: (el.innerText || el.value || "").trim().slice(0, 80) };
+    el.scrollIntoView({ block: "center", inline: "center" });
+    const r = el.getBoundingClientRect();
+    const hasRect = r && r.width > 0 && r.height > 0;
+    if (!hasRect) el.click();
+    return {
+      clicked: true,
+      hasRect,
+      cx: hasRect ? Math.round(r.left + r.width / 2) : 0,
+      cy: hasRect ? Math.round(r.top + r.height / 2) : 0,
+      tag: (el.tagName || "").toLowerCase(),
+      text: (el.innerText || el.value || "").trim().slice(0, 80)
+    };
   })()`;
 
   return await withCdpSocket(
@@ -429,7 +500,12 @@ export async function cdpClick(params = {}, ctx = {}) {
     async ({ send }) => {
       const res = await send("Runtime.evaluate", { expression: expr, returnByValue: true });
       const val = res?.result?.value || { clicked: false };
-      return { ok: Boolean(val.clicked), target_id: target.id, ...val };
+      if (val.clicked && val.hasRect) {
+        await send("Input.dispatchMouseEvent", { type: "mouseMoved", x: val.cx, y: val.cy });
+        await send("Input.dispatchMouseEvent", { type: "mousePressed", x: val.cx, y: val.cy, button: "left", clickCount: 1 });
+        await send("Input.dispatchMouseEvent", { type: "mouseReleased", x: val.cx, y: val.cy, button: "left", clickCount: 1 });
+      }
+      return { ok: Boolean(val.clicked), clicked: Boolean(val.clicked), target_id: target.id, tag: val.tag, text: val.text, error: val.error };
     },
     { signal: ctx?.signal }
   );
@@ -444,27 +520,49 @@ export async function cdpFill(params = {}, ctx = {}) {
   const pressEnter = Boolean(params.press_enter);
   const target = await resolveTarget({ host, port, target_id: params.target_id, signal: ctx?.signal });
 
+  const clearFirst = params.clear !== false;
   const expr = `(() => {
     ${SHADOW_DOM_HELPER}
     const el = __zQuery(${JSON.stringify(selector)});
-    if (!el) return { filled: false, error: "Selector no encontrado: " + ${JSON.stringify(selector)} };
+    if (!el) return { found: false, error: "Selector no encontrado: " + ${JSON.stringify(selector)} };
+    el.scrollIntoView({ block: "center", inline: "center" });
     el.focus();
-    el.value = ${JSON.stringify(value)};
-    el.dispatchEvent(new Event("input", { bubbles: true }));
-    el.dispatchEvent(new Event("change", { bubbles: true }));
-    if (${JSON.stringify(pressEnter)}) {
-      el.dispatchEvent(new KeyboardEvent("keydown", { key: "Enter", code: "Enter", keyCode: 13, bubbles: true }));
-      el.dispatchEvent(new KeyboardEvent("keyup", { key: "Enter", code: "Enter", keyCode: 13, bubbles: true }));
+    if (${JSON.stringify(clearFirst)}) {
+      if (el.isContentEditable) {
+        const sel = window.getSelection();
+        const range = document.createRange();
+        range.selectNodeContents(el);
+        sel.removeAllRanges();
+        sel.addRange(range);
+        document.execCommand("delete", false);
+      } else if ("value" in el) {
+        const proto = el.tagName === "TEXTAREA" ? HTMLTextAreaElement.prototype : HTMLInputElement.prototype;
+        const setter = Object.getOwnPropertyDescriptor(proto, "value")?.set;
+        if (setter) setter.call(el, "");
+        else el.value = "";
+        el.dispatchEvent(new Event("input", { bubbles: true }));
+      }
     }
-    return { filled: true, selector: ${JSON.stringify(selector)}, length: ${value.length} };
+    return { found: true, useInputInsertText: true, isContentEditable: Boolean(el.isContentEditable) };
   })()`;
 
   return await withCdpSocket(
     target.webSocketDebuggerUrl,
     async ({ send }) => {
       const res = await send("Runtime.evaluate", { expression: expr, returnByValue: true });
-      const val = res?.result?.value || { filled: false };
-      return { ok: Boolean(val.filled), target_id: target.id, ...val };
+      const val = res?.result?.value || { found: false };
+      if (val.filled) {
+        return { ok: true, filled: true, target_id: target.id, selector, length: value.length };
+      }
+      if (!val.found) return { ok: false, filled: false, target_id: target.id, error: val.error || "Selector no encontrado" };
+      if (value.length > 0 && val.useInputInsertText) {
+        await send("Input.insertText", { text: value });
+      }
+      if (pressEnter && val.useInputInsertText) {
+        await send("Input.dispatchKeyEvent", { type: "keyDown", key: "Enter", code: "Enter", windowsVirtualKeyCode: 13, nativeVirtualKeyCode: 13 });
+        await send("Input.dispatchKeyEvent", { type: "keyUp", key: "Enter", code: "Enter", windowsVirtualKeyCode: 13, nativeVirtualKeyCode: 13 });
+      }
+      return { ok: true, filled: true, target_id: target.id, selector, length: value.length };
     },
     { signal: ctx?.signal }
   );
@@ -563,5 +661,13 @@ export const CDP_ACTIONS = {
   cdp_screenshot: {
     description: "Captura pantalla PNG vía CDP (Page.captureScreenshot) y la adjunta en _mcp_images.",
     handler: async (_engines, params, ctx) => ({ ok: true, success: true, domain: "Web", action: "cdp_screenshot", data: await cdpScreenshot(params, ctx), error: null }),
+  },
+  cdp_closeTab: {
+    description: "Cierra una pestaña CDP específica por target_id sin tocar otras pestañas.",
+    handler: async (_engines, params, ctx) => ({ ok: true, success: true, domain: "Web", action: "cdp_closeTab", data: await cdpCloseTab(params, ctx), error: null }),
+  },
+  cdp_stop: {
+    description: "Detiene únicamente instancias de Chrome/Edge lanzadas por Zalvryx CDP (nunca cierra el Chrome personal del usuario).",
+    handler: async (_engines, params, ctx) => ({ ok: true, success: true, domain: "Web", action: "cdp_stop", data: await cdpStop(params, ctx), error: null }),
   },
 };

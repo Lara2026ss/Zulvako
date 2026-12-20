@@ -41,22 +41,81 @@ export class OAuthStore {
     this.vault = new LocalDpapiVault(vaultDir);
     this._authCodes = new Map();
     this._csrfTokens = new Map();
+    this._cache = new Map();
     this._pinState = null;
     this._failedAttempts = 0;
     this._lockedUntil = 0;
   }
 
   _readVaultJson(key, fallback) {
+    if (this._cache.has(key)) return this._cache.get(key);
     try {
       const raw = this.vault.getSecret(key);
-      return raw ? JSON.parse(raw) : fallback;
+      const parsed = raw ? JSON.parse(raw) : fallback;
+      this._cache.set(key, parsed);
+      return parsed;
     } catch {
       return fallback;
     }
   }
 
   _writeVaultJson(key, value) {
+    this._cache.set(key, value);
     this.vault.storeSecret(key, JSON.stringify(value));
+  }
+
+  getPairedStats() {
+    const cStore = this._readVaultJson(CLIENTS_KEY, { clients: {} });
+    const tStore = this._readVaultJson(TOKENS_KEY, { access: {}, refresh: {}, retiredRefresh: {} });
+    const now = Date.now();
+    const activeTokensCount = Object.values(tStore.access || {}).filter((v) => v && v.expiresAt > now).length;
+    return {
+      clientsCount: Object.keys(cStore.clients || {}).length,
+      activeTokensCount,
+    };
+  }
+
+  listClients() {
+    const cStore = this._readVaultJson(CLIENTS_KEY, { clients: {} });
+    const tStore = this._readVaultJson(TOKENS_KEY, { access: {}, refresh: {}, retiredRefresh: {} });
+    const now = Date.now();
+    const activeByClient = new Set();
+    for (const v of Object.values(tStore.access || {})) {
+      if (v && v.expiresAt > now && v.clientId) activeByClient.add(v.clientId);
+    }
+    return Object.values(cStore.clients || {})
+      .map((c) => ({
+        id: c.client_id,
+        shortId: String(c.client_id || "").slice(-8),
+        clientName: c.client_name || "MCP Client",
+        createdAt: c.createdAt || 0,
+        lastUsedAt: c.lastUsedAt || c.createdAt || 0,
+        hasActiveToken: activeByClient.has(c.client_id),
+      }))
+      .sort((a, b) => (b.lastUsedAt || 0) - (a.lastUsedAt || 0));
+  }
+
+  revokeClient(clientId) {
+    const cid = String(clientId || "").trim();
+    if (!cid) return { ok: false, removed: false };
+    const cStore = this._readVaultJson(CLIENTS_KEY, { clients: {} });
+    const existed = Boolean(cStore.clients && cStore.clients[cid]);
+    if (existed) {
+      delete cStore.clients[cid];
+      this._writeVaultJson(CLIENTS_KEY, cStore);
+    }
+    const tStore = this._readVaultJson(TOKENS_KEY, { access: {}, refresh: {}, retiredRefresh: {} });
+    let tokensRemoved = 0;
+    for (const bucket of ["access", "refresh"]) {
+      for (const [h, rec] of Object.entries(tStore[bucket] || {})) {
+        if (rec && rec.clientId === cid) {
+          delete tStore[bucket][h];
+          tokensRemoved += 1;
+        }
+      }
+    }
+    if (tokensRemoved > 0) this._writeVaultJson(TOKENS_KEY, tStore);
+    return { ok: true, removed: existed, tokensRemoved };
   }
 
   // --- Pairing PIN & CSRF ---

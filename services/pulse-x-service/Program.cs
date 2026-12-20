@@ -37,6 +37,10 @@ internal static class Program
 
         EscKillSwitch.StartParentWatchdog(parentPid, cts.Token, () => Shutdown(cts, listener));
         LiveSessionWatcher.Start(cts.Token, live => BackgroundDispatcher.GetHud().SetLiveState(live));
+        AntigravityActivityWatcher.Start(
+            cts.Token,
+            () => BackgroundDispatcher.GetHud().IsBusyWithRemote || BackgroundDispatcher.GetHud().IsRecording,
+            (state, icon, label) => BackgroundDispatcher.GetHud().SetHudState(state, label, isRemote: false, targetHwnd: IntPtr.Zero, ttlMs: 65000, iconKind: icon));
         var server = new LocalAuthServer(port);
 
         await server.RunAsync(async (path, body) =>
@@ -47,28 +51,63 @@ internal static class Program
                 {
                     ok = true,
                     service = "ZalvryxPulseX",
-                    version = "7.0.0",
+                    version = "9.7.1",
                     engine = "pulse-x-skydive",
                     headless_default = true,
                     hud_supported = true,
                     auth_required = true,
                     parent_pid = parentPid,
                     esc_kill_switch = true,
-                    backends = new[] { "uia_ttl_cache", "background_win32_postmessage", "background_printwindow_dxgi_fallback", "burst_pipeline_short_circuit", "skydive_hud_noactivate" }
+                    capture_mode_default = "auto",
+                    ocr_presets = new[] { "default", "pixel_hud", "minecraft_f3" },
+                    backends = new[] { "uia_ttl_cache", "background_win32_postmessage", "auto_foreground_dxgi_fallback", "pixel_hud_ocr", "single_capture_grid_scan", "burst_pipeline_short_circuit", "skydive_hud_noactivate" }
                 },
-                "/windows" => new { ok = true, windows = UiaIndexerCache.ListWindows(body["title_filter"]?.GetValue<string>() ?? "") },
+                "/windows" => new { ok = true, windows = UiaIndexerCache.ListWindows(body["title_filter"]?.GetValue<string>() ?? "", body["include_hud"]?.GetValue<bool>() ?? false) },
                 "/launch" => await BackgroundDispatcher.LaunchAppAsync(body).ConfigureAwait(false),
                 "/attach" => BackgroundDispatcher.AttachWindow(body),
+                "/focus" => BackgroundDispatcher.FocusWindow(body),
                 "/close" => BackgroundDispatcher.CloseWindow(body),
                 "/find" => BackgroundDispatcher.FindTopCandidates(body),
+                "/find_target" => await BackgroundDispatcher.FindTargetUnifiedAsync(body).ConfigureAwait(false),
                 "/snapshot" => UiaIndexerCache.BuildSnapshotWithDiff(body),
                 "/ref_act" => BackgroundDispatcher.ActOnRef(body, out _),
                 "/read_text" => UiaIndexerCache.ReadWindowText(body),
-                "/ocr" => await WindowsOcrEngine.ReadWindowTextOcrAsync(UiaIndexerCache.ResolveTargetHwnd(body)).ConfigureAwait(false),
+                "/ocr" => await WindowsOcrEngine.ReadWindowTextOcrAsync(
+                    UiaIndexerCache.ResolveTargetHwnd(body),
+                    body["compact"]?.GetValue<bool>() ?? false,
+                    body["include_words"]?.GetValue<bool>() ?? false,
+                    body["include_text"]?.GetValue<bool>() ?? false,
+                    body["capture_mode"]?.GetValue<string>() ?? "auto",
+                    body["preset"]?.GetValue<string>() ?? "default",
+                    body["region"] is JsonObject regObj
+                        ? new System.Drawing.Rectangle(
+                            regObj["x"]?.GetValue<int>() ?? 0,
+                            regObj["y"]?.GetValue<int>() ?? 0,
+                            Math.Max(8, regObj["w"]?.GetValue<int>() ?? regObj["width"]?.GetValue<int>() ?? 100),
+                            Math.Max(8, regObj["h"]?.GetValue<int>() ?? regObj["height"]?.GetValue<int>() ?? 100))
+                        : null
+                ).ConfigureAwait(false),
                 "/wait_for" => await BackgroundDispatcher.WaitForConditionAsync(body).ConfigureAwait(false),
                 "/capture" => ScreenCaptureEngine.Capture(body),
+                "/scan_regions" => await GameVisionEngine.ScanRegionsAsync(body).ConfigureAwait(false),
+                "/cursor" or "/mouse_position" => BackgroundDispatcher.GetCursorState(
+                    (body.ContainsKey("hwnd") || body.ContainsKey("window_title") || body.ContainsKey("title"))
+                        ? UiaIndexerCache.ResolveTargetHwnd(body)
+                        : IntPtr.Zero,
+                    body["space"]?.GetValue<string>()),
                 "/click" => BackgroundDispatcher.ClickBackground(body),
+                "/mouse_move" => BackgroundDispatcher.MouseMove(body),
+                "/mouse_move_relative" => BackgroundDispatcher.MouseMoveRelative(body),
+                "/mouse_down" => BackgroundDispatcher.MouseButtonAction(body, isDown: true),
+                "/mouse_up" => BackgroundDispatcher.MouseButtonAction(body, isDown: false),
+                "/mouse_drag" => BackgroundDispatcher.MouseDrag(body),
+                "/mouse_hold" => await BackgroundDispatcher.MouseHoldAsync(body).ConfigureAwait(false),
+                "/mouse_wheel" => BackgroundDispatcher.ScrollBackground(body),
+                "/key_hold" => await BackgroundDispatcher.KeyHoldAsync(body).ConfigureAwait(false),
+                "/hold/cancel" or "/hold_cancel" => HoldManager.CancelHold(body["hold_id"]?.GetValue<string>()),
+                "/hold/status" or "/hold_status" => HoldManager.GetStatus(),
                 "/type" => BackgroundDispatcher.TypeBackground(body, clearFirst: false),
+                "/type_instant" => BackgroundDispatcher.TypeInstant(body),
                 "/fill" => BackgroundDispatcher.TypeBackground(body, clearFirst: true),
                 "/paste_prompt" => BackgroundDispatcher.PastePrompt(body),
                 "/hotkey" => BackgroundDispatcher.HotkeyBackground(body),
@@ -91,6 +130,7 @@ internal static class Program
         _ = Task.Run(async () =>
         {
             await Task.Delay(40).ConfigureAwait(false);
+            try { HoldManager.CancelHold(); } catch { }
             try { ActionRecorder.DisposeGlobal(); } catch { }
             try { BackgroundDispatcher.DisposeHud(); } catch { }
             try { TrayKillSwitch.DisposeGlobal(); } catch { }

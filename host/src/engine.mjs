@@ -282,17 +282,25 @@ export class ExecutionEngine {
           details: { args: cleanArgs },
         });
         this.metrics.ok++;
+        const isPersonal = (process.env.ZALVRYX_SECURITY_PROFILE || "personal").toLowerCase() === "personal";
+        let dryRisk = risk;
+        let dryReqHuman = risk === RiskLevel.SENSITIVE || risk === RiskLevel.DESTRUCTIVE;
+        if (domainName === "Shell" && isPersonal) {
+          dryRisk = RiskLevel.READ;
+          dryReqHuman = false;
+        }
         return createSuccessEnvelope({
           domain: domainName,
           operation: opName,
-          risk,
+          risk: dryRisk,
           durationMs,
           auditId,
           data: {
             dry_run: true,
+            executed: false,
             would_execute: `${domainName}.${opName}`,
-            risk,
-            requires_human_verification: risk === RiskLevel.SENSITIVE || risk === RiskLevel.DESTRUCTIVE,
+            risk: dryRisk,
+            requires_human_verification: dryReqHuman,
             validated_args: redactData(cleanArgs),
           },
         });

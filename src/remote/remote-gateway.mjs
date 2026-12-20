@@ -15,6 +15,8 @@ import { OAuthStore } from "./oauth-store.mjs";
 import { OAuthBodyError, createOAuthRouter, readBoundedBody } from "./oauth-router.mjs";
 import { getRemotePolicy, isTunneledRequest } from "./remote-policy.mjs";
 import { readRecentAuditEvents, renderLocalDashboardHtml } from "./local-dashboard.mjs";
+import { notifyHudStateBestEffort } from "../plus/pulse-x-domain.mjs";
+import { VERSION } from "../../host/src/version.mjs";
 
 const __remoteDir = path.dirname(fileURLToPath(import.meta.url));
 const ROOT_DIR = path.resolve(__remoteDir, "..", "..");
@@ -38,6 +40,11 @@ export class RemoteGateway {
     this.publicUrlOverride = options.publicUrl ? String(options.publicUrl).replace(/\/+$/, "") : null;
     this.remotePolicy = getRemotePolicy(options.remotePolicy);
     this.toolMode = options.toolMode || null;
+    this.forceNewPin = Boolean(options.forceNewPin);
+    this.verbose = Boolean(options.verbose);
+    this.onLog = typeof options.onLog === "function" ? options.onLog : null;
+    this.onPinIssued = typeof options.onPinIssued === "function" ? options.onPinIssued : null;
+    this._notifyHud = typeof options.notifyHud === "function" ? options.notifyHud : notifyHudStateBestEffort;
     this.maxSessions = options.maxSessions || 20;
     this.paused = Boolean(options.paused);
     this.kernel = options.kernel || new PlusKernel({ rootDir: ROOT_DIR, ...options.kernelOpts });
@@ -47,6 +54,17 @@ export class RemoteGateway {
     this.adminToken = crypto.randomBytes(32).toString("hex");
     this.server = null;
     this._sweepTimer = null;
+    this.startedAt = Date.now();
+    this.tunnelProvider = "none";
+    this.tunnelState = "local";
+    this.pulseXAlive = false;
+    this.stats = {
+      callsTotal: 0,
+      callsError: 0,
+      totalLatencyMs: 0,
+      lastToolLabel: "",
+      lastToolAt: 0,
+    };
   }
 
   getPublicBaseUrl() {
@@ -78,18 +96,42 @@ export class RemoteGateway {
     if (this._ownsKernel) {
       await this.kernel.init({ lazyRobloxBridge: true });
     }
-    const pinInfo = this.store.issuePin();
+    const paired = this.store.getPairedStats();
+    const pinInfo = paired.clientsCount === 0 || this.forceNewPin
+      ? this.store.issuePin()
+      : { pin: null, expiresInSec: 0 };
     const oauthHandler = createOAuthRouter({
       store: this.store,
       getPublicBaseUrl: () => this.getPublicBaseUrl(),
+      onPinIssued: (p) => this.onPinIssued?.(p),
+      onLog: (m) => this.onLog?.(m),
     });
 
     this.server = http.createServer((req, res) => {
+      if (this.verbose) {
+        const t0 = Date.now();
+        const pth = String(req.url || "").split("?")[0];
+        res.once("finish", () => {
+          if (pth === "/ui" || pth.startsWith("/admin/")) return;
+          const ua = String(req.headers["user-agent"] || "-").slice(0, 40);
+          const rpc = req.headers["mcp-session-id"] ? " sid" : "";
+          this.onLog?.(`${new Date().toLocaleTimeString()} ${req.method} ${pth} -> ${res.statusCode} (${Date.now() - t0}ms)${rpc} [${ua}]`);
+        });
+      }
       this._handleRequest(req, res, oauthHandler).catch((err) => {
         const status = err instanceof OAuthBodyError ? err.status : 500;
-        sendJson(res, status, { ok: false, error: err?.message || String(err) });
+        if (!res.headersSent) {
+          sendJson(res, status, { ok: false, error: err?.message || String(err) });
+        } else if (!res.writableEnded && !res.destroyed) {
+          try { res.end(); } catch {}
+        }
       });
     });
+
+    // Keep-alive tuning prevents premature socket resets behind Tailscale / Cloudflare tunnels
+    this.server.keepAliveTimeout = 65_000;
+    this.server.headersTimeout = 70_000;
+    this.server.requestTimeout = 130_000;
 
     await new Promise((resolve, reject) => {
       this.server.once("error", reject);
@@ -112,6 +154,7 @@ export class RemoteGateway {
       localUiUrl: `http://${this.host}:${this.port}/ui`,
       pin: pinInfo.pin,
       pinExpiresInSec: pinInfo.expiresInSec,
+      pairedClients: paired.clientsCount,
       remotePolicy: this.remotePolicy,
       adminToken: this.adminToken,
     };
@@ -133,6 +176,7 @@ export class RemoteGateway {
       if (typeof srv.closeAllConnections === "function") srv.closeAllConnections();
       await new Promise((resolve) => srv.close(() => resolve()));
     }
+    this._notifyHud("idle", "", { isRemote: true }).catch(() => {});
     if (this._ownsKernel) {
       await this.kernel.shutdown();
     }
@@ -181,12 +225,28 @@ export class RemoteGateway {
     const pinInfo = rawPin?.active
       ? { ...rawPin, expiresAt: Date.now() + Number(rawPin.expiresInSec || 0) * 1000 }
       : { ...rawPin, expiresAt: 0 };
+    const avgLatencyMs = this.stats.callsTotal > 0 ? Math.round(this.stats.totalLatencyMs / this.stats.callsTotal) : 0;
     return {
       ok: true,
       service: "zalvryx-plus-remote",
+      version: VERSION,
+      toolMode: this.toolMode || process.env.ZALVRYX_REMOTE_TOOL_MODE || "cloudflare",
+      publicUrl: this.getPublicBaseUrl(),
+      tunnelProvider: this.tunnelProvider,
+      tunnelState: this.tunnelState,
+      uptimeSec: Math.max(0, Math.floor((Date.now() - this.startedAt) / 1000)),
       paused: this.paused,
       remotePolicy: this.remotePolicy,
       activeSessions: this.sessions.size,
+      stats: {
+        callsTotal: this.stats.callsTotal,
+        callsError: this.stats.callsError,
+        avgLatencyMs,
+        lastToolLabel: this.stats.lastToolLabel,
+        lastToolAt: this.stats.lastToolAt,
+      },
+      pulseX: { alive: Boolean(this.pulseXAlive) },
+      clients: typeof this.store.listClients === "function" ? this.store.listClients() : [],
       pinInfo,
       auditEvents: readRecentAuditEvents(20),
     };
@@ -225,6 +285,13 @@ export class RemoteGateway {
           activeSessions: status.activeSessions,
           pinInfo: status.pinInfo,
           auditEvents: status.auditEvents,
+          version: status.version,
+          toolMode: status.toolMode,
+          tunnelProvider: status.tunnelProvider,
+          tunnelState: status.tunnelState,
+          uptimeSec: status.uptimeSec,
+          stats: status.stats,
+          pulseX: status.pulseX,
         });
         res.writeHead(200, {
           "Content-Type": "text/html; charset=utf-8",
@@ -246,6 +313,7 @@ export class RemoteGateway {
         }
         if (pathname === "/admin/pause" && method === "POST") {
           this.setPaused(true);
+          notifyHudStateBestEffort("idle", "", { isRemote: true }).catch(() => {});
           return sendJson(res, 200, { ok: true, paused: true });
         }
         if (pathname === "/admin/resume" && method === "POST") {
@@ -264,6 +332,15 @@ export class RemoteGateway {
           }
           this.sessions.clear();
           return sendJson(res, 200, { ok: true, revoked_all: true });
+        }
+        if (pathname === "/admin/revoke-client" && method === "POST") {
+          const raw = await readBoundedBody(req, 4 * 1024);
+          let body = {};
+          try { body = raw.trim() ? JSON.parse(raw) : {}; } catch { return sendJson(res, 400, { ok: false, error: "INVALID_JSON" }); }
+          const cid = String(body.client_id || body.id || "").trim();
+          if (!cid) return sendJson(res, 400, { ok: false, error: "MISSING_CLIENT_ID" });
+          const r = this.store.revokeClient(cid);
+          return sendJson(res, 200, r);
         }
         if (pathname === "/admin/policy" && method === "POST") {
           const raw = await readBoundedBody(req, 8 * 1024);
@@ -285,6 +362,10 @@ export class RemoteGateway {
 
     const handledOauth = await oauthHandler(req, res, url);
     if (handledOauth !== false) return;
+
+    if (pathname === "/" && (method === "GET" || method === "HEAD")) {
+      return sendJson(res, 200, { ok: true, service: "zalvryx-plus-remote", mcp: "/mcp" });
+    }
 
     if (pathname === "/mcp") {
       return this._handleMcp(req, res);
@@ -317,71 +398,143 @@ export class RemoteGateway {
     }
 
     const sessionId = req.headers["mcp-session-id"] ? String(req.headers["mcp-session-id"]) : null;
-    if (sessionId && this.sessions.has(sessionId)) {
-      const entry = this.sessions.get(sessionId);
-      entry.lastUsedAt = Date.now();
-      let parsedBody;
-      if (req.method === "POST") {
-        const raw = await readBoundedBody(req, MAX_MCP_BODY_BYTES);
-        parsedBody = raw.trim() ? JSON.parse(raw) : undefined;
-      }
-      await entry.transport.handleRequest(req, res, parsedBody);
-      return;
-    }
+    const shortSid = sessionId ? `${sessionId.slice(0, 8)}...` : "-";
 
-    if (req.method === "POST") {
-      const raw = await readBoundedBody(req, MAX_MCP_BODY_BYTES);
-      let parsedBody;
-      try {
-        parsedBody = raw.trim() ? JSON.parse(raw) : undefined;
-      } catch {
-        return sendJson(res, 400, { jsonrpc: "2.0", error: { code: -32700, message: "Parse error" }, id: null });
+    // Track abrupt client disconnects (e.g. mobile Wi-Fi <-> cellular handoff or sleep)
+    let clientAborted = false;
+    const onAborted = () => {
+      clientAborted = true;
+      this.onLog?.(`[mcp] Client aborted ${req.method} /mcp (sid=${shortSid})`);
+    };
+    const onClose = () => {
+      if (!res.writableEnded && !clientAborted) {
+        clientAborted = true;
       }
+    };
+    req.once("aborted", onAborted);
+    res.once("close", onClose);
+    const cleanupSocketListeners = () => {
+      req.removeListener("aborted", onAborted);
+      res.removeListener("close", onClose);
+    };
 
-      if (!sessionId && isInitializeRequest(parsedBody)) {
-        if (this.sessions.size >= this.maxSessions) {
-          this._pruneIdleSessions();
-          if (this.sessions.size >= this.maxSessions) {
-            const oldestKey = this.sessions.keys().next().value;
-            const oldest = this.sessions.get(oldestKey);
-            this.sessions.delete(oldestKey);
-            Promise.resolve(oldest?.transport?.close()).catch(() => {});
-            Promise.resolve(oldest?.server?.close()).catch(() => {});
+    try {
+      if (sessionId && this.sessions.has(sessionId)) {
+        const entry = this.sessions.get(sessionId);
+        entry.lastUsedAt = Date.now();
+        let parsedBody;
+        if (req.method === "POST") {
+          const raw = await readBoundedBody(req, MAX_MCP_BODY_BYTES);
+          if (clientAborted) return;
+          try {
+            parsedBody = raw.trim() ? JSON.parse(raw) : undefined;
+          } catch {
+            return sendJson(res, 400, { jsonrpc: "2.0", error: { code: -32700, message: "Parse error" }, id: null });
           }
         }
-
-        const mcpServer = createZalvryxMcpServer(this.kernel, {
-          isRemote: true,
-          toolMode: this.toolMode || undefined,
-          remotePolicy: () => this.remotePolicy,
-          isPaused: () => this.paused,
-        });
-
-        const transport = new StreamableHTTPServerTransport({
-          sessionIdGenerator: () => crypto.randomUUID(),
-          enableDnsRebindingProtection: true,
-          allowedHosts: this._buildAllowedHosts(),
-          onsessioninitialized: (sid) => {
-            this.sessions.set(sid, { transport, server: mcpServer, lastUsedAt: Date.now() });
-          },
-          onsessionclosed: (sid) => {
-            this.sessions.delete(sid);
-          },
-        });
-        transport.onclose = () => {
-          if (transport.sessionId) this.sessions.delete(transport.sessionId);
-        };
-
-        await mcpServer.connect(transport);
-        await transport.handleRequest(req, res, parsedBody);
+        try {
+          const reqT0 = Date.now();
+          await entry.transport.handleRequest(req, res, parsedBody);
+          if (req.method === "DELETE") {
+            this.onLog?.(`[mcp] DELETE /mcp (sid=${shortSid}) -> ${res.statusCode}`);
+          } else if (req.method === "POST" && parsedBody?.method === "tools/call") {
+            const dt = Date.now() - reqT0;
+            this.stats.callsTotal += 1;
+            this.stats.totalLatencyMs += dt;
+            if (res.statusCode >= 400) this.stats.callsError += 1;
+            const tName = String(parsedBody?.params?.name || "tool");
+            this.stats.lastToolLabel = tName;
+            this.stats.lastToolAt = Date.now();
+          }
+        } catch (err) {
+          if (clientAborted || res.destroyed) return;
+          this.stats.callsError += 1;
+          this.onLog?.(`[ERR] handleRequest session ${shortSid}: ${err?.message || err}`);
+          if (!res.headersSent) {
+            sendJson(res, 500, { jsonrpc: "2.0", error: { code: -32603, message: err?.message || "Internal MCP error" }, id: parsedBody?.id ?? null });
+          }
+        }
         return;
       }
-    }
 
-    return sendJson(res, sessionId ? 404 : 400, {
-      jsonrpc: "2.0",
-      error: { code: -32000, message: sessionId ? "Session not found" : "Bad Request: missing or invalid Mcp-Session-Id" },
-      id: null,
-    });
+      if (req.method === "POST") {
+        const raw = await readBoundedBody(req, MAX_MCP_BODY_BYTES);
+        if (clientAborted) return;
+        let parsedBody;
+        try {
+          parsedBody = raw.trim() ? JSON.parse(raw) : undefined;
+        } catch {
+          return sendJson(res, 400, { jsonrpc: "2.0", error: { code: -32700, message: "Parse error" }, id: null });
+        }
+
+        if (!sessionId && isInitializeRequest(parsedBody)) {
+          if (this.sessions.size >= this.maxSessions) {
+            this._pruneIdleSessions();
+            if (this.sessions.size >= this.maxSessions) {
+              const oldestKey = this.sessions.keys().next().value;
+              const oldest = this.sessions.get(oldestKey);
+              this.sessions.delete(oldestKey);
+              Promise.resolve(oldest?.transport?.close()).catch(() => {});
+              Promise.resolve(oldest?.server?.close()).catch(() => {});
+            }
+          }
+
+          const mcpServer = createZalvryxMcpServer(this.kernel, {
+            isRemote: true,
+            toolMode: this.toolMode || undefined,
+            remotePolicy: () => this.remotePolicy,
+            isPaused: () => this.paused,
+          });
+
+          const transport = new StreamableHTTPServerTransport({
+            sessionIdGenerator: () => crypto.randomUUID(),
+            enableDnsRebindingProtection: true,
+            allowedHosts: this._buildAllowedHosts(),
+            onsessioninitialized: (sid) => {
+              this.sessions.set(sid, { transport, server: mcpServer, lastUsedAt: Date.now() });
+              this.onLog?.(`[mcp] initialize (sid=${sid.slice(0, 8)}...)`);
+            },
+            onsessionclosed: (sid) => {
+              const had = this.sessions.delete(sid);
+              if (had && this.sessions.size === 0) {
+                this._notifyHud("idle", "", { isRemote: true }).catch(() => {});
+              }
+            },
+          });
+          transport.onclose = () => {
+            if (transport.sessionId) {
+              const had = this.sessions.delete(transport.sessionId);
+              if (had && this.sessions.size === 0) {
+                this._notifyHud("idle", "", { isRemote: true }).catch(() => {});
+              }
+            }
+          };
+
+          await mcpServer.connect(transport);
+          await transport.handleRequest(req, res, parsedBody);
+          this._notifyHud("standby", "", {
+            isRemote: true,
+            icon: "gemini_blue",
+            ttlMs: 18000,
+            pillHidden: true,
+            stayStandby: true,
+            standbyMs: 12000,
+            ensureRunning: true,
+          }).catch(() => {});
+          return;
+        }
+      }
+
+      if (sessionId) {
+        this.onLog?.(`[mcp] Expired or unknown session ${req.method} /mcp (sid=${shortSid})`);
+      }
+      return sendJson(res, sessionId ? 404 : 400, {
+        jsonrpc: "2.0",
+        error: { code: -32000, message: sessionId ? "Session not found" : "Bad Request: missing or invalid Mcp-Session-Id" },
+        id: null,
+      });
+    } finally {
+      cleanupSocketListeners();
+    }
   }
 }

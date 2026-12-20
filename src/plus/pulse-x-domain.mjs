@@ -14,6 +14,8 @@ import path from "node:path";
 import { fileURLToPath } from "node:url";
 import { promisify } from "node:util";
 import { runPulseXScript } from "./pulse-x-engine.mjs";
+import { enrichScanRegionsResult } from "./minecraft-f3-parser.mjs";
+import { validateSafePath } from "../../host/src/security/guards.mjs";
 
 const execFileAsync = promisify(execFile);
 const __dirname = path.dirname(fileURLToPath(import.meta.url));
@@ -106,11 +108,11 @@ export async function ensurePulseXService() {
   throw new Error("Timeout iniciando ZalvryxPulseX en 127.0.0.1:" + PULSE_X_PORT);
 }
 
-export async function notifyHudStateBestEffort(state, label, { isRemote = false, hwnd = 0, ttlMs = 15000 } = {}) {
+export async function notifyHudStateBestEffort(state, label, { isRemote = false, hwnd = 0, ttlMs = 15000, icon = "", agents = 1, pillHidden = null, stayStandby = null, standbyMs = null, ensureRunning = false } = {}) {
   const hudEnv = String(process.env.ZALVRYX_PULSE_HUD || "auto").trim().toLowerCase();
   if (hudEnv === "off" || hudEnv === "0" || hudEnv === "false") return;
   try {
-    if (hudEnv === "always") {
+    if (hudEnv === "always" || ensureRunning) {
       await ensurePulseXService().catch(() => null);
     } else {
       const alive = await pingPulseX(120);
@@ -119,7 +121,7 @@ export async function notifyHudStateBestEffort(state, label, { isRemote = false,
     const token = readPulseToken();
     if (!token) return;
     const ctrl = new AbortController();
-    const timer = setTimeout(() => ctrl.abort(), 150);
+    const timer = setTimeout(() => ctrl.abort(), 600);
     timer.unref?.();
     try {
       await fetch(`${PULSE_X_URL}/hud/state`, {
@@ -128,7 +130,18 @@ export async function notifyHudStateBestEffort(state, label, { isRemote = false,
           "Content-Type": "application/json",
           "X-Pulse-Token": token,
         },
-        body: JSON.stringify({ state, label, is_remote: Boolean(isRemote), hwnd: Number(hwnd) || 0, ttl_ms: ttlMs }),
+        body: JSON.stringify({
+          state,
+          label,
+          is_remote: Boolean(isRemote),
+          hwnd: Number(hwnd) || 0,
+          ttl_ms: ttlMs,
+          icon: String(icon || ""),
+          ...(agents > 1 ? { agents } : {}),
+          ...(typeof pillHidden === "boolean" ? { pill_hidden: pillHidden } : {}),
+          ...(typeof stayStandby === "boolean" ? { stay_standby: stayStandby } : {}),
+          ...(typeof standbyMs === "number" ? { standby_ms: standbyMs } : {}),
+        }),
         signal: ctrl.signal,
       }).catch(() => {});
     } finally {
@@ -166,8 +179,18 @@ export async function callPulseXService(endpoint, payload = {}, timeoutMs = 20_0
     }
   };
 
-  let res = await doFetch(readPulseToken());
+  let res;
+  try {
+    res = await doFetch(readPulseToken());
+  } catch (err) {
+    if (signal?.aborted) throw err;
+    // Recover once if Pulse X restarted or dropped connection mid-session
+    await ensurePulseXService();
+    res = await doFetch(readPulseToken());
+  }
   if (res.status === 401) {
+    // Re-read rotated token after a Pulse X restart
+    await ensurePulseXService().catch(() => null);
     res = await doFetch(readPulseToken());
   }
   const rawText = await res.text();
@@ -205,7 +228,7 @@ export const PULSE_X_ACTIONS = {
 
   pulse_see: {
     description:
-      "Percepción ultrarrápida Pulse X (<45ms): what='windows' | 'snapshot' (árbol compacto @N + diff) | 'text' | 'capture' (PrintWindow/DXGI fallback) | 'all'. Default: 'snapshot' si pasas window_title/hwnd, o 'windows' si no.",
+      "Percepción ultrarrápida Pulse X (<45ms): what='windows' | 'snapshot' (árbol compacto @N + diff) | 'text' | 'ocr' (líneas livianas {text,cx,cy,x,y,width,height} en coords de pantalla; include_words/include_text/compact opcionales) | 'capture' (incluye scale_x/scale_y/source_width/source_height) | 'cursor' | 'find_target' | 'all'. Default: 'snapshot' si pasas window_title/hwnd, o 'windows' si no.",
     handler: async (params = {}, ctx = {}) => {
       const hasTarget = params.hwnd != null || Boolean(params.window_title) || Boolean(params.window);
       const what = String(params.what || params.mode || (hasTarget ? "snapshot" : "windows")).toLowerCase();
@@ -218,13 +241,62 @@ export const PULSE_X_ACTIONS = {
         const res = await callPulseXService("/windows", { title_filter: params.title_filter || params.query || "" });
         return ok("pulse_see", res);
       }
+      if (what === "cursor" || what === "mouse_position") {
+        const res = await callPulseXService("/cursor", params);
+        return ok("pulse_see", res);
+      }
+      if (what === "find_target") {
+        const res = await callPulseXService("/find_target", params, 15_000, ctx?.signal);
+        return res?.ok === false ? err("pulse_see", res.error || "Elemento no encontrado.", res.error_code || "ELEMENT_NOT_FOUND") : ok("pulse_see", res);
+      }
       if (what === "text") {
         const res = await callPulseXService("/read_text", params);
         return ok("pulse_see", res);
       }
       if (what === "ocr") {
-        const res = await callPulseXService("/ocr", params);
-        return res?.ok === false ? err("pulse_see", res.error || "OCR falló.", "OCR_ERROR") : ok("pulse_see", res);
+        const res = await callPulseXService("/ocr", params, 20_000, ctx?.signal);
+        return res?.ok === false ? err("pulse_see", res.error || "OCR falló.", res.error_code || "OCR_ERROR") : ok("pulse_see", res);
+      }
+      if (what === "scan_regions" || what === "regions" || what === "hud_read") {
+        const res = await callPulseXService("/scan_regions", params, 20_000, ctx?.signal);
+        if (res?.ok === false) return err("pulse_see", res.error || "scan_regions falló.", res.error_code || "SCAN_ERROR");
+        const enriched = enrichScanRegionsResult(res);
+        if (enriched?.image_path) {
+          enriched._mcp_images = [{ path: enriched.image_path, mimeType: enriched.mime_type || "image/jpeg" }];
+        }
+        return ok("pulse_see", enriched);
+      }
+      if (what === "image" || what === "view_image") {
+        const rawPath = String(params.path || params.file_path || params.file || "").trim();
+        if (!rawPath) return err("pulse_see", "Falta 'path' para what='image'.", "INVALID_ARGUMENT");
+        let safePath;
+        try {
+          safePath = validateSafePath(rawPath, { mustExist: true });
+        } catch (e) {
+          return err("pulse_see", e?.message || "Ruta no permitida.", "SECURITY_VIOLATION");
+        }
+        const ext = path.extname(safePath).toLowerCase();
+        const mimeType =
+          ext === ".jpg" || ext === ".jpeg" ? "image/jpeg"
+          : ext === ".webp" ? "image/webp"
+          : ext === ".png" ? "image/png"
+          : "";
+        if (!mimeType) {
+          return err("pulse_see", `Formato no soportado (${ext || "sin extensión"}). Usa .png, .jpg, .jpeg o .webp.`, "INVALID_ARGUMENT");
+        }
+        const st = fs.statSync(safePath);
+        if (!st.isFile()) return err("pulse_see", "La ruta no es un archivo regular.", "INVALID_ARGUMENT");
+        if (st.size <= 0 || st.size > 4 * 1024 * 1024) {
+          return err("pulse_see", `Tamaño de imagen fuera de rango (${st.size} bytes, máx 4 MB).`, "PAYLOAD_TOO_LARGE");
+        }
+        const dataB64 = fs.readFileSync(safePath).toString("base64");
+        return ok("pulse_see", {
+          ok: true,
+          path: safePath,
+          mime_type: mimeType,
+          size_bytes: st.size,
+          _mcp_images: [{ data: dataB64, mimeType }],
+        });
       }
       if (what === "capture") {
         const res = await callPulseXService("/capture", capParams);
@@ -232,12 +304,38 @@ export const PULSE_X_ACTIONS = {
         const mime = res?.mime_type || (String(res?.path || "").endsWith(".jpg") ? "image/jpeg" : "image/png");
         return ok("pulse_see", { ...res, _mcp_images: res?.path ? [{ path: res.path, mimeType: mime }] : [] });
       }
+      if (what === "burst") {
+        const count = Math.max(2, Math.min(6, Number(params.frames || 3)));
+        const intervalMs = Math.max(150, Math.min(3000, Number(params.interval_ms || 650)));
+        const captured = [];
+        const imgs = [];
+        for (let i = 0; i < count; i++) {
+          if (ctx?.signal?.aborted) break;
+          const res = await callPulseXService("/capture", capParams);
+          if (res?.ok !== false && res?.path) {
+            const mime = res?.mime_type || (String(res.path).endsWith(".jpg") ? "image/jpeg" : "image/png");
+            captured.push({ frame: i + 1, path: res.path, width: res.width, height: res.height });
+            imgs.push({ path: res.path, mimeType: mime });
+          }
+          if (i < count - 1) await new Promise((r) => { const t = setTimeout(r, intervalMs); t.unref?.(); });
+        }
+        if (imgs.length === 0) return err("pulse_see", "No se pudieron capturar frames.", "CAPTURE_FAILED");
+        return ok("pulse_see", { frames: captured, count: imgs.length, interval_ms: intervalMs, _mcp_images: imgs });
+      }
       if (what === "all") {
-        const [cap, snap] = await Promise.all([
+        const [cap, snap, cur, ocr] = await Promise.all([
           callPulseXService("/capture", capParams),
           callPulseXService("/snapshot", snapParams),
+          callPulseXService("/cursor", params),
+          callPulseXService("/ocr", { ...params, compact: true, include_text: true }),
         ]);
-        const data = { capture: cap, snapshot: snap };
+        const ocrText =
+          typeof ocr?.text === "string" && ocr.text
+            ? ocr.text
+            : Array.isArray(ocr?.lines)
+            ? ocr.lines.map((l) => l?.text || "").filter(Boolean).join("\n")
+            : "";
+        const data = { capture: cap, snapshot: snap, cursor: cur, ocr_text: ocrText };
         const mime = cap?.mime_type || (String(cap?.path || "").endsWith(".jpg") ? "image/jpeg" : "image/png");
         if (cap?.path) data._mcp_images = [{ path: cap.path, mimeType: mime }];
         return ok("pulse_see", data);
@@ -249,7 +347,7 @@ export const PULSE_X_ACTIONS = {
 
   pulse_act: {
     description:
-      "Acción puntual Pulse X en segundo plano: do='click'|'double_click'|'right_click'|'fill'|'type'|'paste_prompt'|'hotkey'|'scroll'|'wait'|'find'|'attach'|'launch'|'close'.",
+      "Acción puntual Pulse X en segundo plano o físico (ui/game): do='click'|'double_click'|'right_click'|'middle_click'|'click_text'|'find_target'|'cursor_position'|'mouse_move'|'mouse_move_relative'|'camera_rotate'|'mouse_down'|'mouse_up'|'mouse_drag'|'mouse_hold'|'mouse_wheel'|'key_hold'|'hold_cancel'|'hold_status'|'fill'|'type'|'type_instant'|'paste_prompt'|'hotkey'|'send_keys'|'scroll'|'wait'|'find'|'attach'|'focus'|'launch'|'close'.",
     handler: async (params = {}, ctx = {}) => {
       const act = String(params.do || params.act || "click").toLowerCase();
 
@@ -283,13 +381,91 @@ export const PULSE_X_ACTIONS = {
         const res = await callPulseXService("/wait_for", params, 35_000);
         return ok("pulse_act", res);
       }
-      if (act === "hotkey") {
+      if (act === "focus") {
+        const res = await callPulseXService("/focus", params);
+        if (res?.ok === false) return err("pulse_act", res.error || "No se pudo enfocar la ventana.", res.error_code || "WINDOW_NOT_FOUND");
+        return ok("pulse_act", res);
+      }
+      if (act === "hotkey" || act === "send_keys") {
         if (!params.keys && !params.hotkey) return err("pulse_act", "Falta 'keys'.", "INVALID_ARGUMENT");
         const res = await callPulseXService("/hotkey", { ...params, keys: params.keys || params.hotkey });
         return ok("pulse_act", res);
       }
-      if (act === "scroll") {
-        const res = await callPulseXService("/scroll", params);
+      if (act === "type_instant") {
+        if (!params.text) return err("pulse_act", "Falta 'text' para type_instant.", "INVALID_ARGUMENT");
+        const res = await callPulseXService("/type_instant", params, 20_000);
+        if (res?.ok === false) return err("pulse_act", res.error || "type_instant falló.", res.error_code || "EXECUTION_ERROR");
+        return ok("pulse_act", res);
+      }
+      if (act === "cursor_position" || act === "mouse_position") {
+        const res = await callPulseXService("/cursor", params);
+        return ok("pulse_act", res);
+      }
+      if (act === "find_target") {
+        const res = await callPulseXService("/find_target", params, 15_000, ctx?.signal);
+        if (res?.ok === false) return err("pulse_act", res.error || "Elemento no encontrado.", res.error_code || "ELEMENT_NOT_FOUND");
+        return ok("pulse_act", res);
+      }
+      if (act === "click_text") {
+        const found = await callPulseXService("/find_target", { ...params, query: params.text || params.query || params.target }, 15_000, ctx?.signal);
+        if (found?.ok === false || !found?.center) {
+          return err("pulse_act", found?.error || "Texto/botón no encontrado.", found?.error_code || "OCR_TEXT_NOT_FOUND");
+        }
+        const clicked = await callPulseXService("/click", {
+          ...params,
+          x: found.center.x,
+          y: found.center.y,
+          relative: false,
+          client: false,
+        });
+        if (clicked?.ok === false) return err("pulse_act", clicked.error || "Click falló.", clicked.error_code || "EXECUTION_ERROR");
+        return ok("pulse_act", { ...clicked, matched: found.matched, target_backend: found.backend_used });
+      }
+      if (act === "mouse_move_relative" || act === "camera_rotate") {
+        const res = await callPulseXService("/mouse_move_relative", params, 20_000, ctx?.signal);
+        if (res?.ok === false) return err("pulse_act", res.error || "mouse_move_relative falló.", res.error_code || "EXECUTION_ERROR");
+        return ok("pulse_act", res);
+      }
+      if (act === "mouse_hold") {
+        const res = await callPulseXService("/mouse_hold", params, 610_000, ctx?.signal);
+        if (res?.ok === false) return err("pulse_act", res.error || "mouse_hold falló.", res.error_code || "EXECUTION_ERROR");
+        return ok("pulse_act", res);
+      }
+      if (act === "key_hold") {
+        const res = await callPulseXService("/key_hold", params, 610_000, ctx?.signal);
+        if (res?.ok === false) return err("pulse_act", res.error || "key_hold falló.", res.error_code || "EXECUTION_ERROR");
+        return ok("pulse_act", res);
+      }
+      if (act === "hold_cancel") {
+        const res = await callPulseXService("/hold/cancel", params);
+        return ok("pulse_act", res);
+      }
+      if (act === "hold_status") {
+        const res = await callPulseXService("/hold/status", params);
+        return ok("pulse_act", res);
+      }
+      if (act === "mouse_move") {
+        const res = await callPulseXService("/mouse_move", params);
+        if (res?.ok === false) return err("pulse_act", res.error || "mouse_move falló.", res.error_code || "EXECUTION_ERROR");
+        return ok("pulse_act", res);
+      }
+      if (act === "mouse_down") {
+        const res = await callPulseXService("/mouse_down", params);
+        if (res?.ok === false) return err("pulse_act", res.error || "mouse_down falló.", res.error_code || "EXECUTION_ERROR");
+        return ok("pulse_act", res);
+      }
+      if (act === "mouse_up") {
+        const res = await callPulseXService("/mouse_up", params);
+        if (res?.ok === false) return err("pulse_act", res.error || "mouse_up falló.", res.error_code || "EXECUTION_ERROR");
+        return ok("pulse_act", res);
+      }
+      if (act === "mouse_drag") {
+        const res = await callPulseXService("/mouse_drag", params, 20_000);
+        if (res?.ok === false) return err("pulse_act", res.error || "mouse_drag falló.", res.error_code || "EXECUTION_ERROR");
+        return ok("pulse_act", res);
+      }
+      if (act === "scroll" || act === "mouse_wheel") {
+        const res = await callPulseXService("/mouse_wheel", params);
         return ok("pulse_act", res);
       }
       if (params.ref != null) {
@@ -310,7 +486,7 @@ export const PULSE_X_ACTIONS = {
       }
       const clickParams = {
         ...params,
-        button: act === "right_click" ? "right" : params.button || "left",
+        button: act === "right_click" ? "right" : act === "middle_click" ? "middle" : params.button || "left",
         clicks: act === "double_click" ? 2 : params.clicks || 1,
       };
       const res = await callPulseXService("/click", clickParams);

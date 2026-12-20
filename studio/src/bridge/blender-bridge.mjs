@@ -255,11 +255,18 @@ def unregister():
     }
   }
 
-  async getStatus() {
-    const found = this.findExecutable();
-    const version = this.getVersion(found);
+  async getStatus(opts = {}) {
+    const force = Boolean(opts?.refresh);
+    const now = Date.now();
+    if (force || !this._statusCache || now - this._statusCacheAt > 300_000) {
+      const found = this.findExecutable();
+      const version = this.getVersion(found);
+      this._statusCache = { found, version };
+      this._statusCacheAt = now;
+    }
+    const { found, version } = this._statusCache;
     const daemon = await this.isAlive();
-    const runningProcesses = this._queryRunningBlenderWindows();
+    const runningProcesses = daemon ? this._queryRunningBlenderWindows() : [];
     return {
       ok: true,
       installed: Boolean(found),

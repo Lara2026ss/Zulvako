@@ -151,20 +151,24 @@ export function evaluateRemotePolicy({ domain, action, risk, params = {}, remote
     }
   }
 
-  if (dom === "Terminal" && risk !== RiskLevel.READ) {
-    // Allow explicitly read-only terminal helpers; require local approval for mutable shell/dev commands
-    if (act === "git_inspect" || act === "project_check" || act === "job_status") {
-      return { allowed: true, policy };
+  if ((dom === "Terminal" || dom === "Shell") && risk !== RiskLevel.READ) {
+    // Allow safe PowerShell / shell commands in balanced mode; gate only CRITICAL_RISK patterns
+    const cmdText = String(params.command || params.script || params.cmd || (params.bin ? [params.bin, ...(Array.isArray(params.args) ? params.args : [])].join(" ") : ""));
+    if (cmdText) {
+      const crit = assessCriticalShellCommand(cmdText);
+      if (crit.isCritical) {
+        return {
+          allowed: false,
+          code: "CRITICAL_RISK_SHELL_BLOCKED",
+          requires_user_confirmation: true,
+          message: `Comando crítico bloqueado en modo remoto 'balanced' (${crit.reason || "CRITICAL_RISK"}).`,
+        };
+      }
     }
-    return {
-      allowed: false,
-      code: "REMOTE_APPROVAL_REQUIRED",
-      requires_user_confirmation: true,
-      message: `Terminal mutable ('${dom}.${act}') requiere aprobación local bajo política remota 'balanced'.`,
-    };
+    return { allowed: true, policy };
   }
 
-  if (risk === RiskLevel.DESTRUCTIVE || risk === RiskLevel.SENSITIVE) {
+  if (risk === RiskLevel.DESTRUCTIVE) {
     return {
       allowed: false,
       code: "REMOTE_APPROVAL_REQUIRED",

@@ -11,6 +11,7 @@ import { synthesizeVoiceover } from "./video-voice.mjs";
 import { buildCameraFromPulseTrace } from "./pulse-to-camera.mjs";
 import { VideoCache, clearVideoCache } from "./video-cache.mjs";
 import { CDP_ACTIONS } from "./cdp-bridge.mjs";
+import { videoDownload, videoInfo, videoInspect, videoSubtitles } from "./media-downloader.mjs";
 
 function okEnvelope(domain, action, data) {
   return { ok: true, success: true, domain, action, operation: action, data, error: null };
@@ -53,16 +54,33 @@ export const SIMPLE_ACTIONS = {
 
   Terminal: {
     run: {
-      description: "Ejecuta un comando en terminal (PowerShell por defecto, o shell='cmd') con salida limpia y timeout.",
+      description: "Ejecuta un comando en terminal (auto pwsh/5.1, o shell='cmd', sesión persistente, tail/grep, UTF-8).",
       handler: async ({ hostEngine }, params, ctx) => {
         const command = params.command || params.cmd || params.script;
         if (!command) return errEnvelope("Terminal", "run", "Falta el parámetro 'command'.", "INVALID_ARGUMENT");
-        const shell = String(params.shell || "powershell").toLowerCase();
+        const shell = String(params.shell || "auto").toLowerCase();
         const op = shell === "cmd" ? "run_cmd" : "run_powershell";
-        const { shell: _s, cmd: _c, script: _sc, ...rest } = params;
+        const { cmd: _c, script: _sc, ...rest } = params;
         const reason = params.reason || `Terminal.run: ${String(command).slice(0, 60)}`;
-        return hostEngine.execute("Shell", { operation: op, args: { command, reason, ...rest }, ...(ctx?.hostMeta || {}) });
+        return hostEngine.execute("Shell", { operation: op, args: { command, reason, shell, ...rest }, ...(ctx?.hostMeta || {}) });
       },
+    },
+    exec_file: {
+      description: "Vía rápida directa vía execFile sin interpolar shell (git, node, npm, dotnet, python).",
+      handler: async ({ hostEngine }, params, ctx) => {
+        if (!params.bin) return errEnvelope("Terminal", "exec_file", "Falta el parámetro 'bin'.", "INVALID_ARGUMENT");
+        const { argv, args: rawArgs, ...rest } = params;
+        const binArgs = Array.isArray(argv) ? argv : Array.isArray(rawArgs) ? rawArgs : [];
+        return hostEngine.execute("Shell", { operation: "exec_file", args: { ...rest, bin: params.bin, args: binArgs }, ...(ctx?.hostMeta || {}) });
+      },
+    },
+    list_sessions: {
+      description: "Lista las sesiones PowerShell persistentes activas.",
+      handler: async ({ hostEngine }) => hostEngine.execute("Shell", { operation: "list_sessions", args: {} }),
+    },
+    close_session: {
+      description: "Cierra una sesión PowerShell persistente o todas (all: true).",
+      handler: async ({ hostEngine }, params) => hostEngine.execute("Shell", { operation: "close_session", args: params || {} }),
     },
     run_bg: {
       description: "Inicia un comando en segundo plano y devuelve su job_id para monitorear luego.",
@@ -246,6 +264,51 @@ export const SIMPLE_ACTIONS = {
 
   Video: {
     ...VIDEO_CRAFT_ACTIONS,
+    video_info: {
+      description: "Obtiene metadatos de un video/URL con yt-dlp (título, canal, duración, formatos, subtítulos, miniatura).",
+      handler: async (_engines, params = {}) => {
+        try {
+          const url = params.url || params.source;
+          return okEnvelope("Video", "video_info", await videoInfo(url, params));
+        } catch (e) {
+          return errEnvelope("Video", "video_info", e?.message || String(e), e?.code || "EXECUTION_ERROR");
+        }
+      },
+    },
+    video_download: {
+      description: "Descarga video o audio vía yt-dlp (sin shell, anti-inyección, validateSafePath, soporte background en JobManager).",
+      handler: async ({ plusKernel }, params = {}, ctx = {}) => {
+        try {
+          const url = params.url || params.source;
+          const res = await videoDownload(url, params, { ...ctx, jobManager: plusKernel?.jobManager });
+          return okEnvelope("Video", "video_download", res);
+        } catch (e) {
+          return errEnvelope("Video", "video_download", e?.message || String(e), e?.code || "EXECUTION_ERROR");
+        }
+      },
+    },
+    video_subtitles: {
+      description: "Extrae subtítulos/transcripción limpia (VTT/SRT) de una URL vía yt-dlp.",
+      handler: async (_engines, params = {}) => {
+        try {
+          const url = params.url || params.source;
+          return okEnvelope("Video", "video_subtitles", await videoSubtitles(url, params));
+        } catch (e) {
+          return errEnvelope("Video", "video_subtitles", e?.message || String(e), e?.code || "EXECUTION_ERROR");
+        }
+      },
+    },
+    video_inspect: {
+      description: "Inspecciona un archivo de video local delegando en video_inspector.",
+      handler: async ({ hostEngine }, params = {}) => {
+        try {
+          const filePath = params.file_path || params.path || params.video_path;
+          return await videoInspect(filePath, { hostEngine }, params);
+        } catch (e) {
+          return errEnvelope("Video", "video_inspect", e?.message || String(e), e?.code || "EXECUTION_ERROR");
+        }
+      },
+    },
     voice_synthesize: {
       description: "Sintetiza voz TTS con timestamps exactos por palabra (sapi offline Windows, edge-tts opcional o mock), generando .wav, .srt, words[] y markers.",
       handler: async (_engines, params = {}, ctx = {}) => {

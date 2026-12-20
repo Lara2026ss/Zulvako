@@ -380,8 +380,18 @@ function scoreEntry(entry, rawNorm, tokens, expanded) {
   }
 
   if (score > 0) {
-    if (entry.kind === "simple") score += 10;
-    else if (entry.kind === "helper") score += 8;
+    if (entry.kind === "helper") score += 12;
+    else if (entry.kind === "simple") {
+      // Penalize generic cache/pulse utilities when query doesn't ask for them
+      const actLow = normalizeText(entry.action);
+      const isNoiseCache = actLow.includes("cache_clear") || actLow.includes("cache_stats");
+      const isNoisePulse = actLow.startsWith("pulse_");
+      const wantsCache = rawNorm.includes("cache");
+      const wantsPulse = rawNorm.includes("pulse") || rawNorm.includes("pantalla") || rawNorm.includes("click") || rawNorm.includes("screen");
+      if (isNoiseCache && !wantsCache) score -= 24;
+      else if (isNoisePulse && !wantsPulse) score -= 22;
+      else score += 10;
+    }
   }
 
   return score;
@@ -395,7 +405,7 @@ export function searchCatalogDts(plusKernel, query = "", optionsOrLimit = 25) {
   const expanded = expandTokens(tokens);
   const cap = Math.max(1, Math.min(Number(opts.limit) || 15, 60));
   const includeDts = opts.include_dts !== false;
-  const maxChars = Math.max(400, Math.min(Number(opts.max_chars) || 3500, 12000));
+  const maxChars = Math.max(400, Math.min(Number(opts.max_chars) || 6400, 12000));
 
   const index = buildSearchIndex(plusKernel);
   const scored = [];
@@ -411,6 +421,7 @@ export function searchCatalogDts(plusKernel, query = "", optionsOrLimit = 25) {
   const matches = top.map(({ entry, score }) => ({
     domain: entry.domain,
     action: entry.action,
+    call: entry.action.startsWith(`${entry.domain}.`) ? `zalvryx.${entry.action}` : `${entry.domain}.${entry.action}`,
     kind: entry.kind,
     score,
     description: entry.description,
@@ -426,7 +437,10 @@ export function searchCatalogDts(plusKernel, query = "", optionsOrLimit = 25) {
       const sig = entry.staticDts || buildActionDtsLine(plusKernel, entry.domain, entry.action);
       if (!sig) continue;
       const compactSig = sig.replace(/\n/g, " ");
-      const block = `// ${entry.domain}.${entry.action}  Ex: ${entry.example}\n${compactSig}`;
+      const displayName = entry.action.startsWith(`${entry.domain}.`)
+        ? entry.action
+        : `${entry.domain}.${entry.action}`;
+      const block = `// ${displayName}  Ex: ${entry.example}\n${compactSig}`;
       if (chars + block.length + 1 > maxChars && lines.length > 1) {
         dtsTruncated = true;
         break;

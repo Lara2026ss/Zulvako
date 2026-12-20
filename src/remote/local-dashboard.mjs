@@ -63,6 +63,13 @@ export function renderLocalDashboardHtml({
   activeSessions = 0,
   pinInfo = { active: false, pin: "", expiresAt: 0 },
   auditEvents = [],
+  version = "9.7.1",
+  toolMode = "cloudflare",
+  tunnelProvider = "none",
+  tunnelState = "local",
+  uptimeSec = 0,
+  stats = { callsTotal: 0, callsError: 0, avgLatencyMs: 0, lastToolLabel: "" },
+  pulseX = { alive: false },
 } = {}) {
   const mcpUrl = `${(publicUrl || `http://127.0.0.1:${port}`).replace(/\/+$/, "")}/mcp`;
   const statusLabel = paused ? "PAUSED" : "ACTIVE";
@@ -80,6 +87,14 @@ export function renderLocalDashboardHtml({
     pinDisplay,
     expiresAt,
     auditEvents,
+    version,
+    toolMode,
+    tunnelProvider,
+    tunnelState,
+    uptimeSec,
+    stats,
+    pulseX,
+    clients: [],
   }).replaceAll("<", "\\u003c");
 
   return `<!DOCTYPE html>
@@ -158,14 +173,17 @@ export function renderLocalDashboardHtml({
   <div class="wrap">
     <div class="header">
       <div>
-        <h1 class="title">Zalvryx Plus Remote — Control Local</h1>
-        <div class="sub">Solo accesible desde loopback (127.0.0.1)</div>
+        <h1 class="title">Zalvryx Plus Remote v${escapeHtml(version)} — Control Local</h1>
+        <div class="sub">Solo loopback (127.0.0.1) · <span id="modeMeta">${escapeHtml(toolMode)}</span> · túnel: <span id="tunnelMeta">${escapeHtml(tunnelProvider)} (${escapeHtml(tunnelState)})</span> · Pulse X: <span id="pulseMeta">${pulseX?.alive ? "activo" : "offline"}</span></div>
       </div>
       <span id="statusBadge" class="badge ${statusClass}">${statusLabel}</span>
     </div>
 
     <div class="card">
-      <div class="label">Kill-Switch Maestro</div>
+      <div class="row" style="justify-content: space-between;">
+        <div class="label">Kill-Switch Maestro</div>
+        <span id="statsMeta" class="muted mono">uptime=${uptimeSec}s · calls=${stats?.callsTotal ?? 0} · err=${stats?.callsError ?? 0} · avg=${stats?.avgLatencyMs ?? 0}ms${stats?.lastToolLabel ? ` · last=${escapeHtml(stats.lastToolLabel)}` : ""}</span>
+      </div>
       <button id="togglePauseBtn" class="btn-toggle ${paused ? "btn-primary" : "btn-danger"}">${escapeHtml(toggleText)}</button>
     </div>
 
@@ -207,6 +225,14 @@ export function renderLocalDashboardHtml({
 
     <div class="card">
       <div class="row" style="justify-content: space-between;">
+        <div class="label">Clientes OAuth Emparejados</div>
+        <span id="clientsCountMeta" class="muted">0 cliente(s)</span>
+      </div>
+      <div id="clientsList" class="audit-list"></div>
+    </div>
+
+    <div class="card">
+      <div class="row" style="justify-content: space-between;">
         <div class="label">Últimos 20 Eventos de Auditoría</div>
         <button id="refreshBtn">Actualizar</button>
       </div>
@@ -237,6 +263,43 @@ export function renderLocalDashboardHtml({
       document.getElementById("pinText").textContent = state.pinDisplay || "------";
       document.getElementById("sessionsCount").textContent = String(state.activeSessions ?? 0);
       document.getElementById("policySelect").value = state.remotePolicy || "balanced";
+      const tm = document.getElementById("tunnelMeta");
+      if (tm) tm.textContent = (state.tunnelProvider || "none") + " (" + (state.tunnelState || "local") + ")";
+      const pm = document.getElementById("pulseMeta");
+      if (pm) pm.textContent = state.pulseX && state.pulseX.alive ? "activo" : "offline";
+      const sm = document.getElementById("statsMeta");
+      if (sm) {
+        const st = state.stats || {};
+        sm.textContent = "uptime=" + (state.uptimeSec ?? 0) + "s · calls=" + (st.callsTotal ?? 0) + " · err=" + (st.callsError ?? 0) + " · avg=" + (st.avgLatencyMs ?? 0) + "ms" + (st.lastToolLabel ? " · last=" + st.lastToolLabel : "");
+      }
+
+      const clist = document.getElementById("clientsList");
+      const cmeta = document.getElementById("clientsCountMeta");
+      const clientsArr = state.clients || [];
+      if (cmeta) cmeta.textContent = clientsArr.length + " cliente(s)";
+      if (clist) {
+        if (clientsArr.length === 0) {
+          clist.innerHTML = '<div class="muted">Sin clientes OAuth registrados.</div>';
+        } else {
+          clist.innerHTML = clientsArr.map((c) => {
+            const dt = c.lastUsedAt ? new Date(c.lastUsedAt).toISOString().slice(0, 16).replace("T", " ") : "--";
+            const badge = c.hasActiveToken ? '<span class="ok-dot ok-true"></span>token activo' : '<span class="ok-dot ok-false"></span>sin token';
+            return '<div class="audit-item">'
+              + '<span class="mono muted">' + esc(c.shortId || c.id) + '</span>'
+              + '<span><strong>' + esc(c.clientName || "MCP Client") + '</strong> · ' + badge + ' · ' + esc(dt) + '</span>'
+              + '<button class="btn-danger" data-revoke-id="' + esc(c.id) + '">Revocar</button>'
+              + '</div>';
+          }).join("");
+          clist.querySelectorAll("button[data-revoke-id]").forEach((btn) => {
+            btn.addEventListener("click", async () => {
+              const cid = btn.getAttribute("data-revoke-id");
+              if (!cid || !confirm("¿Revocar solo este cliente (" + cid.slice(-8) + ")?")) return;
+              await fetch("/admin/revoke-client", { method: "POST", headers: headers(), body: JSON.stringify({ client_id: cid }) });
+              await refreshStatus();
+            });
+          });
+        }
+      }
 
       const list = document.getElementById("auditList");
       if (!state.auditEvents || state.auditEvents.length === 0) {
@@ -273,6 +336,12 @@ export function renderLocalDashboardHtml({
       state.pinDisplay = data.pinInfo?.active ? data.pinInfo.pin : "------";
       state.expiresAt = data.pinInfo?.expiresAt || 0;
       state.auditEvents = data.auditEvents || [];
+      if (data.tunnelProvider) state.tunnelProvider = data.tunnelProvider;
+      if (data.tunnelState) state.tunnelState = data.tunnelState;
+      if (typeof data.uptimeSec === "number") state.uptimeSec = data.uptimeSec;
+      if (data.stats) state.stats = data.stats;
+      if (data.pulseX) state.pulseX = data.pulseX;
+      if (Array.isArray(data.clients)) state.clients = data.clients;
       render();
       updateCountdown();
     }

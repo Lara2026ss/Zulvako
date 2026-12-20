@@ -117,7 +117,7 @@ function splitCompoundSegments(cmd) {
 
 function extractEncodedPayloads(cmd) {
   const payloads = [];
-  const rx = /(?:^|\s)-(?:e|en|enc|enco|encod|encode|encoded|encodedc|encodedco|encodedcom|encodedcomm|encodedcomma|encodedcomman|encodedcommand)\s+(['"]?)([A-Za-z0-9+/=]{4,})\1/gi;
+  const rx = /(?:^|\s)-(?:ec|e|en|enc|enco|encod|encode|encoded|encodedc|encodedco|encodedcom|encodedcomm|encodedcomma|encodedcomman|encodedcommand)\s+(['"]?)([A-Za-z0-9+/=]{4,})\1(?=\s|$|[;|&])/gi;
   let m;
   while ((m = rx.exec(cmd)) !== null) {
     const b64 = m[2];

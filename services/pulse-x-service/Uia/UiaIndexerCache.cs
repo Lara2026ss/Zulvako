@@ -91,23 +91,25 @@ internal static class UiaIndexerCache
         return null;
     }
 
-    public static List<Dictionary<string, object>> ListWindows(string titleFilter = "")
+    public static List<Dictionary<string, object>> ListWindows(string titleFilter = "", bool includeHud = false)
     {
         string filt = (titleFilter ?? "").Trim().ToLowerInvariant();
+        int selfPid = Environment.ProcessId;
         var list = new List<Dictionary<string, object>>();
         IntPtr fg = Win32.GetForegroundWindow();
 
         Win32.EnumWindows((hwnd, _) =>
         {
             if (!Win32.IsWindowVisible(hwnd)) return true;
+            Win32.GetWindowThreadProcessId(hwnd, out uint pid);
+            if (!includeHud && pid == selfPid) return true;
             int len = Win32.GetWindowTextLength(hwnd);
             if (len <= 0) return true;
             var sb = new StringBuilder(len + 1);
             Win32.GetWindowText(hwnd, sb, sb.Capacity);
             string title = sb.ToString();
+            if (!includeHud && title == "Pulse X Dynamic Island") return true;
             if (!string.IsNullOrEmpty(filt) && !title.ToLowerInvariant().Contains(filt)) return true;
-
-            Win32.GetWindowThreadProcessId(hwnd, out uint pid);
             string procName = "";
             try { procName = Process.GetProcessById((int)pid).ProcessName; } catch { }
             Win32.GetWindowRect(hwnd, out var r);

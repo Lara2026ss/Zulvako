@@ -16,24 +16,32 @@ namespace ZalvryxPulseX.Capture;
 
 internal static class ScreenCaptureEngine
 {
-    private static bool IsMostlyBlack(SD.Bitmap bmp)
+    public static bool IsBitmapBlankOrFlat(SD.Bitmap bmp)
     {
-        int stepX = Math.Max(1, bmp.Width / 12);
-        int stepY = Math.Max(1, bmp.Height / 12);
-        int nonBlack = 0;
+        int stepX = Math.Max(1, bmp.Width / 14);
+        int stepY = Math.Max(1, bmp.Height / 14);
+        double sum = 0;
+        double sumSq = 0;
+        int n = 0;
         for (int y = stepY; y < bmp.Height - stepY; y += stepY)
         {
             for (int x = stepX; x < bmp.Width - stepX; x += stepX)
             {
                 var px = bmp.GetPixel(x, y);
-                if (px.A > 10 && (px.R > 6 || px.G > 6 || px.B > 6))
-                {
-                    if (++nonBlack >= 4) return false;
-                }
+                double lum = px.A > 10 ? (0.299 * px.R + 0.587 * px.G + 0.114 * px.B) : 0.0;
+                sum += lum;
+                sumSq += lum * lum;
+                n++;
             }
         }
-        return true;
+        if (n == 0) return true;
+        double avg = sum / n;
+        double variance = Math.Max(0, (sumSq / n) - (avg * avg));
+        double std = Math.Sqrt(variance);
+        return avg < 2.0 && std < 1.5;
     }
+
+    private static bool IsMostlyBlack(SD.Bitmap bmp) => IsBitmapBlankOrFlat(bmp);
 
     private static SD.Bitmap ResizeIfNeeded(SD.Bitmap src, int maxWidth)
     {
@@ -48,6 +56,84 @@ internal static class ScreenCaptureEngine
         g.DrawImage(src, 0, 0, newW, newH);
         return resized;
     }
+
+    private static void DrawCoordinateGridOverlay(SD.Bitmap bmp, int originX, int originY, int srcW, int srcH)
+    {
+        using var g = SD.Graphics.FromImage(bmp);
+        g.SmoothingMode = SD2D.SmoothingMode.AntiAlias;
+        g.TextRenderingHint = System.Drawing.Text.TextRenderingHint.AntiAlias;
+        using var linePen = new SD.Pen(SD.Color.FromArgb(95, 0, 220, 255), 1f) { DashStyle = SD2D.DashStyle.Dash };
+        using var font = new SD.Font("Segoe UI", 9f, SD.FontStyle.Bold);
+        using var bg = new SD.SolidBrush(SD.Color.FromArgb(165, 10, 14, 24));
+        using var fg = new SD.SolidBrush(SD.Color.FromArgb(240, 165, 243, 252));
+        for (int i = 1; i < 10; i++)
+        {
+            int px = (int)Math.Round(srcW * i / 10.0);
+            int py = (int)Math.Round(srcH * i / 10.0);
+            g.DrawLine(linePen, px, 0, px, srcH);
+            g.DrawLine(linePen, 0, py, srcW, py);
+            string lblX = $"{i * 100}";
+            var szX = g.MeasureString(lblX, font);
+            g.FillRectangle(bg, px + 2, 2, szX.Width + 2, szX.Height);
+            g.DrawString(lblX, font, fg, px + 3, 2);
+            string lblY = $"{i * 100}";
+            var szY = g.MeasureString(lblY, font);
+            g.FillRectangle(bg, 2, py + 2, szY.Width + 2, szY.Height);
+            g.DrawString(lblY, font, fg, 3, py + 2);
+        }
+        // Subtle corner pixel reference
+        string info = $"({originX},{originY}) {srcW}x{srcH} | n=0..1000";
+        var isz = g.MeasureString(info, font);
+        g.FillRectangle(bg, srcW - isz.Width - 10, srcH - isz.Height - 6, isz.Width + 8, isz.Height + 4);
+        g.DrawString(info, font, fg, srcW - isz.Width - 6, srcH - isz.Height - 4);
+    }
+
+    private static (int count, List<object> elements) DrawSetOfMarkOverlayWithElements(SD.Bitmap bmp, IntPtr hwnd, int originX, int originY, int maxElements = 45)
+    {
+        var els = new List<object>();
+        if (hwnd == IntPtr.Zero) return (0, els);
+        int drawn = 0;
+        int spaceW = Math.Max(1, bmp.Width);
+        int spaceH = Math.Max(1, bmp.Height);
+        try
+        {
+            var (_, items, _) = UiaIndexerCache.GetIndexedItems(hwnd, Math.Max(60, maxElements + 15), forceRefresh: false);
+            using var g = SD.Graphics.FromImage(bmp);
+            g.SmoothingMode = SD2D.SmoothingMode.AntiAlias;
+            g.TextRenderingHint = System.Drawing.Text.TextRenderingHint.AntiAlias;
+            using var boxPen = new SD.Pen(SD.Color.FromArgb(200, 250, 204, 21), 1.6f);
+            using var tagBg = new SD.SolidBrush(SD.Color.FromArgb(225, 15, 23, 42));
+            using var tagFg = new SD.SolidBrush(SD.Color.FromArgb(255, 253, 224, 71));
+            using var font = new SD.Font("Segoe UI", 8.5f, SD.FontStyle.Bold);
+            foreach (var it in items)
+            {
+                if (it.Width < 12 || it.Height < 12) continue;
+                int rx = it.X - originX;
+                int ry = it.Y - originY;
+                if (rx < -2 || ry < -2 || rx >= bmp.Width || ry >= bmp.Height) continue;
+                g.DrawRectangle(boxPen, rx, ry, it.Width, it.Height);
+                string tag = $"@{drawn + 1}";
+                var sz = g.MeasureString(tag, font);
+                float ty = Math.Max(0, ry - sz.Height);
+                g.FillRectangle(tagBg, rx, ty, sz.Width + 2, sz.Height);
+                g.DrawString(tag, font, tagFg, rx + 1, ty);
+                int cx = it.X + it.Width / 2;
+                int cy = it.Y + it.Height / 2;
+                int nx = Math.Clamp((int)Math.Round((cx - originX) * 1000.0 / spaceW), 0, 1000);
+                int ny = Math.Clamp((int)Math.Round((cy - originY) * 1000.0 / spaceH), 0, 1000);
+                string lbl = it.Name ?? "";
+                if (lbl.Length > 48) lbl = lbl[..47] + "…";
+                els.Add(new { id = tag, source = "uia", role = it.Type ?? "", label = lbl, x = it.X, y = it.Y, w = it.Width, h = it.Height, cx, cy, nx, ny });
+                drawn++;
+                if (drawn >= maxElements) break;
+            }
+        }
+        catch { }
+        return (drawn, els);
+    }
+
+    private static int DrawSetOfMarkOverlay(SD.Bitmap bmp, IntPtr hwnd, int originX, int originY)
+        => DrawSetOfMarkOverlayWithElements(bmp, hwnd, originX, originY).count;
 
     private static void SaveEncoded(SD.Bitmap bmp, string outPath, string format, int maxWidth, int quality)
     {
@@ -101,33 +187,77 @@ internal static class ScreenCaptureEngine
             if (hwnd == IntPtr.Zero || !Win32.GetWindowRect(hwnd, out var r) || r.Width <= 0 || r.Height <= 0)
                 return new { ok = false, error = "Ventana objetivo no encontrada o sin dimensiones válidas." };
 
+            string reqCaptureMode = (b["capture_mode"]?.GetValue<string>() ?? "auto").Trim().ToLowerInvariant();
+            bool isForeground = Win32.GetForegroundWindow() == hwnd;
+            bool tryForegroundFirst = reqCaptureMode == "foreground" || (reqCaptureMode == "auto" && isForeground);
+
             using var bmp = new SD.Bitmap(r.Width, r.Height, SDI.PixelFormat.Format32bppArgb);
-            using (var g = SD.Graphics.FromImage(bmp))
+            string mode = "background_printwindow";
+            if (tryForegroundFirst && !Win32.IsIconic(hwnd))
             {
-                IntPtr hdc = g.GetHdc();
-                bool printed = Win32.PrintWindow(hwnd, hdc, Win32.PW_RENDERFULLCONTENT);
-                if (!printed) Win32.PrintWindow(hwnd, hdc, 0);
-                g.ReleaseHdc(hdc);
+                using (var gFg = SD.Graphics.FromImage(bmp))
+                    gFg.CopyFromScreen(r.left, r.top, 0, 0, new SD.Size(r.Width, r.Height), SD.CopyPixelOperation.SourceCopy);
+                mode = reqCaptureMode == "foreground" ? "foreground_screen" : "auto_foreground_screen";
+            }
+            else
+            {
+                using (var g = SD.Graphics.FromImage(bmp))
+                {
+                    IntPtr hdc = g.GetHdc();
+                    bool printed = Win32.PrintWindow(hwnd, hdc, Win32.PW_RENDERFULLCONTENT);
+                    if (!printed) Win32.PrintWindow(hwnd, hdc, 0);
+                    g.ReleaseHdc(hdc);
+                }
+                if (reqCaptureMode != "background" && IsBitmapBlankOrFlat(bmp) && !Win32.IsIconic(hwnd))
+                {
+                    using var gFallback = SD.Graphics.FromImage(bmp);
+                    gFallback.CopyFromScreen(r.left, r.top, 0, 0, new SD.Size(r.Width, r.Height), SD.CopyPixelOperation.SourceCopy);
+                    mode = IsBitmapBlankOrFlat(bmp) ? "capture_black" : "desktop_region_fallback";
+                }
             }
 
-            string mode = "background_printwindow";
-            if (IsMostlyBlack(bmp) && !Win32.IsIconic(hwnd))
-            {
-                using var gFallback = SD.Graphics.FromImage(bmp);
-                gFallback.CopyFromScreen(r.left, r.top, 0, 0, new SD.Size(r.Width, r.Height), SD.CopyPixelOperation.SourceCopy);
-                mode = "desktop_region_fallback";
-            }
+            bool wantGrid = b["grid"]?.GetValue<bool>() ?? false;
+            bool wantAnnotated = b["annotated"]?.GetValue<bool>() ?? false;
+            int markCount = 0;
+            if (wantAnnotated) markCount = DrawSetOfMarkOverlay(bmp, hwnd, r.left, r.top);
+            if (wantGrid) DrawCoordinateGridOverlay(bmp, r.left, r.top, bmp.Width, bmp.Height);
 
             SaveEncoded(bmp, outPath, format, maxWidth, quality);
+            int savedW = (maxWidth > 0 && bmp.Width > maxWidth) ? maxWidth : bmp.Width;
+            int savedH = (maxWidth > 0 && bmp.Width > maxWidth) ? Math.Max(1, (int)Math.Round(bmp.Height * (savedW / (double)bmp.Width))) : bmp.Height;
+            float dpiScale = 1.0f;
+            try
+            {
+                uint dpi = Win32.GetDpiForWindow(hwnd);
+                if (dpi >= 96) dpiScale = dpi / 96.0f;
+            }
+            catch { }
+            Win32.GetClientRect(hwnd, out var cr);
+            var ptClient = new Win32.POINT(0, 0);
+            Win32.ClientToScreen(hwnd, ref ptClient);
+
             return new
             {
                 ok = true,
                 mode,
+                capture_mode_used = mode,
+                annotated = wantAnnotated,
+                annotated_count = markCount,
+                grid = wantGrid,
                 format,
                 mime_type = mimeType,
                 hwnd = (long)hwnd,
                 path = outPath,
+                width = savedW,
+                height = savedH,
+                source_width = r.Width,
+                source_height = r.Height,
+                scale_x = Math.Round(r.Width / (double)Math.Max(1, savedW), 4),
+                scale_y = Math.Round(r.Height / (double)Math.Max(1, savedH), 4),
+                dpi_scale = Math.Round(dpiScale, 2),
                 bounds = new { x = r.left, y = r.top, width = r.Width, height = r.Height },
+                client_bounds = new { x = ptClient.X, y = ptClient.Y, width = cr.Width, height = cr.Height },
+                client_rect = new { x = ptClient.X, y = ptClient.Y, width = cr.Width, height = cr.Height },
                 monitors,
                 capture_ms = sw.ElapsedMilliseconds
             };
@@ -192,14 +322,41 @@ internal static class ScreenCaptureEngine
         using var sbmp = new SD.Bitmap(w, h, SDI.PixelFormat.Format24bppRgb);
         using (var g = SD.Graphics.FromImage(sbmp))
             g.CopyFromScreen(x, y, 0, 0, new SD.Size(w, h), SD.CopyPixelOperation.SourceCopy);
+        bool wantGrid2 = b["grid"]?.GetValue<bool>() ?? false;
+        bool wantAnnotated2 = b["annotated"]?.GetValue<bool>() ?? false;
+        int maxEl2 = Math.Clamp(b["max_elements"]?.GetValue<int>() ?? 45, 5, 80);
+        int markCount2 = 0;
+        var elements2 = new List<object>();
+        if (wantAnnotated2)
+        {
+            var fgHwnd = Win32.GetForegroundWindow();
+            (markCount2, elements2) = DrawSetOfMarkOverlayWithElements(sbmp, fgHwnd, x, y, maxEl2);
+        }
+        if (wantGrid2)
+            DrawCoordinateGridOverlay(sbmp, x, y, sbmp.Width, sbmp.Height);
         SaveEncoded(sbmp, outPath, format, maxWidth, quality);
+        int savedW2 = (maxWidth > 0 && sbmp.Width > maxWidth) ? maxWidth : sbmp.Width;
+        int savedH2 = (maxWidth > 0 && sbmp.Width > maxWidth) ? Math.Max(1, (int)Math.Round(sbmp.Height * (savedW2 / (double)sbmp.Width))) : sbmp.Height;
         return new
         {
             ok = true,
             mode = captureMode,
+            annotated = wantAnnotated2,
+            annotated_count = markCount2,
+            grid = wantGrid2,
+            space = "screen",
+            space_rect = new { x, y, w, h },
+            elements = wantAnnotated2 ? elements2 : null,
             format,
             mime_type = mimeType,
             path = outPath,
+            width = savedW2,
+            height = savedH2,
+            source_width = w,
+            source_height = h,
+            scale_x = Math.Round(w / (double)Math.Max(1, savedW2), 4),
+            scale_y = Math.Round(h / (double)Math.Max(1, savedH2), 4),
+            virtual_screen = new { x = vx, y = vy, width = vw, height = vh },
             bounds = new { x, y, width = w, height = h },
             monitors,
             capture_ms = sw.ElapsedMilliseconds

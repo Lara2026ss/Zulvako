@@ -176,7 +176,7 @@ export class PlusKernel {
       return [
         {
           name: "search",
-          description: "Busca en ~596 acciones de los 9 dominios + plugins + helpers y devuelve firmas .d.ts y ejemplos.",
+          description: "Busca en ~596 acciones (ver pantalla/OCR, clic, escribir/pegar, Chrome CDP, terminal, archivos, video, Blender/Roblox) y devuelve firmas .d.ts.",
           inputSchema: {
             type: "object",
             properties: {
@@ -189,7 +189,7 @@ export class PlusKernel {
         },
         {
           name: "execute",
-          description: "Ejecuta JS async en sandbox con sh(), pulse(), desktop.*, browser.*, state.*, video.*, files.*, jobs.*, help(), snippets.* y zalvryx.<Dominio>.<accion>().",
+          description: "Ejecuta JS async con: desktop.see() (pantalla+OCR+ventanas), desktop.window(title).click/type(), desktop.pastePrompt(), pulse(steps), browser.launch({browser:'chrome'})/dom()/click()/screenshot() (CDP), sh(), video.*, files.*, state.*, jobs.*, plugins.*.",
           inputSchema: {
             type: "object",
             required: ["code"],

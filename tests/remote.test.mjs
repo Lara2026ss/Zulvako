@@ -7,7 +7,9 @@ import path from "node:path";
 import { fileURLToPath } from "node:url";
 import { RemoteGateway } from "../src/remote/remote-gateway.mjs";
 import { evaluateRemotePolicy } from "../src/remote/remote-policy.mjs";
-import { buildTunnelCommand, resolveTunnelProvider, startTunnel } from "../src/remote/tunnel-adapter.mjs";
+import { buildTunnelCommand, resolveTunnelProvider, startTunnel, computeBackoffDelay, startResilientTunnel } from "../src/remote/tunnel-adapter.mjs";
+import { createUi, formatDuration, redactTerminalText } from "../src/cli/terminal-ui.mjs";
+import { runPreflight, checkPortFree } from "../src/remote/remote-cli.mjs";
 import { RiskLevel } from "../host/src/contracts.mjs";
 import { PlusKernel } from "../src/plus/plus-kernel.mjs";
 import { callPulseXService } from "../src/plus/pulse-x-domain.mjs";
@@ -467,4 +469,360 @@ test("Tunnel Adapter: command builders and missing binary handling", async () =>
   assert.equal(localAuto.provider, "none");
   assert.equal(localAuto.publicUrl, "http://127.0.0.1:8765");
   await localAuto.stop();
+});
+
+test("Fase B: terminal-ui, preflight --check-only, resilient tunnel backoff & extended admin status", async () => {
+  // NO_COLOR disables ANSI escape sequences cleanly
+  const uiPlain = createUi({ env: { NO_COLOR: "1" }, stream: { isTTY: true, columns: 80 } });
+  assert.equal(uiPlain.color, false);
+  assert.equal(uiPlain.badge("ACTIVO"), "[ACTIVO]");
+  assert.equal(formatDuration(125), "2m 5s");
+  assert.ok(redactTerminalText("Authorization: Bearer secret123").includes("[REDACTED]"));
+
+  // Exponential backoff schedule
+  assert.equal(computeBackoffDelay(0), 2000);
+  assert.equal(computeBackoffDelay(1), 5000);
+  assert.equal(computeBackoffDelay(2), 10000);
+  assert.equal(computeBackoffDelay(3), 20000);
+  assert.equal(computeBackoffDelay(9), 30000);
+
+  // Resilient tunnel reconnect on unexpected child exit
+  const { EventEmitter } = await import("node:events");
+  let starts = 0;
+  let newUrl = "";
+  const t = await startResilientTunnel({
+    tunnel: "tailscale",
+    backoffSchedule: [25, 50],
+    onUrlChanged: (u) => { newUrl = u; },
+    starter: async () => {
+      starts += 1;
+      const fakeChild = new EventEmitter();
+      return {
+        ok: true,
+        provider: "tailscale",
+        publicUrl: `https://demo-${starts}.ts.net`,
+        child: fakeChild,
+        stop: async () => {},
+      };
+    },
+  });
+  assert.equal(t.state, "connected");
+  // Simulate crash of first tunnel child
+  t.child.emit("exit", 1);
+  await new Promise((r) => { const tm = setTimeout(r, 80); tm.unref?.(); });
+  assert.equal(starts, 2);
+  assert.equal(newUrl, "https://demo-2.ts.net");
+  await t.stop();
+
+  // Preflight check-only contract
+  const pre = await runPreflight({ port: 0, tunnel: "none" });
+  assert.equal(pre.ok, true);
+  assert.equal(pre.version, "9.7.1");
+  assert.ok(Array.isArray(pre.checks) && pre.checks.length >= 6);
+
+  // Extended _buildAdminStatus metadata (no secrets leaked)
+  const gw = new RemoteGateway({ port: 0 });
+  const st = gw._buildAdminStatus();
+  assert.equal(st.version, "9.7.1");
+  assert.equal(typeof st.uptimeSec, "number");
+  assert.equal(typeof st.toolMode, "string");
+  assert.ok(st.stats && typeof st.stats.callsTotal === "number");
+  assert.ok(st.pulseX && typeof st.pulseX.alive === "boolean");
+});
+
+test("v9.5.3: checkPortFree (free / zalvryx_active / foreign_in_use) & selective /admin/revoke-client + /ui 403", async () => {
+  const net = await import("node:net");
+  const http = await import("node:http");
+
+  // 1. Foreign listener mock (close incoming HTTP probes immediately so test exits cleanly)
+  const foreignSockets = new Set();
+  const foreign = net.createServer((sock) => {
+    foreignSockets.add(sock);
+    sock.once("close", () => foreignSockets.delete(sock));
+    sock.destroy();
+  });
+  await new Promise((r) => foreign.listen(0, "127.0.0.1", r));
+  const fPort = foreign.address().port;
+  try {
+    const fRes = await checkPortFree(fPort);
+    assert.equal(fRes.free, false);
+    assert.equal(fRes.state, "foreign_in_use");
+  } finally {
+    for (const s of foreignSockets) s.destroy();
+    await new Promise((r) => foreign.close(r));
+  }
+
+  // 2. Real temporary RemoteGateway -> zalvryx_active + /ui 200/403 + /admin/status + /admin/revoke-client
+  const tmpVault = fs.mkdtempSync(path.join(os.tmpdir(), "zlv-v953-oauth-"));
+  const gw = new RemoteGateway({ port: 0, vaultDir: tmpVault });
+  const info = await gw.start();
+  try {
+    const zRes = await checkPortFree(info.port);
+    assert.equal(zRes.free, false);
+    assert.equal(zRes.state, "zalvryx_active");
+
+    // GET /ui loopback -> 200
+    const uiOk = await fetch(`http://127.0.0.1:${info.port}/ui`);
+    assert.equal(uiOk.status, 200);
+    const uiHtml = await uiOk.text();
+    assert.ok(uiHtml.includes("Clientes OAuth Emparejados"));
+
+    // GET /ui with tunnel header -> 403
+    const uiBlocked = await fetch(`http://127.0.0.1:${info.port}/ui`, { headers: { "CF-Connecting-IP": "1.2.3.4" } });
+    assert.equal(uiBlocked.status, 403);
+
+    // GET /admin/status without token -> 403; with token -> 200
+    const admNo = await fetch(`http://127.0.0.1:${info.port}/admin/status`);
+    assert.equal(admNo.status, 403);
+    const admOk = await fetch(`http://127.0.0.1:${info.port}/admin/status`, {
+      headers: { "X-Zalvryx-Admin-Token": info.adminToken },
+    });
+    assert.equal(admOk.status, 200);
+
+    // Selective revoke-client removes ONLY target client
+    const c1 = gw.store.registerClient({ client_name: "Keep iPhone", redirect_uris: ["https://example.com/cb"] });
+    const c2 = gw.store.registerClient({ client_name: "Old Test", redirect_uris: ["https://example.com/cb"] });
+    assert.equal(gw.store.listClients().length, 2);
+
+    const revRes = await fetch(`http://127.0.0.1:${info.port}/admin/revoke-client`, {
+      method: "POST",
+      headers: { "Content-Type": "application/json", "X-Zalvryx-Admin-Token": info.adminToken },
+      body: JSON.stringify({ client_id: c2.client_id }),
+    });
+    assert.equal(revRes.status, 200);
+    const revJson = await revRes.json();
+    assert.equal(revJson.removed, true);
+    const remaining = gw.store.listClients();
+    assert.equal(remaining.length, 1);
+    assert.equal(remaining[0].id, c1.client_id);
+  } finally {
+    await gw.stop();
+    fs.rmSync(tmpVault, { recursive: true, force: true });
+  }
+
+  // 3. Free port check (re-check just-closed port)
+  const freeRes = await checkPortFree(info.port);
+  assert.equal(freeRes.free, true);
+  assert.equal(freeRes.state, "free");
+  void http;
+});
+
+test("v9.6.0: remote cycle (initialize -> search -> execute -> DELETE /mcp) + HUD hooks + redacted logs", async () => {
+  const tmpVault = fs.mkdtempSync(path.join(os.tmpdir(), "zlv-v960-cycle-"));
+  const hudEvents = [];
+  const logs = [];
+  const gw = new RemoteGateway({
+    port: 0,
+    vaultDir: tmpVault,
+    remotePolicy: "balanced",
+    onLog: (line) => logs.push(String(line)),
+    notifyHud: async (state, label, opts) => {
+      hudEvents.push({ state, label, isRemote: opts?.isRemote, icon: opts?.icon, pillHidden: opts?.pillHidden });
+    },
+  });
+  const info = await gw.start();
+  const base = `http://127.0.0.1:${info.port}`;
+  try {
+    // Pair isolated OAuth client via PKCE S256
+    const reg = gw.store.registerClient({ client_name: "v960-test-iphone", redirect_uris: ["https://example.com/cb"] });
+    const verifier = crypto.randomBytes(32).toString("base64url");
+    const challenge = crypto.createHash("sha256").update(verifier).digest("base64url");
+    const authUrl = new URL(`${base}/authorize`);
+    authUrl.searchParams.set("client_id", reg.client_id);
+    authUrl.searchParams.set("redirect_uri", "https://example.com/cb");
+    authUrl.searchParams.set("response_type", "code");
+    authUrl.searchParams.set("code_challenge", challenge);
+    authUrl.searchParams.set("code_challenge_method", "S256");
+    authUrl.searchParams.set("state", "st960");
+    authUrl.searchParams.set("resource", `${base}/mcp`);
+    const getAuth = await fetch(authUrl);
+    assert.equal(getAuth.status, 200);
+    const csrfMatch = (await getAuth.text()).match(/name="csrf_token"\s+value="([^"]+)"/);
+    assert.ok(csrfMatch, "Formulario /authorize debe incluir csrf_token");
+    const authRes = await fetch(`${base}/authorize`, {
+      method: "POST",
+      headers: { "Content-Type": "application/x-www-form-urlencoded" },
+      redirect: "manual",
+      body: new URLSearchParams({
+        csrf_token: csrfMatch[1],
+        client_id: reg.client_id,
+        redirect_uri: "https://example.com/cb",
+        code_challenge: challenge,
+        code_challenge_method: "S256",
+        state: "st960",
+        resource: `${base}/mcp`,
+        pin: info.pin,
+      }),
+    });
+    assert.equal(authRes.status, 302);
+    const code = new URL(authRes.headers.get("location")).searchParams.get("code");
+    const tokRes = await fetch(`${base}/token`, {
+      method: "POST",
+      headers: { "Content-Type": "application/x-www-form-urlencoded" },
+      body: new URLSearchParams({
+        grant_type: "authorization_code",
+        code,
+        redirect_uri: "https://example.com/cb",
+        client_id: reg.client_id,
+        code_verifier: verifier,
+      }),
+    });
+    assert.equal(tokRes.status, 200);
+    const tok = await tokRes.json();
+
+    const mcpHdrs = (sid) => ({
+      "Content-Type": "application/json",
+      Accept: "application/json, text/event-stream",
+      Authorization: `Bearer ${tok.access_token}`,
+      ...(sid ? { "Mcp-Session-Id": sid } : {}),
+    });
+
+    // 1. initialize -> triggers HUD standby with gemini_blue + pillHidden: true
+    const initRes = await fetch(`${base}/mcp`, {
+      method: "POST",
+      headers: mcpHdrs(),
+      body: JSON.stringify({
+        jsonrpc: "2.0",
+        id: 1,
+        method: "initialize",
+        params: {
+          protocolVersion: "2025-03-26",
+          capabilities: {},
+          clientInfo: { name: "v960-iphone", version: "1.0.0" },
+        },
+      }),
+    });
+    assert.equal(initRes.status, 200);
+    const sid = initRes.headers.get("mcp-session-id");
+    assert.ok(sid);
+    assert.ok(hudEvents.some((e) => e.state === "standby" && e.icon === "gemini_blue" && e.pillHidden === true && e.isRemote === true));
+
+    // 2. tools/call search
+    const searchRes = await fetch(`${base}/mcp`, {
+      method: "POST",
+      headers: mcpHdrs(sid),
+      body: JSON.stringify({
+        jsonrpc: "2.0",
+        id: 2,
+        method: "tools/call",
+        params: { name: "search", arguments: { query: "files" } },
+      }),
+    });
+    assert.equal(searchRes.status, 200);
+    const searchText = await searchRes.text();
+    assert.ok(searchText.includes("files") || searchText.includes("Workspace"));
+
+    // 3. tools/call execute (files.read package.json + sh node -v)
+    const execRes = await fetch(`${base}/mcp`, {
+      method: "POST",
+      headers: mcpHdrs(sid),
+      body: JSON.stringify({
+        jsonrpc: "2.0",
+        id: 3,
+        method: "tools/call",
+        params: {
+          name: "execute",
+          arguments: {
+            code: `
+              const pkg = await files.read("package.json");
+              const ver = await sh("node -v");
+              return { hasName: String(pkg?.data?.content || pkg?.content || pkg).includes("zalvryx-plus"), nodeOk: ver?.ok !== false };
+            `,
+          },
+        },
+      }),
+    });
+    assert.equal(execRes.status, 200);
+    const execText = await execRes.text();
+    assert.ok(execText.includes("hasName"));
+
+    // 4. Stale / unknown Mcp-Session-Id -> 404 Session not found
+    const staleRes = await fetch(`${base}/mcp`, {
+      method: "POST",
+      headers: mcpHdrs("00000000-0000-0000-0000-00000000dead"),
+      body: JSON.stringify({ jsonrpc: "2.0", id: 4, method: "tools/list", params: {} }),
+    });
+    assert.equal(staleRes.status, 404);
+    const staleJson = await staleRes.json();
+    assert.match(staleJson?.error?.message || "", /Session not found/i);
+
+    // 5. Missing Mcp-Session-Id on non-init POST -> 400
+    const noSidRes = await fetch(`${base}/mcp`, {
+      method: "POST",
+      headers: mcpHdrs(),
+      body: JSON.stringify({ jsonrpc: "2.0", id: 5, method: "tools/list", params: {} }),
+    });
+    assert.equal(noSidRes.status, 400);
+
+    // 6. DELETE /mcp clears session and sends HUD idle when sessions.size === 0
+    const delRes = await fetch(`${base}/mcp`, { method: "DELETE", headers: mcpHdrs(sid) });
+    assert.ok(delRes.status === 200 || delRes.status === 204);
+    assert.equal(gw.sessions.size, 0);
+    assert.ok(hudEvents.some((e) => e.state === "idle" && e.isRemote === true));
+
+    // Ensure logs capture lifecycle events WITHOUT leaking access tokens
+    const joinedLogs = logs.join("\n");
+    assert.match(joinedLogs, /initialize/);
+    assert.match(joinedLogs, /DELETE \/mcp/);
+    assert.match(joinedLogs, /Expired or unknown session/);
+    assert.ok(!joinedLogs.includes(tok.access_token));
+  } finally {
+    await gw.stop();
+    fs.rmSync(tmpVault, { recursive: true, force: true });
+  }
+});
+
+test("v9.6.0: tunnel header guards (Tailscale-User-Login / X-Forwarded-For / CF-Connecting-IP) & balanced policy", async () => {
+  const tmpVault = fs.mkdtempSync(path.join(os.tmpdir(), "zlv-v960-guard-"));
+  const gw = new RemoteGateway({ port: 0, vaultDir: tmpVault, remotePolicy: "balanced" });
+  const info = await gw.start();
+  const base = `http://127.0.0.1:${info.port}`;
+  try {
+    const tunnelHeaderSets = [
+      { "CF-Connecting-IP": "1.2.3.4" },
+      { "X-Forwarded-For": "203.0.113.10" },
+      { "Tailscale-User-Login": "user@example.com" },
+    ];
+    for (const hdrs of tunnelHeaderSets) {
+      const uiR = await fetch(`${base}/ui`, { headers: hdrs });
+      assert.equal(uiR.status, 403);
+      const admR = await fetch(`${base}/admin/status`, {
+        headers: { ...hdrs, "X-Zalvryx-Admin-Token": info.adminToken },
+      });
+      assert.equal(admR.status, 403);
+    }
+
+    // Balanced policy: safe file edit allowed; DESTRUCTIVE, CRITICAL_RISK & terminal paste_prompt blocked
+    assert.equal(
+      evaluateRemotePolicy({ domain: "Workspace", action: "write_file", risk: RiskLevel.WRITE, remotePolicy: "balanced" }).allowed,
+      true
+    );
+    assert.equal(
+      evaluateRemotePolicy({ domain: "Workspace", action: "delete_file", risk: RiskLevel.DESTRUCTIVE, remotePolicy: "balanced" }).allowed,
+      false
+    );
+    assert.equal(
+      evaluateRemotePolicy({
+        domain: "Terminal",
+        action: "run_powershell",
+        risk: RiskLevel.SENSITIVE,
+        params: { command: "rm -rf C:\\Windows" },
+        remotePolicy: "balanced",
+      }).code,
+      "CRITICAL_RISK_SHELL_BLOCKED"
+    );
+    assert.equal(
+      evaluateRemotePolicy({
+        domain: "Workspace",
+        action: "pulse_act",
+        risk: RiskLevel.WRITE,
+        params: { do: "paste_prompt", window_title: "PowerShell", text: "echo hi" },
+        remotePolicy: "balanced",
+      }).requires_user_confirmation,
+      true
+    );
+  } finally {
+    await gw.stop();
+    fs.rmSync(tmpVault, { recursive: true, force: true });
+  }
 });

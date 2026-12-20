@@ -5,6 +5,9 @@ using System.Drawing;
 using System.Drawing.Drawing2D;
 using System.Drawing.Imaging;
 using System.Drawing.Text;
+using System.IO;
+using System.Media;
+using System.Reflection;
 using System.Runtime.InteropServices;
 using System.Threading;
 using SWF = System.Windows.Forms;
@@ -22,11 +25,10 @@ internal sealed class HudStepEntry
 internal sealed class SkydiveHudWindow : IDisposable
 {
     private const int BaseCanvasW = 460;
-    private const int BaseCanvasH = 336;
+    private const int BaseCanvasH = 236;
     private const float BaseCompactW = 252f;
     private const float BaseCompactH = 40f;
-    private const float BaseExpandedW = 400f;
-    private const float BarTopY = 62f;
+    private const float BarTopY = 96f;
     private const uint WM_RUN_UI = Win32.WM_APP + 1;
 
     private IntPtr _hwnd = IntPtr.Zero;
@@ -41,12 +43,18 @@ internal sealed class SkydiveHudWindow : IDisposable
     // Animation state: idle | enter | thinking | acting | live | rec | hold_expanded | collapse | fadeout
     private string _phase = "idle";
     private string _hudState = "idle";
+    private string _iconKind = "gemini";
     private string _taskLabel = "Pulse X";
     private string _finishBadge = "Listo";
     private bool _finishOk = true;
     private bool _isRemote;
     private bool _liveActive;
     private bool _recordingActive;
+    private bool _pillHidden;
+    private float _pillAlpha = 1f;
+    private bool _stayStandbyAfterDone;
+    private int _standbyTtlMs = 120000;
+    private bool _despawnSoundPlayed;
     private int _holdMs = 1600;
     private int _stateTtlMs = 0;
     private List<HudStepEntry> _steps = new();
@@ -54,6 +62,7 @@ internal sealed class SkydiveHudWindow : IDisposable
     private DateTime _phaseStartUtc;
     private DateTime _animOriginUtc;
     private DateTime _springUtc;
+    private DateTime _iconFlipUtc;
     private float _springImpulse = 0.24f;
     private float _curW = BaseCompactW;
     private float _curH = BaseCompactH;
@@ -62,7 +71,90 @@ internal sealed class SkydiveHudWindow : IDisposable
     private int _originX;
     private int _originY;
 
+    private static readonly Dictionary<string, Bitmap> EmbeddedIcons = LoadEmbeddedIcons();
+
+    private static Dictionary<string, Bitmap> LoadEmbeddedIcons()
+    {
+        var map = new Dictionary<string, Bitmap>(StringComparer.OrdinalIgnoreCase);
+        try
+        {
+            var asm = Assembly.GetExecutingAssembly();
+            foreach (string resName in asm.GetManifestResourceNames())
+            {
+                if (!resName.EndsWith(".png", StringComparison.OrdinalIgnoreCase)) continue;
+                string key = Path.GetFileNameWithoutExtension(resName);
+                int lastDot = key.LastIndexOf('.');
+                if (lastDot >= 0) key = key[(lastDot + 1)..];
+                using var stream = asm.GetManifestResourceStream(resName);
+                if (stream != null)
+                {
+                    using var raw = new Bitmap(stream);
+                    map[key] = NormalizeSpriteCanvas(raw);
+                }
+            }
+        }
+        catch { }
+        return map;
+    }
+
+    private static Bitmap NormalizeSpriteCanvas(Bitmap src)
+    {
+        int w = src.Width;
+        int h = src.Height;
+        int minX = w, minY = h, maxX = -1, maxY = -1;
+        var data = src.LockBits(new Rectangle(0, 0, w, h), ImageLockMode.ReadOnly, PixelFormat.Format32bppArgb);
+        try
+        {
+            int stride = Math.Abs(data.Stride);
+            byte[] buf = new byte[stride * h];
+            Marshal.Copy(data.Scan0, buf, 0, buf.Length);
+            for (int y = 0; y < h; y++)
+            {
+                int row = y * stride;
+                for (int x = 0; x < w; x++)
+                {
+                    if (buf[row + x * 4 + 3] > 8)
+                    {
+                        if (x < minX) minX = x;
+                        if (y < minY) minY = y;
+                        if (x > maxX) maxX = x;
+                        if (y > maxY) maxY = y;
+                    }
+                }
+            }
+        }
+        finally
+        {
+            src.UnlockBits(data);
+        }
+        if (maxX < minX || maxY < minY) return new Bitmap(src);
+
+        int bw = maxX - minX + 1;
+        int bh = maxY - minY + 1;
+        int targetSize = Math.Max(w, h);
+        float pad = targetSize * 0.08f; // 8% safe margin on every side so glow/edges never clip
+        float maxDraw = targetSize - pad * 2f;
+        float scale = Math.Min(maxDraw / bw, maxDraw / bh);
+        int dw = Math.Max(1, (int)Math.Round(bw * scale));
+        int dh = Math.Max(1, (int)Math.Round(bh * scale));
+
+        var norm = new Bitmap(targetSize, targetSize, PixelFormat.Format32bppArgb);
+        using (var g = Graphics.FromImage(norm))
+        {
+            g.Clear(Color.Transparent);
+            g.InterpolationMode = InterpolationMode.HighQualityBicubic;
+            g.PixelOffsetMode = PixelOffsetMode.HighQuality;
+            g.SmoothingMode = SmoothingMode.HighQuality;
+            g.DrawImage(src, new Rectangle((targetSize - dw) / 2, (targetSize - dh) / 2, dw, dh),
+                new Rectangle(minX, minY, bw, bh), GraphicsUnit.Pixel);
+        }
+        return norm;
+    }
+
     public bool DisplayAffinityApplied { get; private set; }
+    // Standby/idle/fadeout from remote Gemini App MUST NOT block Antigravity local activity!
+    public bool IsBusyWithRemote => _isRemote && _phase is "enter" or "thinking" or "acting" or "rec" or "hold_expanded" or "collapse";
+    public bool IsRecording => _recordingActive;
 
     public void EnsureStarted()
     {
@@ -205,10 +297,13 @@ internal sealed class SkydiveHudWindow : IDisposable
             ResolveTargetMonitor(targetHwnd);
             _taskLabel = TruncateLabel(taskLabel, 24);
             _isRemote = isRemote;
+            _pillHidden = false;
+            _stayStandbyAfterDone = isRemote;
+            _iconKind = BaseAgentKey(isRemote);
             _hudState = "acting";
             _stateTtlMs = 0;
             _steps = new List<HudStepEntry>();
-            bool alreadyVisible = _phase is "hold_expanded" or "collapse" or "fadeout" or "acting" or "thinking" or "live";
+            bool alreadyVisible = _phase is "hold_expanded" or "collapse" or "fadeout" or "acting" or "thinking" or "live" or "standby";
             var now = DateTime.UtcNow;
             _taskStartUtc = now;
             _phaseStartUtc = now;
@@ -222,6 +317,8 @@ internal sealed class SkydiveHudWindow : IDisposable
             else
             {
                 _phase = "enter";
+                _geminiVariant = PickGeminiVariant(isRemote);
+                PlayHudSound("spawn");
                 _animOriginUtc = now;
                 _curW = BaseCompactW * 0.88f;
                 _curH = BaseCompactH * 0.88f;
@@ -259,6 +356,7 @@ internal sealed class SkydiveHudWindow : IDisposable
             }
             _finishOk = ok;
             _finishBadge = ok ? "Listo" : "Error";
+            if (ok) PlayHudSound("done");
             _hudState = ok ? "done" : "error";
             _holdMs = ResolveHoldMs(hudHoldMs);
             var now = DateTime.UtcNow;
@@ -277,12 +375,37 @@ internal sealed class SkydiveHudWindow : IDisposable
         });
     }
 
-    public object SetHudState(string state, string label, bool isRemote = false, IntPtr targetHwnd = default, int ttlMs = 15000)
+    private string BaseAgentKey(bool isRemote)
+    {
+        if (isRemote)
+            return EmbeddedIcons.ContainsKey("gemini_blue") ? "gemini_blue" : (EmbeddedIcons.ContainsKey(_geminiVariant) ? _geminiVariant : "gemini");
+        return EmbeddedIcons.ContainsKey("antigravity") ? "antigravity" : (EmbeddedIcons.ContainsKey(_geminiVariant) ? _geminiVariant : "gemini");
+    }
+
+    public object SetHudState(string state, string label, bool isRemote = false, IntPtr targetHwnd = default, int ttlMs = 15000, string iconKind = "", int agents = 1, bool? pillHidden = null, bool? stayStandby = null, int? standbyMs = null)
     {
         string norm = (state ?? "idle").Trim().ToLowerInvariant();
         if (norm is "idle" or "off" or "hide")
         {
-            Clear();
+            InvokeUi(() =>
+            {
+                _stayStandbyAfterDone = false;
+                if (_phase != "idle" && _curAlpha > 0.05f)
+                {
+                    _phase = "fadeout";
+                    _hudState = "idle";
+                    _phaseStartUtc = DateTime.UtcNow;
+                    _animTimer?.Start();
+                }
+                else
+                {
+                    _phase = "idle";
+                    _hudState = "idle";
+                    _curAlpha = 0f;
+                    _animTimer?.Stop();
+                    ClearImmediate();
+                }
+            });
             return new { ok = true, state = "idle" };
         }
         EnsureStarted();
@@ -291,47 +414,101 @@ internal sealed class SkydiveHudWindow : IDisposable
             ResolveTargetMonitor(targetHwnd);
             var now = DateTime.UtcNow;
             _isRemote = isRemote;
-            _stateTtlMs = Math.Clamp(ttlMs, 1000, 120000);
+            _agentCount = Math.Clamp(agents, 1, 2);
+            _stateTtlMs = Math.Clamp(ttlMs, 1000, 600000);
+            if (stayStandby.HasValue) _stayStandbyAfterDone = stayStandby.Value;
+            if (standbyMs.HasValue) _standbyTtlMs = Math.Clamp(standbyMs.Value, 0, 600000);
             _phaseStartUtc = now;
-
-            if (norm is "done" or "error")
+            string nextIcon = string.IsNullOrWhiteSpace(iconKind) ? BaseAgentKey(isRemote) : iconKind.Trim().ToLowerInvariant();
+            bool iconChanged = nextIcon != _iconKind;
+            if (iconChanged)
             {
-                _finishOk = norm == "done";
-                _finishBadge = string.IsNullOrWhiteSpace(label) ? (_finishOk ? "Listo" : "Error") : TruncateLabel(label, 22);
-                _hudState = norm;
-                _phase = "collapse";
-                _holdMs = ResolveHoldMs(null);
+                _iconKind = nextIcon;
+                _iconFlipUtc = now;
                 _springUtc = now;
-                _springImpulse = 0.20f;
+                _springImpulse = 0.28f;
+            }
+
+            if (norm == "standby")
+            {
+                _pillHidden = true;
+                _hudState = "standby";
+                _steps = new List<HudStepEntry>();
+                bool alreadyVis = _phase != "idle" && _curAlpha > 0.2f;
+                _taskStartUtc = now;
+                if (alreadyVis)
+                {
+                    _phase = "standby";
+                    _curAlpha = 1f;
+                }
+                else
+                {
+                    _phase = "enter";
+                    _geminiVariant = PickGeminiVariant(isRemote);
+                    PlayHudSound("spawn");
+                    _animOriginUtc = now;
+                    _springUtc = now;
+                    _springImpulse = 0.16f;
+                    _curW = BaseCompactW * 0.88f;
+                    _curH = BaseCompactH * 0.88f;
+                    _curAlpha = 0f;
+                    _pillAlpha = 0f;
+                }
                 _animTimer?.Start();
                 return;
             }
 
-            _taskLabel = TruncateLabel(label, 26);
-            _hudState = norm is "live" or "rec" or "thinking" or "acting" ? norm : "thinking";
+            if (norm is "done" or "error")
+            {
+                _finishOk = norm == "done";
+                if (_finishOk) PlayHudSound("done");
+                _finishBadge = string.IsNullOrWhiteSpace(label) ? (_finishOk ? "Listo" : "Error") : TruncateLabel(label, 22);
+                _pillHidden = false;
+                _hudState = norm;
+                _phase = "collapse";
+                _holdMs = ResolveHoldMs(null);
+                _springUtc = now;
+                _springImpulse = 0.16f;
+                _animTimer?.Start();
+                return;
+            }
+
+            string nextLabel = TruncateLabel(label, 26);
+            string nextState = norm is "live" or "rec" or "thinking" or "acting" ? norm : "thinking";
+            bool stateChanged = nextState != _hudState || nextLabel != _taskLabel;
+            _pillHidden = pillHidden ?? false;
+            _taskLabel = nextLabel;
+            _hudState = nextState;
+            if (_hudState != "rec") _recordingActive = false;
             if (_hudState != "acting") _steps = new List<HudStepEntry>();
             bool alreadyVisible = _phase != "idle" && _curAlpha > 0.2f;
             _taskStartUtc = now;
-            _springUtc = now;
-            _springImpulse = 0.22f;
             if (alreadyVisible)
             {
                 _phase = _hudState;
-                _curAlpha = 1f;
+                if (iconChanged || stateChanged)
+                {
+                    _springUtc = now;
+                    _springImpulse = iconChanged ? 0.28f : 0.14f;
+                }
             }
             else
             {
                 _phase = "enter";
+                _geminiVariant = PickGeminiVariant(isRemote);
+                PlayHudSound("spawn");
                 _animOriginUtc = now;
+                _springUtc = now;
+                _springImpulse = 0.18f;
                 _curW = BaseCompactW * 0.88f;
                 _curH = BaseCompactH * 0.88f;
                 _curAlpha = 0f;
+                _pillAlpha = _pillHidden ? 0f : 1f;
             }
             _animTimer?.Start();
         });
         return new { ok = true, state = norm };
     }
-
     public void SetLiveState(bool live)
     {
         if (live) EnsureStarted();
@@ -345,15 +522,18 @@ internal sealed class SkydiveHudWindow : IDisposable
                 {
                     var now = DateTime.UtcNow;
                     ResolveTargetMonitor(IntPtr.Zero);
+                    _pillHidden = false;
+                    _isRemote = false;
+                    _iconKind = "antigravity";
                     _taskLabel = "Antigravity Live";
                     _hudState = "live";
                     _stateTtlMs = 0;
                     _steps = new List<HudStepEntry>();
                     _phase = _curAlpha > 0.2f ? "live" : "enter";
                     _phaseStartUtc = now;
-                    _animOriginUtc = now;
+                    if (_phase == "enter") _animOriginUtc = now;
                     _springUtc = now;
-                    _springImpulse = 0.18f;
+                    _springImpulse = 0.14f;
                     _animTimer?.Start();
                 }
             }
@@ -382,9 +562,9 @@ internal sealed class SkydiveHudWindow : IDisposable
                 _steps = new List<HudStepEntry>();
                 _phase = _curAlpha > 0.2f ? "rec" : "enter";
                 _phaseStartUtc = now;
-                _animOriginUtc = now;
+                if (_phase == "enter") _animOriginUtc = now;
                 _springUtc = now;
-                _springImpulse = 0.22f;
+                _springImpulse = 0.18f;
                 _animTimer?.Start();
             }
             else if (_phase == "rec")
@@ -414,10 +594,10 @@ internal sealed class SkydiveHudWindow : IDisposable
 
     private void OnTick()
     {
-        string phase, hudState, taskLabel, finishBadge;
+        string phase, hudState, iconKind, taskLabel, finishBadge;
         bool finishOk, isRemote;
         List<HudStepEntry> stepsCopy;
-        double phaseMs, animSec, springAge;
+        double phaseMs, animSec, springAge, iconFlipAge;
 
         lock (_stateLock)
         {
@@ -427,14 +607,86 @@ internal sealed class SkydiveHudWindow : IDisposable
                 return;
             }
             var now = DateTime.UtcNow;
+            float dt = Math.Clamp((float)(now - _lastTickUtc).TotalSeconds, 0.004f, 0.05f);
+            _lastTickUtc = now;
             phaseMs = (now - _phaseStartUtc).TotalMilliseconds;
-            animSec = (now - _animOriginUtc).TotalSeconds;
+            // Wrap elapsed seconds to preserve float32 sine precision over long sessions (no jumps)
+            animSec = (now - _animOriginUtc).TotalSeconds % (Math.PI * 200.0);
             springAge = Math.Max(0.0, (now - _springUtc).TotalSeconds);
+            iconFlipAge = Math.Max(0.0, (now - _iconFlipUtc).TotalSeconds);
 
-            if (_stateTtlMs > 0 && _phase is "thinking" or "acting" && phaseMs > _stateTtlMs)
+            // Velocity-damped harmonic oscillator for organic jelly scale (area conserved in DrawJellyIcon)
+            const float omega = 14.5f;
+            const float zeta = 0.40f;
+            float accel = omega * omega * (_jellyTargetScale - _jellyScale) - 2f * zeta * omega * _jellyScaleV;
+            _jellyScaleV += accel * dt;
+            _jellyScale = Math.Clamp(_jellyScale + _jellyScaleV * dt, 0.65f, 1.32f);
+
+            // Interactive cursor proximity tilt + magnetic pull + poke impulse (never steals focus)
+            float targetYaw = 0f, targetPitch = 0f, targetMagX = 0f, targetMagY = 0f;
+            if (_phase != "idle" && _phase != "fadeout" && Win32.GetCursorPos(out var curPt))
+            {
+                float iconCenterScreenX = _originX + (BaseCanvasW * 0.5f) * _dpiScale;
+                float iconCenterScreenY = _originY + 54f * _dpiScale;
+                float dx = (curPt.X - iconCenterScreenX) / Math.Max(0.5f, _dpiScale);
+                float dy = (curPt.Y - iconCenterScreenY) / Math.Max(0.5f, _dpiScale);
+                float dist = MathF.Sqrt(dx * dx + dy * dy);
+                const float magRadius = 185f;
+                if (dist < magRadius)
+                {
+                    float influence = 1f - Smooth(12f, magRadius, dist);
+                    float nx = Math.Clamp(dx / 90f, -1f, 1f);
+                    float ny = Math.Clamp(dy / 90f, -1f, 1f);
+                    targetYaw = nx * 0.50f * influence;      // ~28 deg yaw max
+                    targetPitch = -ny * 0.44f * influence;   // ~25 deg pitch max
+                    targetMagX = nx * 7.5f * influence;
+                    targetMagY = ny * 5.0f * influence;
+                    _specularPhase = Math.Clamp(nx * 0.65f - ny * 0.35f, -1f, 1f);
+
+                    if (_lastCursorX != int.MinValue && dist < 46f)
+                    {
+                        float speed = MathF.Sqrt(MathF.Pow(curPt.X - _lastCursorX, 2) + MathF.Pow(curPt.Y - _lastCursorY, 2));
+                        if (speed > 7f && (now - _lastPokeUtc).TotalMilliseconds > 260.0)
+                        {
+                            _lastPokeUtc = now;
+                            _jellyScaleV += 3.4f;
+                            _tiltYawV += Math.Clamp((curPt.X - _lastCursorX) * 0.16f, -4.5f, 4.5f);
+                            _tiltPitchV += Math.Clamp(-(curPt.Y - _lastCursorY) * 0.14f, -3.5f, 3.5f);
+                            _springUtc = now;
+                            _springImpulse = 0.28f;
+                        }
+                    }
+                }
+                else
+                {
+                    // Gentle ambient specular drift when cursor is far away
+                    _specularPhase += (MathF.Sin((float)(animSec * 0.85)) * 0.35f - _specularPhase) * (1f - MathF.Exp(-4f * dt));
+                }
+                _lastCursorX = curPt.X;
+                _lastCursorY = curPt.Y;
+            }
+            const float tiltOmega = 13.0f;
+            const float tiltZeta = 0.50f;
+            _tiltYawV += (tiltOmega * tiltOmega * (targetYaw - _tiltYaw) - 2f * tiltZeta * tiltOmega * _tiltYawV) * dt;
+            _tiltYaw = Math.Clamp(_tiltYaw + _tiltYawV * dt, -0.78f, 0.78f);
+            _tiltPitchV += (tiltOmega * tiltOmega * (targetPitch - _tiltPitch) - 2f * tiltZeta * tiltOmega * _tiltPitchV) * dt;
+            _tiltPitch = Math.Clamp(_tiltPitch + _tiltPitchV * dt, -0.68f, 0.68f);
+            _magXV += (tiltOmega * tiltOmega * (targetMagX - _magX) - 2f * 0.62f * tiltOmega * _magXV) * dt;
+            _magX = Math.Clamp(_magX + _magXV * dt, -10f, 10f);
+            _magYV += (tiltOmega * tiltOmega * (targetMagY - _magY) - 2f * 0.62f * tiltOmega * _magYV) * dt;
+            _magY = Math.Clamp(_magY + _magYV * dt, -8f, 8f);
+
+            float targetPillAlpha = (_pillHidden || _phase == "standby") ? 0f : 1f;
+            _pillAlpha += (targetPillAlpha - _pillAlpha) * (1f - MathF.Exp(-14f * dt));
+            if (_pillAlpha < 0.01f && targetPillAlpha == 0f) _pillAlpha = 0f;
+            if (_pillAlpha > 0.99f && targetPillAlpha == 1f) _pillAlpha = 1f;
+
+            int effTtlMs = (_phase is "thinking" or "acting") ? Math.Max(_stateTtlMs, 180000) : _stateTtlMs;
+            if (_stateTtlMs > 0 && _phase is "thinking" or "acting" or "standby" && phaseMs > effTtlMs)
             {
                 _phase = _liveActive ? "live" : "fadeout";
                 _hudState = _liveActive ? "live" : "idle";
+                _stayStandbyAfterDone = false;
                 _stateTtlMs = 0;
                 _phaseStartUtc = now;
                 phaseMs = 0;
@@ -442,18 +694,17 @@ internal sealed class SkydiveHudWindow : IDisposable
 
             if (_phase == "enter")
             {
-                float t = Math.Clamp((float)(phaseMs / 140.0), 0f, 1f);
-                float ease = 1f - MathF.Pow(1f - t, 3f);
-                _curW = BaseCompactW * (0.88f + 0.12f * ease);
-                _curH = BaseCompactH * (0.88f + 0.12f * ease);
-                _curAlpha = ease;
+                float t = Math.Clamp((float)(phaseMs / 620.0), 0f, 1f);
+                float ease = 1f - MathF.Pow(1f - t, 3.2f);
+                _curW = BaseCompactW * (0.76f + 0.24f * ease);
+                _curH = BaseCompactH * (0.76f + 0.24f * ease);
+                _curAlpha = Math.Clamp(t * 1.35f, 0f, 1f);
                 if (t >= 1f) _phase = _hudState == "idle" ? "thinking" : _hudState;
             }
-            else if (_phase is "thinking" or "acting" or "live" or "rec" or "hold_expanded")
+            else if (_phase is "thinking" or "acting" or "live" or "rec" or "hold_expanded" or "standby")
             {
-                int visibleCount = Math.Min(4, _steps.Count);
-                float targetW = visibleCount > 0 ? BaseExpandedW : BaseCompactW;
-                float targetH = visibleCount > 0 ? (46 + visibleCount * 24 + 10) : BaseCompactH;
+                float targetW = BaseCompactW;
+                float targetH = BaseCompactH;
                 _curW += (targetW - _curW) * 0.24f;
                 _curH += (targetH - _curH) * 0.24f;
                 _curAlpha += (1f - _curAlpha) * 0.30f;
@@ -474,7 +725,22 @@ internal sealed class SkydiveHudWindow : IDisposable
                     {
                         _phase = "live";
                         _hudState = "live";
+                        _pillHidden = false;
                         _taskLabel = "Antigravity Live";
+                        _phaseStartUtc = now;
+                    }
+                    else if (_stayStandbyAfterDone && _standbyTtlMs > 0)
+                    {
+                        _phase = "standby";
+                        _hudState = "standby";
+                        _pillHidden = true;
+                        string baseKey = BaseAgentKey(_isRemote);
+                        _iconKind = baseKey;
+                        if (!string.Equals(_renderKey, baseKey, StringComparison.OrdinalIgnoreCase))
+                        {
+                            StartIconMorph(baseKey, now);
+                        }
+                        _stateTtlMs = _standbyTtlMs;
                         _phaseStartUtc = now;
                     }
                     else
@@ -484,16 +750,40 @@ internal sealed class SkydiveHudWindow : IDisposable
                     }
                 }
             }
-            else if (_phase == "fadeout")
+            if (_phase == "fadeout")
             {
-                float t = Math.Clamp((float)(phaseMs / 240.0), 0f, 1f);
-                _curAlpha = 1f - t;
-                _curW += (BaseCompactW * 0.90f - _curW) * 0.25f;
+                if (!_despawnSoundPlayed)
+                {
+                    _despawnSoundPlayed = true;
+                    StopLoopSound();
+                    PlayHudSound("sfx_despawn");
+                }
+                float t = Math.Clamp((float)(phaseMs / 640.0), 0f, 1f);
+                float easeOut = 1f - MathF.Pow(1f - t, 2.4f);
+                _curAlpha = Math.Clamp(1f - easeOut, 0f, 1f);
+                _pillAlpha = Math.Min(_pillAlpha, _curAlpha);
+                _curW += (BaseCompactW * 0.72f - _curW) * (1f - MathF.Exp(-12f * dt));
+                _curH += (BaseCompactH * 0.76f - _curH) * (1f - MathF.Exp(-12f * dt));
                 if (t >= 1f)
                 {
                     _phase = "idle";
                     _hudState = "idle";
                     _curAlpha = 0f;
+                    _pillAlpha = 0f;
+                    _pillHidden = true;
+                    _despawnSoundPlayed = false;
+                    _morphFrom = null;
+                    _pillW = 0f;
+                    _pillWV = 0f;
+                    _jellyScale = 1f;
+                    _jellyScaleV = 0f;
+                    _pendingMorphKey = null;
+                    _tiltYaw = 0f; _tiltYawV = 0f;
+                    _tiltPitch = 0f; _tiltPitchV = 0f;
+                    _magX = 0f; _magXV = 0f;
+                    _magY = 0f; _magYV = 0f;
+                    _lastCursorX = int.MinValue;
+                    _lastCursorY = int.MinValue;
                     _animTimer.Stop();
                     ClearImmediate();
                     return;
@@ -502,6 +792,7 @@ internal sealed class SkydiveHudWindow : IDisposable
 
             phase = _phase;
             hudState = _hudState;
+            iconKind = _iconKind;
             taskLabel = _taskLabel;
             finishBadge = _finishBadge;
             finishOk = _finishOk;
@@ -509,12 +800,282 @@ internal sealed class SkydiveHudWindow : IDisposable
             stepsCopy = new List<HudStepEntry>(_steps);
         }
 
-        RenderFrame(phase, hudState, taskLabel, finishBadge, finishOk, isRemote, stepsCopy, _curW, _curH, _curAlpha, animSec, springAge);
+        RenderFrame(phase, hudState, iconKind, taskLabel, finishBadge, finishOk, isRemote, stepsCopy, _curW, _curH, _curAlpha, animSec, springAge, iconFlipAge);
+    }
+
+    // ───────────── Gemini-agent style HUD: floating 3D jelly icon + frosted label pill ─────────────
+    private const float PillH = 34f;
+    private const float IconSize = 64f;
+    private const float MorphDurationSec = 1.18f;
+    private const float MinMorphDwellSec = 0.34f;
+
+    private static readonly string HudFontFamily = PickHudFont();
+    private static readonly Dictionary<string, Bitmap> IconGlows = BuildIconGlows();
+    private static readonly Dictionary<string, byte[]> EmbeddedSounds = LoadEmbeddedSounds();
+    private static readonly bool SoundDisabled = string.Equals(
+        Environment.GetEnvironmentVariable("ZALVRYX_PULSE_HUD_SOUND"), "off", StringComparison.OrdinalIgnoreCase);
+
+    private int _agentCount = 1;
+    private float _agentSep = 0f;
+
+    private string _geminiVariant = "gemini";
+    private string _renderKey;
+    private string _morphFrom;
+    private string _pendingMorphKey;
+    private DateTime _morphUtc = DateTime.MinValue;
+    private string _lblCur = "";
+    private string _lblPrev = "";
+    private DateTime _lblUtc = DateTime.MinValue;
+    private float _pillW = 0f;
+    private float _pillWV = 0f;
+    private float _jellyScale = 1f;
+    private float _jellyScaleV = 0f;
+    private float _jellyTargetScale = 1f;
+    private DateTime _lastTickUtc = DateTime.UtcNow;
+
+    // Interactive cursor-driven 3D tilt, magnetic pull, and poke spring state (non-activating, 0% CPU when idle)
+    private float _tiltYaw = 0f;
+    private float _tiltYawV = 0f;
+    private float _tiltPitch = 0f;
+    private float _tiltPitchV = 0f;
+    private float _magX = 0f;
+    private float _magY = 0f;
+    private float _magXV = 0f;
+    private float _magYV = 0f;
+    private float _specularPhase = 0f;
+    private int _lastCursorX = int.MinValue;
+    private int _lastCursorY = int.MinValue;
+    private DateTime _lastPokeUtc = DateTime.MinValue;
+    private Bitmap _scratchSpriteBmp;
+    private Bitmap _jellyOutBmp;
+    private byte[] _jellyPixelScratch;
+    private const int JellyOutSize = 148;
+
+    private static Dictionary<string, byte[]> LoadEmbeddedSounds()
+    {
+        var map = new Dictionary<string, byte[]>(StringComparer.OrdinalIgnoreCase);
+        try
+        {
+            var asm = Assembly.GetExecutingAssembly();
+            foreach (string resName in asm.GetManifestResourceNames())
+            {
+                if (!resName.EndsWith(".wav", StringComparison.OrdinalIgnoreCase)) continue;
+                string key = Path.GetFileNameWithoutExtension(resName);
+                int lastDot = key.LastIndexOf('.');
+                if (lastDot >= 0) key = key[(lastDot + 1)..];
+                using var stream = asm.GetManifestResourceStream(resName);
+                if (stream != null)
+                {
+                    using var ms = new MemoryStream();
+                    stream.CopyTo(ms);
+                    map[key] = ms.ToArray();
+                }
+            }
+        }
+        catch { }
+        return map;
+    }
+
+    [DllImport("winmm.dll", SetLastError = true)]
+    private static extern bool PlaySound(IntPtr pszSound, IntPtr hmod, uint fdwSound);
+
+    private const uint SND_ASYNC = 0x0001;
+    private const uint SND_NODEFAULT = 0x0002;
+    private const uint SND_MEMORY = 0x0004;
+    private const uint SND_LOOP = 0x0008;
+    private static string _activeLoopKey = null;
+
+    private static void StopLoopSound()
+    {
+        if (_activeLoopKey == null) return;
+        _activeLoopKey = null;
+        try { HudAudioMixer.StopLoop(); } catch { }
+    }
+
+    private static void EnsureLoopForIcon(string iconKey, int agentCount)
+    {
+        if (SoundDisabled) return;
+        EnsureMixerInit();
+        string normalized = (iconKey ?? "").Trim().ToLowerInvariant();
+        string loopKey = agentCount >= 2 ? "loop_swarm" : normalized switch
+        {
+            "pencil" or "canva" or "figma" or "photos" => "loop_pencil",
+            "terminal" => "loop_terminal",
+            "game" => "loop_game",
+            "compass" => "loop_compass",
+            _ => "loop_ambient",
+        };
+        if (_activeLoopKey == loopKey) return;
+        if (!HudAudioMixer.HasSound(loopKey)) return;
+        _activeLoopKey = loopKey;
+        try
+        {
+            HudAudioMixer.SetLoop(loopKey, 0.24f);
+        }
+        catch { }
+    }
+
+    private static bool _mixerInitialized;
+    private static readonly object _mixerInitLock = new();
+
+    private static void EnsureMixerInit()
+    {
+        if (_mixerInitialized || SoundDisabled) return;
+        lock (_mixerInitLock)
+        {
+            if (_mixerInitialized) return;
+            _mixerInitialized = true;
+            HudAudioMixer.Initialize(EmbeddedSounds, SoundDisabled);
+        }
+    }
+
+    private static readonly Dictionary<string, IntPtr> PinnedSoundPtrs = new(StringComparer.OrdinalIgnoreCase);
+
+    private static DateTime _lastMorphSoundUtc = DateTime.MinValue;
+
+    private static string PickMorphKey()
+    {
+        string[] morphs = { "morph_1", "morph_2", "morph_3", "morph_4" };
+        var avail = new List<string>(4);
+        foreach (var m in morphs)
+            if (HudAudioMixer.HasSound(m)) avail.Add(m);
+        return avail.Count > 0 ? avail[Random.Shared.Next(avail.Count)] : null;
+    }
+
+    private static void PlayHudSound(string soundKey, float volume = 0.72f, int delayMs = 0)
+    {
+        if (SoundDisabled) return;
+        EnsureMixerInit();
+        string resolvedKey = soundKey;
+        if (string.Equals(soundKey, "morph", StringComparison.OrdinalIgnoreCase))
+        {
+            var now = DateTime.UtcNow;
+            if ((now - _lastMorphSoundUtc).TotalMilliseconds < 180.0) return;
+            _lastMorphSoundUtc = now;
+            var mk = PickMorphKey();
+            if (mk == null) return;
+            resolvedKey = mk;
+        }
+        if (!HudAudioMixer.HasSound(resolvedKey)) return;
+        try
+        {
+            HudAudioMixer.PlayOneShot(resolvedKey, volume, delayMs);
+        }
+        catch { }
+    }
+
+    private static string PickGeminiVariant(bool isRemote = false)
+    {
+        if (!isRemote && EmbeddedIcons.ContainsKey("antigravity"))
+            return "antigravity";
+        if (EmbeddedIcons.ContainsKey("gemini_blue"))
+            return "gemini_blue";
+        if (EmbeddedIcons.ContainsKey("gemini_purple"))
+            return "gemini_purple";
+        return "gemini";
+    }
+
+    private static string PickHudFont()
+    {
+        try
+        {
+            var installed = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
+            using var fc = new InstalledFontCollection();
+            foreach (var f in fc.Families) installed.Add(f.Name);
+            foreach (var n in new[] { "Google Sans Text", "Google Sans", "Segoe UI Variable Text", "Segoe UI" })
+                if (installed.Contains(n)) return n;
+        }
+        catch { }
+        return "Segoe UI";
+    }
+
+    // Soft, shape-following light bleed (blurred copy of each sprite) instead of a circular halo.
+    private static Dictionary<string, Bitmap> BuildIconGlows()
+    {
+        var map = new Dictionary<string, Bitmap>(StringComparer.OrdinalIgnoreCase);
+        foreach (var kv in EmbeddedIcons)
+        {
+            try
+            {
+                using var tiny = new Bitmap(18, 18, PixelFormat.Format32bppPArgb);
+                using (var tg = Graphics.FromImage(tiny))
+                {
+                    tg.Clear(Color.Transparent);
+                    tg.InterpolationMode = InterpolationMode.HighQualityBicubic;
+                    tg.DrawImage(kv.Value, 0, 0, 18, 18);
+                }
+                var glow = new Bitmap(96, 96, PixelFormat.Format32bppPArgb);
+                using (var gg = Graphics.FromImage(glow))
+                {
+                    gg.Clear(Color.Transparent);
+                    gg.InterpolationMode = InterpolationMode.HighQualityBilinear;
+                    gg.DrawImage(tiny, 0, 0, 96, 96);
+                }
+                map[kv.Key] = glow;
+            }
+            catch { }
+        }
+        return map;
+    }
+
+    private string ResolveSpriteKey(string kind)
+    {
+        string k = kind switch
+        {
+            "rec" => "rec",
+            "browser" => "browser",
+            "terminal" => "terminal",
+            "vision" => "vision",
+            "files" or "desktop" => "files",
+            "pencil" or "code_edit" or "script" => "pencil",
+            "compass" or "coords" or "coordinates" => "compass",
+            "game" or "gaming" or "gamepad" or "roblox" => "game",
+            "plan" or "planning" => "plan",
+            "message" or "chat" => "message",
+            "docs" => "docs",
+            "sheets" => "sheets",
+            "slides" => "slides",
+            "calendar" => "calendar",
+            "gmail" => "gmail",
+            "drive" => "drive",
+            "figma" => "figma",
+            "canva" => "canva",
+            "github" => "github",
+            "swarm" => "swarm",
+            "antigravity" => "antigravity",
+            "meet" => "meet",
+            "photos" => "photos",
+            "camera" => "camera",
+            "camera_live" => "camera_live",
+            "translate" => "translate",
+            "wallet" => "wallet",
+            "notebook" => "notebook",
+            "tasks" => "tasks",
+            "youtube" => "youtube",
+            "gemini_blue" => "gemini_blue",
+            "gemini_purple" => "gemini_purple",
+            "tool" => "tool",
+            _ => _geminiVariant,
+        };
+        return EmbeddedIcons.ContainsKey(k) ? k : "gemini";
+    }
+
+    private static string ActiveLabel(string taskLabel, List<HudStepEntry> steps)
+    {
+        for (int i = steps.Count - 1; i >= 0; i--)
+            if (steps[i].State == "active" && !string.IsNullOrWhiteSpace(steps[i].Label)) return steps[i].Label;
+        return taskLabel;
+    }
+
+    private static float Smooth(float a, float b, float x)
+    {
+        float t = Math.Clamp((x - a) / (b - a), 0f, 1f);
+        return t * t * (3f - 2f * t);
     }
 
     private void RenderFrame(
-        string phase, string hudState, string taskLabel, string finishBadge, bool finishOk,
-        bool isRemote, List<HudStepEntry> steps, float w, float h, float alpha, double animSec, double springAge)
+        string phase, string hudState, string iconKind, string taskLabel, string finishBadge, bool finishOk,
+        bool isRemote, List<HudStepEntry> steps, float w, float h, float alpha, double animSec, double springAge, double iconFlipAge)
     {
         if (_hwnd == IntPtr.Zero) return;
         int physW = (int)Math.Ceiling(BaseCanvasW * _dpiScale);
@@ -524,352 +1085,685 @@ internal sealed class SkydiveHudWindow : IDisposable
         {
             g.Clear(Color.Transparent);
             g.SmoothingMode = SmoothingMode.AntiAlias;
-            g.TextRenderingHint = TextRenderingHint.ClearTypeGridFit;
+            g.TextRenderingHint = TextRenderingHint.AntiAlias;
             if (Math.Abs(_dpiScale - 1.0f) > 0.01f) g.ScaleTransform(_dpiScale, _dpiScale);
 
-            // 1. TOP BLOCK: Free-floating 3D Gemini Jelly Logo (no circular glow behind it)
-            float floatY = hudState == "live"
-                ? 2.2f * MathF.Sin((float)(animSec * 3.0))
-                : 1.5f * MathF.Sin((float)(animSec * 2.6));
-            float bounceOffset = -5.5f * _springImpulse * MathF.Exp(-5.2f * (float)springAge) * MathF.Cos(18f * (float)springAge);
-            float logoCx = BaseCanvasW / 2f;
-            float logoCy = 29f + floatY + bounceOffset;
-            float logoR = 21f;
-            DrawGeminiJelly3D(g, logoCx, logoCy, logoR, alpha, animSec, phase, hudState, (float)springAge, _springImpulse);
+            var now = DateTime.UtcNow;
+            float sc = Math.Clamp(w / BaseCompactW, 0.8f, 1.05f);
 
-            // 2. BOTTOM BLOCK: Dynamic Bar (~8px below logo)
-            float x = (BaseCanvasW - w) / 2f;
-            float y = BarTopY;
-            float radius = h <= 46f ? h / 2f : 20f;
-
-            using (var shadowPath = RoundedRect(x - 2, y + 3, w + 4, h + 4, radius + 2))
-            using (var shadowBrush = new SolidBrush(Color.FromArgb((int)(95 * alpha), 0, 0, 0)))
-                g.FillPath(shadowBrush, shadowPath);
-
-            using (var path = RoundedRect(x, y, w, h, radius))
+            // Base logo is gemini_blue for remote Gemini App and antigravity for local Antigravity MCP calls.
+            string wantedKey = phase is "collapse" or "fadeout" or "standby"
+                ? BaseAgentKey(isRemote)
+                : ResolveSpriteKey(hudState == "rec" ? "rec" : (hudState == "live" && !isRemote) ? "antigravity" : (string.IsNullOrWhiteSpace(iconKind) ? BaseAgentKey(isRemote) : iconKind));
+            double curMorphElapsed = (now - _morphUtc).TotalSeconds;
+            bool inActiveMorph = _morphFrom != null && curMorphElapsed < MorphDurationSec;
+            if (_renderKey == null)
             {
-                using (var bgBrush = new SolidBrush(Color.FromArgb((int)(236 * alpha), 9, 14, 26)))
-                    g.FillPath(bgBrush, path);
-
-                Color c1 = hudState == "rec" ? Color.FromArgb((int)(165 * alpha), 244, 63, 94)
-                    : hudState == "live" ? Color.FromArgb((int)(165 * alpha), 45, 212, 191)
-                    : Color.FromArgb((int)(150 * alpha), 56, 189, 248);
-                Color c2 = Color.FromArgb((int)(100 * alpha), 129, 140, 248);
-                using var borderBrush = new LinearGradientBrush(new PointF(x, y), new PointF(x + w, y + h), c1, c2);
-                using var borderPen = new Pen(borderBrush, 1.25f);
-                g.DrawPath(borderPen, path);
+                _renderKey = wantedKey;
+                _pendingMorphKey = null;
             }
-
-            // Crisp vector glyph inside left of bar
-            DrawBarStateGlyph(g, x + 20f, y + 20f, hudState, phase, finishOk, alpha, animSec);
-
-            // Header title
-            using var titleFont = new Font("Segoe UI", 9.6f, FontStyle.Bold);
-            using var titleBrush = new SolidBrush(Color.FromArgb((int)(248 * alpha), 241, 245, 249));
-            string headerText = phase is "collapse" or "fadeout" ? finishBadge : taskLabel;
-            g.DrawString(headerText, titleFont, titleBrush, x + 35f, y + 11f);
-
-            // Right-side pill badges (ESC / REMOTE / LIVE / REC)
-            if (phase is "enter" or "thinking" or "acting" or "live" or "rec" or "hold_expanded")
+            else if (wantedKey != _renderKey)
             {
-                float rightCursor = x + w - 12f;
-                using var badgeFont = new Font("Segoe UI", 7.0f, FontStyle.Bold);
-
-                if (hudState != "live")
+                // Minimum dwell time lets rapid tool bursts complete the current morph's peak instead of cutting it off
+                if (inActiveMorph && curMorphElapsed < MinMorphDwellSec && phase is not ("fadeout" or "collapse"))
                 {
-                    float bw = 34f;
-                    rightCursor -= bw;
-                    DrawPillBadge(g, rightCursor, y + 10f, bw, 20f, "ESC",
-                        Color.FromArgb((int)(42 * alpha), 148, 163, 184),
-                        Color.FromArgb((int)(190 * alpha), 148, 163, 184), badgeFont);
-                    rightCursor -= 5f;
+                    _pendingMorphKey = wantedKey;
                 }
-                if (isRemote)
+                else
                 {
-                    float bw = 50f;
-                    rightCursor -= bw;
-                    DrawPillBadge(g, rightCursor, y + 10f, bw, 20f, "REMOTE",
-                        Color.FromArgb((int)(55 * alpha), 56, 189, 248),
-                        Color.FromArgb((int)(235 * alpha), 125, 211, 252), badgeFont);
-                    rightCursor -= 5f;
-                }
-                if (hudState == "live")
-                {
-                    float bw = 38f;
-                    rightCursor -= bw;
-                    DrawPillBadge(g, rightCursor, y + 10f, bw, 20f, "LIVE",
-                        Color.FromArgb((int)(55 * alpha), 20, 184, 166),
-                        Color.FromArgb((int)(240 * alpha), 94, 234, 212), badgeFont);
-                }
-                else if (hudState == "rec")
-                {
-                    float bw = 36f;
-                    rightCursor -= bw;
-                    DrawPillBadge(g, rightCursor, y + 10f, bw, 20f, "REC",
-                        Color.FromArgb((int)(65 * alpha), 244, 63, 94),
-                        Color.FromArgb((int)(245 * alpha), 253, 164, 175), badgeFont);
+                    StartIconMorph(wantedKey, now);
+                    springAge = 0;
                 }
             }
-
-            // Expanded step rows with vector icons
-            if (phase is "acting" or "hold_expanded" && steps.Count > 0 && h > 56f)
+            else if (_pendingMorphKey != null && (!inActiveMorph || curMorphElapsed >= MinMorphDwellSec))
             {
-                using var divPen = new Pen(Color.FromArgb((int)(35 * alpha), 148, 163, 184), 1f);
-                g.DrawLine(divPen, x + 14f, y + 40f, x + w - 14f, y + 40f);
-
-                int start = Math.Max(0, steps.Count - 4);
-                using var stepFont = new Font("Segoe UI", 8.6f, FontStyle.Regular);
-                using var msFont = new Font("Segoe UI", 7.8f, FontStyle.Regular);
-
-                for (int idx = start; idx < steps.Count; idx++)
+                if (_pendingMorphKey != _renderKey)
                 {
-                    var st = steps[idx];
-                    float rowY = y + 47f + (idx - start) * 24f;
-                    if (rowY + 18f > y + h) break;
+                    StartIconMorph(_pendingMorphKey, now);
+                    springAge = 0;
+                }
+                _pendingMorphKey = null;
+            }
+            double morphT = (now - _morphUtc).TotalSeconds;
+            bool morphing = _morphFrom != null && morphT < MorphDurationSec;
 
-                    DrawStepVectorIcon(g, x + 21f, rowY + 8.5f, st.State, alpha, animSec);
+            // 1. Floating icon (or dual blue + purple stars when 2+ agents work in parallel)
+            // Use Sin(omega * t) for spring bounce so it ALWAYS starts at 0 (no frame-0 jump)
+            float floatY = 2.0f * MathF.Sin((float)(animSec * 1.35));
+            float bounce = -4.2f * _springImpulse * MathF.Exp(-4.6f * (float)springAge) * MathF.Sin(11.5f * (float)springAge);
+            float cx = BaseCanvasW / 2f + _magX;
+            float cy = 54f + floatY + bounce + _magY;
+            float targetSep = _agentCount >= 2 ? 32f : 0f;
+            _agentSep += (targetSep - _agentSep) * 0.22f;
+            if (_agentSep > 2f)
+            {
+                string leftKey = EmbeddedIcons.ContainsKey("gemini_blue") ? "gemini_blue" : _renderKey;
+                string rightKey = EmbeddedIcons.ContainsKey("gemini_purple") ? "gemini_purple" : _renderKey;
+                Draw3DJellySprite(g, null, leftKey, cx - _agentSep, cy, sc * 0.86f, 1f, 1f, alpha, -1f, _tiltYaw, _tiltPitch, 0.03f * MathF.Sin((float)(animSec * 1.6)), (float)animSec, _specularPhase, _tiltPitch * 1.5f);
+                Draw3DJellySprite(g, null, rightKey, cx + _agentSep, cy, sc * 0.86f, 1f, 1f, alpha, -1f, _tiltYaw, _tiltPitch, -0.03f * MathF.Sin((float)(animSec * 1.6)), (float)animSec, _specularPhase, _tiltPitch * 1.5f);
+            }
+            else
+            {
+                DrawJellyIcon(g, cx, cy, sc, alpha, animSec, phase, hudState, morphing ? morphT : -1.0, (float)springAge);
+            }
 
-                    using var lblBrush = new SolidBrush(Color.FromArgb((int)((st.State == "active" ? 250 : 205) * alpha), 226, 232, 240));
-                    string lbl = st.Label ?? "";
-                    if (lbl.Length > 36) lbl = lbl[..35] + "…";
-                    g.DrawString(lbl, stepFont, lblBrush, x + 34f, rowY);
+            if (phase is "collapse" or "standby" or "idle")
+            {
+                StopLoopSound();
+            }
+            else if (phase is "thinking" or "acting" or "rec" or "live")
+            {
+                EnsureLoopForIcon(_renderKey, _agentCount);
+            }
 
-                    if (st.State == "done" && st.ElapsedMs > 0)
+            // 2. Ultra-modern pure-black borderless pill with subtle animated status dot
+            float effPillAlpha = alpha * Math.Clamp(_pillAlpha, 0f, 1f);
+            if (effPillAlpha > 0.015f)
+            {
+            string label = phase is "collapse" or "fadeout" ? finishBadge : ActiveLabel(taskLabel, steps);
+            if (string.IsNullOrWhiteSpace(label)) label = "Pensando...";
+            if (!string.Equals(label, _lblCur, StringComparison.Ordinal))
+            {
+                _lblPrev = _lblCur;
+                _lblCur = label;
+                _lblUtc = now;
+            }
+            double lblAge = (now - _lblUtc).TotalSeconds;
+
+            // Show up to 3 compact step rows inside the pill when Antigravity runs multi-step work
+            bool showStepsList = !isRemote && steps != null && steps.Count > 0 && phase is "acting" or "thinking" or "hold_expanded";
+            int shownSteps = showStepsList ? Math.Min(3, steps.Count) : 0;
+
+            using var measureFont = new Font(HudFontFamily, 10.4f, FontStyle.Regular, GraphicsUnit.Point);
+            using var stepFont = new Font(HudFontFamily, 8.6f, FontStyle.Regular, GraphicsUnit.Point);
+            float curTextW = g.MeasureString(_lblCur, measureFont).Width;
+            float prevTextW = string.IsNullOrEmpty(_lblPrev) ? curTextW : g.MeasureString(_lblPrev, measureFont).Width;
+            float shownTextW = lblAge < 0.28 ? Math.Max(curTextW, prevTextW) : curTextW;
+            float maxStepW = 0f;
+            if (showStepsList)
+            {
+                int off = Math.Max(0, steps.Count - shownSteps);
+                for (int i = 0; i < shownSteps; i++)
+                {
+                    var st = steps[off + i];
+                    string stTxt = $"{st.Label} {(st.ElapsedMs > 0 ? st.ElapsedMs + "ms" : "")}";
+                    maxStepW = Math.Max(maxStepW, g.MeasureString(stTxt, stepFont).Width + 28f);
+                }
+            }
+            float targetW = Math.Clamp(Math.Max(shownTextW + 62f, maxStepW + 38f), 124f, BaseCanvasW - 24f);
+            if (_pillW <= 1f) { _pillW = targetW; _pillWV = 0f; }
+            else
+            {
+                const float pwOmega = 15.0f;
+                const float pwZeta = 0.74f;
+                float pwAcc = pwOmega * pwOmega * (targetW - _pillW) - 2f * pwZeta * pwOmega * _pillWV;
+                _pillWV += pwAcc * 0.016f;
+                _pillW = Math.Clamp(_pillW + _pillWV * 0.016f, 106f, BaseCanvasW - 20f);
+            }
+
+            float extraH = shownSteps > 0 ? (shownSteps * 18f + 10f) : 0f;
+            // Smooth spawn/despawn unfold & lift animation for the black pill
+            float pillSpawnT = phase == "enter" ? Smooth(0f, 0.55f, (float)animSec) : 1f;
+            float pillDespawnT = phase == "fadeout" ? Math.Clamp(1f - alpha, 0f, 1f) : 0f;
+            float pillScaleX = (0.48f + 0.52f * pillSpawnT) * (1f - 0.46f * pillDespawnT * pillDespawnT);
+            float pillLiftY = (1f - pillSpawnT) * 7f + pillDespawnT * 6f;
+
+            float pw = Math.Max(42f, _pillW * sc * pillScaleX);
+            float ph = (PillH + extraH) * sc;
+            float headerH = PillH * sc;
+            float px = (BaseCanvasW - pw) / 2f;
+            float py = BarTopY + (1f - sc) * 10f + pillLiftY;
+            float cornerR = shownSteps > 0 ? Math.Min(18f * sc, ph * 0.42f) : ph / 2f;
+            float scaledFontPt = Math.Clamp(10.4f * sc, 6.0f, 12.0f);
+            using var font = new Font(HudFontFamily, scaledFontPt, FontStyle.Regular, GraphicsUnit.Point);
+
+            // Whisper-soft ambient drop shadow only (zero outlines or borders inside/outside)
+            for (int i = 3; i >= 1; i--)
+            {
+                using var sp = RoundedRect(px - i * 1.4f, py + i * 2.4f, pw + i * 2.8f, ph + i * 1.2f, cornerR + i * 1.4f);
+                using var sb = new SolidBrush(Color.FromArgb((int)(14 * effPillAlpha), 0, 0, 0));
+                g.FillPath(sb, sp);
+            }
+            using (var path = RoundedRect(px, py, pw, ph, cornerR))
+            using (var bg = new SolidBrush(Color.FromArgb((int)(252 * effPillAlpha), 0, 0, 0)))
+            {
+                g.FillPath(bg, path);
+            }
+
+            // Animated spinning rainbow Gemini 4-point sparkle star on the left side of the black pill
+            float starCx = px + 17f * sc;
+            float starCy = py + headerH * 0.5f;
+            float starR = (5.6f + 0.55f * MathF.Sin((float)(animSec * 2.6))) * sc;
+            float starRotDeg = (float)(animSec * 38.0 % 360.0); // Gentle continuous slow spin
+            if (phase == "collapse" && finishOk)
+            {
+                using var okGlow = new SolidBrush(Color.FromArgb((int)(68 * effPillAlpha), 52, 211, 153));
+                g.FillEllipse(okGlow, starCx - starR * 1.35f, starCy - starR * 1.35f, starR * 2.7f, starR * 2.7f);
+                DrawMiniGeminiStar(g, starCx, starCy, starR, starRotDeg, effPillAlpha, (float)animSec, emeraldMode: true, errorMode: false);
+            }
+            else if (phase == "collapse" && !finishOk || hudState == "rec")
+            {
+                using var errGlow = new SolidBrush(Color.FromArgb((int)(72 * effPillAlpha), 244, 63, 94));
+                g.FillEllipse(errGlow, starCx - starR * 1.35f, starCy - starR * 1.35f, starR * 2.7f, starR * 2.7f);
+                DrawMiniGeminiStar(g, starCx, starCy, starR, starRotDeg, effPillAlpha, (float)animSec, emeraldMode: false, errorMode: true);
+            }
+            else
+            {
+                DrawMiniGeminiStar(g, starCx, starCy, starR, starRotDeg, effPillAlpha, (float)animSec, emeraldMode: false, errorMode: false);
+            }
+
+            // 3. Label with clean vertical slide + non-overlapping fade (shifted gently right of status dot)
+            float padLeft = 26f * sc;
+            float padRight = 14f * sc;
+            var cell = new RectangleF(px + padLeft, py, Math.Max(1f, pw - padLeft - padRight), headerH);
+            using var sf = new StringFormat(StringFormatFlags.NoWrap)
+            {
+                Alignment = StringAlignment.Center,
+                LineAlignment = StringAlignment.Center,
+                Trimming = StringTrimming.EllipsisCharacter,
+            };
+            if (pw >= 48f)
+            {
+                if (lblAge < 0.14 && !string.IsNullOrEmpty(_lblPrev))
+                {
+                    float o = Smooth(0f, 0.14f, (float)lblAge);
+                    var r = cell; r.Y -= 4f * o;
+                    using var ob = new SolidBrush(Color.FromArgb((int)(236 * effPillAlpha * (1f - o)), 245, 247, 250));
+                    g.DrawString(_lblPrev, font, ob, r, sf);
+                }
+                float inP = string.IsNullOrEmpty(_lblPrev) ? 1f : Smooth(0.10f, 0.28f, (float)lblAge);
+                if (inP > 0f)
+                {
+                    var r = cell; r.Y += 4f * (1f - inP);
+                    using var tb = new SolidBrush(Color.FromArgb((int)(248 * effPillAlpha * inP), 245, 247, 250));
+                    g.DrawString(_lblCur, font, tb, r, sf);
+                }
+            }
+
+            // 4. Expandable step list for Antigravity local multi-step tasks
+            if (showStepsList && shownSteps > 0)
+            {
+                int off = Math.Max(0, steps.Count - shownSteps);
+                using var leftSf = new StringFormat(StringFormatFlags.NoWrap)
+                {
+                    Alignment = StringAlignment.Near,
+                    LineAlignment = StringAlignment.Center,
+                    Trimming = StringTrimming.EllipsisCharacter,
+                };
+                using var rightSf = new StringFormat(StringFormatFlags.NoWrap)
+                {
+                    Alignment = StringAlignment.Far,
+                    LineAlignment = StringAlignment.Center,
+                };
+                for (int i = 0; i < shownSteps; i++)
+                {
+                    var st = steps[off + i];
+                    float ry = py + headerH + i * (18f * sc);
+                    float dotR = 2.6f * sc;
+                    bool active = st.State == "active";
+                    bool err = st.State == "error";
+                    Color dotCol = err ? Color.FromArgb((int)(240 * effPillAlpha), 244, 63, 94)
+                        : active ? Color.FromArgb((int)(245 * effPillAlpha), 66, 133, 244)
+                        : Color.FromArgb((int)(185 * effPillAlpha), 148, 163, 184);
+                    using var db = new SolidBrush(dotCol);
+                    g.FillEllipse(db, px + 16f * sc, ry + (9f * sc) - dotR, dotR * 2f, dotR * 2f);
+
+                    var lblRect = new RectangleF(px + 28f * sc, ry, Math.Max(1f, pw - 82f * sc), 18f * sc);
+                    using var lbr = new SolidBrush(Color.FromArgb((int)((active ? 240 : 175) * effPillAlpha), 226, 232, 240));
+                    g.DrawString(st.Label ?? "", stepFont, lbr, lblRect, leftSf);
+
+                    if (st.ElapsedMs > 0)
                     {
-                        string msText = $"{st.ElapsedMs}ms";
-                        using var msBrush = new SolidBrush(Color.FromArgb((int)(155 * alpha), 148, 163, 184));
-                        var sz = g.MeasureString(msText, msFont);
-                        g.DrawString(msText, msFont, msBrush, x + w - sz.Width - 14f, rowY + 1f);
+                        var msRect = new RectangleF(px + pw - 62f * sc, ry, 48f * sc, 18f * sc);
+                        using var mbr = new SolidBrush(Color.FromArgb((int)(140 * effPillAlpha), 148, 163, 184));
+                        g.DrawString($"{st.ElapsedMs}ms", stepFont, mbr, msRect, rightSf);
                     }
                 }
             }
-        }
-
-        ApplyLayeredBitmap(bmp, _originX, _originY);
-    }
-
-    private static void DrawPillBadge(Graphics g, float x, float y, float w, float h, string text, Color bg, Color fg, Font font)
-    {
-        using var p = RoundedRect(x, y, w, h, h / 2f);
-        using var bgB = new SolidBrush(bg);
-        using var fgB = new SolidBrush(fg);
-        g.FillPath(bgB, p);
-        var sz = g.MeasureString(text, font);
-        g.DrawString(text, font, fgB, x + (w - sz.Width) / 2f, y + (h - sz.Height) / 2f);
-    }
-
-    private static void DrawBarStateGlyph(Graphics g, float cx, float cy, string hudState, string phase, bool finishOk, float alpha, double animSec)
-    {
-        if (phase is "collapse" or "fadeout")
-        {
-            DrawStepVectorIcon(g, cx, cy, finishOk ? "done" : "error", alpha, animSec);
-            return;
-        }
-        if (hudState == "rec")
-        {
-            float p = 0.55f + 0.45f * MathF.Sin((float)(animSec * 6.0));
-            using var outer = new SolidBrush(Color.FromArgb((int)(55 * alpha * p), 244, 63, 94));
-            using var core = new SolidBrush(Color.FromArgb((int)(245 * alpha), 244, 63, 94));
-            g.FillEllipse(outer, cx - 7.5f, cy - 7.5f, 15f, 15f);
-            g.FillEllipse(core, cx - 4.2f, cy - 4.2f, 8.4f, 8.4f);
-            return;
-        }
-        if (hudState == "live")
-        {
-            using var pen = new Pen(Color.FromArgb((int)(240 * alpha), 45, 212, 191), 2.1f)
-            { StartCap = LineCap.Round, EndCap = LineCap.Round };
-            for (int i = -1; i <= 1; i++)
-            {
-                float h = 3.5f + 3.5f * MathF.Abs(MathF.Sin((float)(animSec * 5.2 + i * 1.1)));
-                g.DrawLine(pen, cx + i * 4.2f, cy - h, cx + i * 4.2f, cy + h);
             }
-            return;
         }
-        DrawStepVectorIcon(g, cx, cy, "active", alpha, animSec);
+        ApplyLayeredBitmap(bmp, _originX, _originY);
+        DumpFrameIfRequested(bmp);
     }
 
-    private static void DrawStepVectorIcon(Graphics g, float cx, float cy, string state, float alpha, double animSec)
+    // Debug aid (off by default): ZALVRYX_PULSE_HUD_DUMP_DIR=<dir> saves rendered HUD frames (the live window is excluded from screen capture).
+    private static readonly string DumpDir = Environment.GetEnvironmentVariable("ZALVRYX_PULSE_HUD_DUMP_DIR");
+    private int _dumpIndex;
+
+    private void DumpFrameIfRequested(Bitmap bmp)
     {
-        if (state == "done")
+        if (string.IsNullOrWhiteSpace(DumpDir) || _dumpIndex >= 600) return;
+        try
         {
-            using var fill = new SolidBrush(Color.FromArgb((int)(45 * alpha), 16, 185, 129));
-            using var pen = new Pen(Color.FromArgb((int)(245 * alpha), 16, 185, 129), 1.8f)
-            { StartCap = LineCap.Round, EndCap = LineCap.Round, LineJoin = LineJoin.Round };
-            g.FillEllipse(fill, cx - 6.5f, cy - 6.5f, 13f, 13f);
-            g.DrawLines(pen, new[]
-            {
-                new PointF(cx - 3.3f, cy + 0.2f),
-                new PointF(cx - 0.8f, cy + 2.8f),
-                new PointF(cx + 3.6f, cy - 2.6f)
-            });
+            Directory.CreateDirectory(DumpDir);
+            bmp.Save(Path.Combine(DumpDir, $"hud_{_dumpIndex++:D4}.png"), ImageFormat.Png);
         }
-        else if (state == "error")
+        catch { }
+    }
+
+    private static void PlayHudSoundForIcon(string iconKey)
+    {
+        if (SoundDisabled) return;
+        EnsureMixerInit();
+        var now = DateTime.UtcNow;
+        if ((now - _lastMorphSoundUtc).TotalMilliseconds < 180.0) return;
+        _lastMorphSoundUtc = now;
+
+        // 1. ALWAYS play the gelatinous liquid morph transformation sound first
+        var morphKey = PickMorphKey();
+        if (morphKey != null)
         {
-            using var fill = new SolidBrush(Color.FromArgb((int)(48 * alpha), 244, 63, 94));
-            using var pen = new Pen(Color.FromArgb((int)(245 * alpha), 244, 63, 94), 1.8f)
-            { StartCap = LineCap.Round, EndCap = LineCap.Round };
-            g.FillEllipse(fill, cx - 6.5f, cy - 6.5f, 13f, 13f);
-            g.DrawLine(pen, cx - 2.7f, cy - 2.7f, cx + 2.7f, cy + 2.7f);
-            g.DrawLine(pen, cx + 2.7f, cy - 2.7f, cx - 2.7f, cy + 2.7f);
+            HudAudioMixer.PlayOneShot(morphKey, 0.72f, 0);
         }
-        else
+
+        // 2. Layer the dedicated per-icon / object sound polyphonically (ALL 36 icons covered)
+        string normalized = (iconKey ?? "").Trim().ToLowerInvariant();
+        string specific = normalized switch
         {
-            float startDeg = (float)((animSec * 290.0) % 360.0);
-            using var ringPen = new Pen(Color.FromArgb((int)(55 * alpha), 56, 189, 248), 1.6f);
-            using var arcPen = new Pen(Color.FromArgb((int)(245 * alpha), 56, 189, 248), 1.9f)
-            { StartCap = LineCap.Round, EndCap = LineCap.Round };
-            g.DrawEllipse(ringPen, cx - 5.5f, cy - 5.5f, 11f, 11f);
-            g.DrawArc(arcPen, cx - 5.5f, cy - 5.5f, 11f, 11f, startDeg, 135f);
+            "antigravity" => "sfx_antigravity",
+            "browser" => "sfx_browser",
+            "calendar" => "sfx_calendar",
+            "camera" => "sfx_camera",
+            "camera_live" => "sfx_camera_live",
+            "canva" => "sfx_canva",
+            "compass" => "sfx_compass",
+            "docs" => "sfx_docs",
+            "drive" => "sfx_drive",
+            "figma" => "sfx_figma",
+            "files" => "sfx_files",
+            "game" => "sfx_game",
+            "gemini" or "gemini_alt" or "gemini_blue" => "sfx_gemini",
+            "gemini_purple" => "sfx_gemini_purple",
+            "gemini_red" or "rec" => "sfx_rec",
+            "github" => "sfx_github",
+            "gmail" => "sfx_gmail",
+            "meet" => "sfx_meet",
+            "message" => "sfx_message",
+            "notebook" => "sfx_notebook",
+            "pencil" => "sfx_pencil",
+            "photos" => "sfx_photos",
+            "plan" => "sfx_plan",
+            "sheets" => "sfx_sheets",
+            "slides" => "sfx_slides",
+            "swarm" => "sfx_swarm",
+            "tasks" => "sfx_tasks",
+            "terminal" => "sfx_terminal",
+            "tool" => "sfx_tool",
+            "translate" => "sfx_translate",
+            "vision" => "sfx_vision",
+            "wallet" => "sfx_wallet",
+            "youtube" => "sfx_youtube",
+            _ => "sfx_google",
+        };
+        if (specific != null && HudAudioMixer.HasSound(specific))
+        {
+            HudAudioMixer.PlayOneShot(specific, 0.62f, 85);
         }
     }
 
-    private static void DrawGeminiJelly3D(
-        Graphics g, float cx, float cy, float r, float alpha, double animSec,
-        string phase, string hudState, float springAge, float springImpulse)
+    private void StartIconMorph(string nextKey, DateTime now)
     {
-        // Pure transparent background: NO circular glow or disc behind the logo.
-        // Official @GeminiApp 3D animation: 3D fold/twist on enter & finish + elastic squash & stretch + subtle 3D flex
-        float enterT = phase == "enter" ? Math.Clamp((float)(animSec / 0.38), 0f, 1f) : 1f;
-        float finishFold = (phase == "collapse" && springAge < 0.42f)
-            ? MathF.Sin(MathF.PI * (springAge / 0.42f))
-            : 0f;
+        _morphFrom = _renderKey;
+        _morphUtc = now;
+        _renderKey = nextKey;
+        _pendingMorphKey = null;
+        _springUtc = now;
+        _springImpulse = 0.30f;
+        _jellyScaleV += 3.2f; // Snappy elastic jelly pop on morph
+        _tiltYawV += 1.9f;    // Subtle 3D turn kick into morph
+        PlayHudSoundForIcon(nextKey);
+    }
+
+    private void DrawJellyIcon(Graphics g, float cx, float cy, float sc, float alpha, double animSec,
+        string phase, string hudState, double morphT, float springAge)
+    {
+        float enterT = phase == "enter" ? Math.Clamp((float)(animSec / 0.72), 0f, 1f) : 1f;
         float enterFold = phase == "enter" ? (1f - enterT) : 0f;
+        float enterBack = 1f + 2.4f * MathF.Pow(enterT - 1f, 3f) + 1.4f * MathF.Pow(enterT - 1f, 2f);
+        float enterScale = phase == "enter" ? (0.30f + 0.70f * Math.Clamp(enterBack, 0f, 1.16f)) : 1f;
+        float exitFold = phase == "fadeout" ? Math.Clamp(1f - alpha, 0f, 1f) : 0f;
+        float exitScale = phase == "fadeout"
+            ? (exitFold < 0.24f ? 1f + 0.08f * MathF.Sin(exitFold / 0.24f * MathF.PI) : Math.Max(0.10f, 1f - (exitFold - 0.24f) / 0.76f))
+            : 1f;
+        float sizeScale = sc * enterScale * exitScale;
 
-        float foldFactor = Math.Max(enterFold, finishFold);
-        float perspectiveX = 1.0f - 0.46f * foldFactor + 0.06f * MathF.Cos((float)(animSec * 2.6));
-        float shearX = 0.22f * enterFold - 0.16f * finishFold + 0.045f * MathF.Sin((float)(animSec * 2.1));
-        float rotDeg = -22f * enterFold + 14f * finishFold + (hudState == "live" ? 6f : 8f) * MathF.Sin((float)(animSec * 2.3));
+        // Calm, continuous idle motion with zero discontinuities on long sessions
+        float rollRad = (1.6f * MathF.Sin((float)(animSec * 1.18)) - 18f * enterFold + 16f * exitFold) * (MathF.PI / 180f);
+        float breath = hudState == "rec"
+            ? 0.045f * MathF.Pow(MathF.Max(0f, MathF.Sin((float)(animSec * 4.0))), 3f)
+            : 0.017f * MathF.Sin((float)(animSec * 1.85));
+        // Velocity-damped harmonic spring contribution (area conserved: sx = 1/sy)
+        float springOffset = (_jellyScale - 1f) * 0.30f;
+        float wob = springAge < 1.2f ? Math.Clamp(_springImpulse * 0.22f * MathF.Exp(-4.6f * springAge) * MathF.Sin(12.5f * springAge), -0.07f, 0.07f) : 0f;
+        float sy = Math.Clamp(1f + breath + wob + springOffset, 0.86f, 1.14f);
+        float sx = Math.Clamp(1f / sy, 0.86f, 1.14f);
 
-        float liveBreath = hudState == "live"
-            ? 0.055f * MathF.Sin((float)(animSec * 4.2))
-            : 0.022f * MathF.Sin((float)(animSec * 3.0));
-        float sy = Math.Clamp(1f + springImpulse * MathF.Exp(-5.2f * springAge) * MathF.Cos(22f * springAge) + liveBreath, 0.78f, 1.28f);
-        float sx = (1f / sy) * perspectiveX;
+        float enterYaw = enterFold * 0.78f;
+        float yaw = _tiltYaw + enterYaw;
+        float pitch = _tiltPitch;
+        float morphNorm = -1f;
+        if (morphT >= 0.0 && _morphFrom != null)
+        {
+            morphNorm = Math.Clamp((float)(morphT / MorphDurationSec), 0f, 1f);
+            float mid = MathF.Sin(morphNorm * MathF.PI);
+            // Gentle viscous 3D turn & elastic stretch during the true SDF silhouette morph
+            yaw += 0.34f * MathF.Sin(morphNorm * MathF.PI * 2f) * mid;
+            pitch -= 0.16f * mid;
+            sx *= (1f + 0.08f * mid);
+            sy *= (1f - 0.06f * mid);
+            rollRad += 0.10f * MathF.Sin(morphNorm * MathF.PI * 2f) * mid;
+        }
 
-        var savedState = g.Save();
+        Draw3DJellySprite(g, _morphFrom, _renderKey, cx, cy, sizeScale, sx, sy, alpha, morphNorm, yaw, pitch, rollRad, (float)animSec, _specularPhase, _tiltPitch * 1.6f);
+    }
+
+    private void Draw3DJellySprite(
+        Graphics g, string fromKey, string toKey, float cx, float cy, float sizeScale,
+        float sx, float sy, float alpha, float morphNorm, float yawRad, float pitchRad, float rollRad,
+        float animSec, float lightOffX, float lightOffY)
+    {
+        if (toKey == null || !EmbeddedIcons.TryGetValue(toKey, out var toSprite)) return;
+        Bitmap fromSprite = null;
+        if (morphNorm >= 0f && morphNorm < 1f && fromKey != null)
+            EmbeddedIcons.TryGetValue(fromKey, out fromSprite);
+
+        if (_jellyOutBmp == null)
+        {
+            _jellyOutBmp = new Bitmap(JellyOutSize, JellyOutSize, PixelFormat.Format32bppPArgb);
+            _jellyPixelScratch = new byte[JellyOutSize * JellyOutSize * 4];
+        }
+
+        // Dynamic light sweeps automatically during morph or tracks cursor proximity
+        float effLightX = morphNorm >= 0f ? MathF.Sin(morphNorm * MathF.PI * 2f) * 0.9f : lightOffX;
+        Jelly3DRenderer.Render(
+            _jellyOutBmp, _jellyPixelScratch,
+            fromKey, fromSprite,
+            toKey, toSprite,
+            morphNorm,
+            yawRad, pitchRad, rollRad,
+            sizeScale, sx, sy,
+            alpha, animSec,
+            effLightX, lightOffY);
+
+        // Soft shape-following atmospheric glow behind the 3D icon (subtle, keeps focus on the crystal icon)
+        if (IconGlows.TryGetValue(toKey, out var glow))
+        {
+            float gs = IconSize * sizeScale * 1.18f;
+            float ga = Math.Clamp(alpha * (0.16f + 0.05f * MathF.Sin(animSec * 1.8f)), 0f, 1f);
+            using var ia = new ImageAttributes();
+            ia.SetColorMatrix(new ColorMatrix { Matrix33 = ga }, ColorMatrixFlag.Default, ColorAdjustType.Bitmap);
+            g.DrawImage(glow, new Rectangle((int)MathF.Round(cx - gs / 2f), (int)MathF.Round(cy - gs / 2f), (int)MathF.Round(gs), (int)MathF.Round(gs)),
+                0, 0, glow.Width, glow.Height, GraphicsUnit.Pixel, ia);
+        }
+
+        float drawSz = 96f * Math.Clamp(sizeScale, 0.25f, 1.35f);
+        g.InterpolationMode = InterpolationMode.HighQualityBicubic;
+        g.PixelOffsetMode = PixelOffsetMode.HighQuality;
+        g.DrawImage(_jellyOutBmp, new RectangleF(cx - drawSz * 0.5f, cy - drawSz * 0.47f, drawSz, drawSz));
+    }
+
+    private void DrawSpriteWithGlow(Graphics g, string key, float cx, float cy, float size, float alpha,
+        float rotDeg, float sx, float sy, float animSec, float yawRad = 0f, float pitchRad = 0f, float specularPhase = 0f)
+    {
+        if (key == null || !EmbeddedIcons.TryGetValue(key, out var sprite)) return;
+        float effAlpha = Math.Clamp(alpha, 0f, 1f);
+        if (effAlpha < 0.01f) return;
+
+        // 3D foreshortening + diagonal shear derived from interactive tilt angles
+        float cosYaw = Math.Clamp(MathF.Cos(yawRad), 0.36f, 1f);
+        float cosPitch = Math.Clamp(MathF.Cos(pitchRad), 0.42f, 1f);
+        float finalSx = sx * cosYaw;
+        float finalSy = sy * cosPitch;
+        float shearX = Math.Clamp(MathF.Sin(yawRad) * 0.14f, -0.14f, 0.14f);
+        float shearY = Math.Clamp(MathF.Sin(pitchRad) * 0.10f, -0.10f, 0.10f);
+
+        // Soft floating contact shadow underneath (shifts slightly opposite the tilt/light vector)
+        var shSaved = g.Save();
+        float shX = cx - MathF.Sin(yawRad) * 5.5f;
+        float shY = cy + size * 0.42f - MathF.Sin(pitchRad) * 3.0f;
+        float shW = size * 0.62f * cosYaw;
+        float shH = size * 0.18f;
+        using (var shPath = new GraphicsPath())
+        {
+            shPath.AddEllipse(shX - shW * 0.5f, shY - shH * 0.5f, shW, shH);
+            using var shBrush = new PathGradientBrush(shPath)
+            {
+                CenterColor = Color.FromArgb((int)(54 * effAlpha), 0, 0, 0),
+                SurroundColors = new[] { Color.FromArgb(0, 0, 0, 0) }
+            };
+            g.FillPath(shBrush, shPath);
+        }
+        g.Restore(shSaved);
+
+        var saved = g.Save();
         g.TranslateTransform(cx, cy);
         g.RotateTransform(rotDeg);
-        using (var flexMatrix = new Matrix(sx, 0f, shearX, sy, 0f, 0f))
-            g.MultiplyTransform(flexMatrix);
-
-        using var starPath = BuildGeminiStarPath(0f, 0f, r);
-
-        // 1. Official 4-color Google Gemini 3D gradient (vibrant Blue core-right, Red top, Yellow left, Green bottom)
-        Color baseBlue = hudState == "rec"
-            ? Color.FromArgb((int)(255 * alpha), 244, 63, 94)
-            : Color.FromArgb((int)(255 * alpha), 37, 99, 235);
-        using (var baseBrush = new SolidBrush(baseBlue))
-            g.FillPath(baseBrush, starPath);
-
-        g.SetClip(starPath);
-
-        if (hudState != "rec")
+        if (Math.Abs(shearX) > 0.002f || Math.Abs(shearY) > 0.002f)
         {
-            // Vibrant saturated lobes matching @GeminiApp reference frames
-            DrawArmLobe(g, r * 0.25f, r * 0.05f, r * 1.15f, Color.FromArgb((int)(255 * alpha), 59, 130, 246));   // Center-right: Bright Blue
-            DrawArmLobe(g, r * 0.80f, 0f, r * 0.90f, Color.FromArgb((int)(230 * alpha), 96, 165, 250));           // Right tip: Luminous Blue
-            DrawArmLobe(g, 0f, -r * 0.74f, r * 1.05f, Color.FromArgb((int)(255 * alpha), 239, 68, 68));           // Top: Red
-            DrawArmLobe(g, -r * 0.74f, 0f, r * 1.05f, Color.FromArgb((int)(255 * alpha), 250, 204, 21));          // Left: Yellow
-            DrawArmLobe(g, 0f, r * 0.74f, r * 1.05f, Color.FromArgb((int)(255 * alpha), 34, 197, 94));            // Bottom: Green
-            DrawArmLobe(g, -r * 0.35f, r * 0.35f, r * 0.70f, Color.FromArgb((int)(145 * alpha), 74, 222, 128));   // Bottom-left teal-green blend
+            using var shearM = new Matrix(1f, shearY, shearX, 1f, 0f, 0f);
+            g.MultiplyTransform(shearM);
+        }
+        g.ScaleTransform(finalSx, finalSy);
+        g.InterpolationMode = InterpolationMode.HighQualityBicubic;
+        g.PixelOffsetMode = PixelOffsetMode.HighQuality;
+
+        if (IconGlows.TryGetValue(key, out var glow))
+        {
+            float gs = size * 1.18f;
+            float ga = Math.Clamp(effAlpha * (0.22f + 0.06f * MathF.Sin(animSec * 1.8f)), 0f, 1f);
+            using var ia = new ImageAttributes();
+            ia.SetColorMatrix(new ColorMatrix { Matrix33 = ga }, ColorMatrixFlag.Default, ColorAdjustType.Bitmap);
+            g.DrawImage(glow, new Rectangle((int)MathF.Round(-gs / 2f), (int)MathF.Round(-gs / 2f), (int)MathF.Round(gs), (int)MathF.Round(gs)),
+                0, 0, glow.Width, glow.Height, GraphicsUnit.Pixel, ia);
+        }
+
+        // Reuse offscreen scratch canvas to apply alpha-masked dynamic specular glass sheen (zero boxy artifacts)
+        const int scratchSz = 128;
+        if (_scratchSpriteBmp == null)
+            _scratchSpriteBmp = new Bitmap(scratchSz, scratchSz, PixelFormat.Format32bppPArgb);
+        using (var sg = Graphics.FromImage(_scratchSpriteBmp))
+        {
+            sg.Clear(Color.Transparent);
+            sg.InterpolationMode = InterpolationMode.HighQualityBicubic;
+            sg.SmoothingMode = SmoothingMode.HighQuality;
+            sg.CompositingMode = CompositingMode.SourceOver;
+            sg.DrawImage(sprite, 0, 0, scratchSz, scratchSz);
+        }
+
+        // Fast pure-memory diagonal specular sweep strictly masked by each pixel's premultiplied alpha
+        float sheenPos = 0.5f + specularPhase * 0.42f;
+        float tiltBoost = MathF.Min(1f, (MathF.Abs(yawRad) + MathF.Abs(pitchRad)) * 1.4f);
+        float sheenStrength = Math.Clamp(0.20f + 0.24f * tiltBoost, 0.14f, 0.46f);
+        var bmpData = _scratchSpriteBmp.LockBits(new Rectangle(0, 0, scratchSz, scratchSz), ImageLockMode.ReadWrite, PixelFormat.Format32bppPArgb);
+        try
+        {
+            int stride = bmpData.Stride;
+            int totalBytes = Math.Abs(stride) * scratchSz;
+            byte[] pxBuf = new byte[totalBytes];
+            Marshal.Copy(bmpData.Scan0, pxBuf, 0, totalBytes);
+            const float invSz = 1f / scratchSz;
+            for (int y = 0; y < scratchSz; y++)
+            {
+                int row = y * stride;
+                float yn = y * invSz * 0.62f;
+                for (int x = 0; x < scratchSz; x++)
+                {
+                    int idx = row + x * 4;
+                    byte a = pxBuf[idx + 3];
+                    if (a == 0) continue;
+                    float diag = (x * invSz * 0.78f + yn) - sheenPos;
+                    // Gaussian softbox ribbon + subtle top-left Fresnel lift
+                    float band = MathF.Exp(-(diag * diag) * 26f) * sheenStrength;
+                    float fresnel = (x < 40 && y < 40) ? (1f - (x + y) / 80f) * 0.08f : 0f;
+                    float add = (band + fresnel) * a;
+                    if (add < 0.5f) continue;
+                    int b = pxBuf[idx] + (int)(add * 1.00f);
+                    int gVal = pxBuf[idx + 1] + (int)(add * 0.98f);
+                    int rVal = pxBuf[idx + 2] + (int)(add * 0.96f);
+                    pxBuf[idx] = (byte)(b > a ? a : b);
+                    pxBuf[idx + 1] = (byte)(gVal > a ? a : gVal);
+                    pxBuf[idx + 2] = (byte)(rVal > a ? a : rVal);
+                }
+            }
+            Marshal.Copy(pxBuf, 0, bmpData.Scan0, totalBytes);
+        }
+        finally
+        {
+            _scratchSpriteBmp.UnlockBits(bmpData);
+        }
+
+        var dst = new Rectangle((int)MathF.Round(-size / 2f), (int)MathF.Round(-size / 2f), (int)MathF.Round(size), (int)MathF.Round(size));
+        if (effAlpha < 0.99f)
+        {
+            using var ia = new ImageAttributes();
+            ia.SetColorMatrix(new ColorMatrix { Matrix33 = effAlpha }, ColorMatrixFlag.Default, ColorAdjustType.Bitmap);
+            g.DrawImage(_scratchSpriteBmp, dst, 0, 0, scratchSz, scratchSz, GraphicsUnit.Pixel, ia);
         }
         else
         {
-            DrawArmLobe(g, 0f, -r * 0.65f, r * 1.10f, Color.FromArgb((int)(250 * alpha), 251, 113, 133));
-            DrawArmLobe(g, 0f, r * 0.65f, r * 1.10f, Color.FromArgb((int)(240 * alpha), 225, 29, 72));
+            g.DrawImage(_scratchSpriteBmp, dst);
+        }
+        g.Restore(saved);
+    }
+
+    // Wobbling iridescent 3D glass cushion blob used between two icons (Blender-style subsurface & softbox gloss).
+    private static void DrawJellyBlob(Graphics g, float size, float alpha, float t)
+    {
+        float r = size * 0.5f;
+        const int n = 48;
+        var pts = new PointF[n];
+        for (int i = 0; i < n; i++)
+        {
+            float a = i * MathF.PI * 2f / n;
+            float rr = r * (1f + 0.11f * MathF.Sin(3f * a + t * 11f) + 0.06f * MathF.Sin(5f * a - t * 15f) + 0.03f * MathF.Cos(2f * a + t * 7f));
+            pts[i] = new PointF(MathF.Cos(a) * rr, MathF.Sin(a) * rr * 0.92f);
+        }
+        using var path = new GraphicsPath();
+        path.AddClosedCurve(pts, 0.5f);
+        int A(int v) => Math.Clamp((int)(v * alpha), 0, 255);
+
+        // Soft outer subsurface aura
+        using (var aura = new PathGradientBrush(path)
+        {
+            CenterColor = Color.FromArgb(A(60), 139, 92, 246),
+            SurroundColors = new[] { Color.FromArgb(0, 59, 130, 246) }
+        })
+        {
+            var auraState = g.Save();
+            g.ScaleTransform(1.26f, 1.26f);
+            g.FillPath(aura, path);
+            g.Restore(auraState);
         }
 
-        // 2. 3D volume shading: subtle deep shadow on far right/bottom-right + glossy core sheen
-        using (var depthBrush = new LinearGradientBrush(
-            new RectangleF(-r, -r, r * 2f, r * 2f),
-            Color.FromArgb((int)(45 * alpha), 255, 255, 255),
-            Color.FromArgb((int)(75 * alpha), 15, 23, 42),
-            35f))
+        // Core iridescent multi-stop glass fill
+        using (var br = new LinearGradientBrush(new RectangleF(-r, -r, r * 2f, r * 2f), Color.White, Color.White, 35f + t * 120f))
         {
-            g.FillPath(depthBrush, starPath);
-        }
-
-        // 3. Signature @GeminiApp glossy curved specular ribbons along top-left & bottom-left concave curves
-        float sheenShift = 0.08f * MathF.Sin((float)(animSec * 2.5));
-        using (var specPen1 = new Pen(Color.FromArgb((int)(210 * alpha), 255, 255, 255), 2.1f)
-        { StartCap = LineCap.Round, EndCap = LineCap.Round })
-        {
-            // Top-left glossy highlight curve (from top tip down-left to left tip)
-            g.DrawBezier(specPen1,
-                -r * 0.04f, -r * 0.88f,
-                -r * (0.24f + sheenShift), -r * 0.34f,
-                -r * 0.34f, -r * (0.24f + sheenShift),
-                -r * 0.86f, -r * 0.04f);
-
-            // Bottom-left glossy highlight curve
-            using var specPen2 = new Pen(Color.FromArgb((int)(165 * alpha), 255, 255, 255), 1.6f)
-            { StartCap = LineCap.Round, EndCap = LineCap.Round };
-            g.DrawBezier(specPen2,
-                -r * 0.82f, r * 0.06f,
-                -r * 0.32f, r * 0.24f,
-                -r * 0.24f, r * 0.34f,
-                -r * 0.03f, r * 0.84f);
-        }
-
-        // Soft glossy highlight bubble on upper-left face
-        using (var glossPath = new GraphicsPath())
-        {
-            glossPath.AddEllipse(-r * 0.58f, -r * 0.62f, r * 0.72f, r * 0.52f);
-            using var glossBrush = new PathGradientBrush(glossPath)
+            br.InterpolationColors = new ColorBlend(5)
             {
-                CenterColor = Color.FromArgb((int)(95 * alpha), 255, 255, 255),
-                SurroundColors = new[] { Color.FromArgb(0, 255, 255, 255) }
+                Positions = new[] { 0f, 0.26f, 0.50f, 0.74f, 1f },
+                Colors = new[]
+                {
+                    Color.FromArgb(A(250), 59, 130, 246),
+                    Color.FromArgb(A(250), 139, 92, 246),
+                    Color.FromArgb(A(250), 236, 72, 153),
+                    Color.FromArgb(A(250), 251, 146, 60),
+                    Color.FromArgb(A(250), 34, 211, 238),
+                },
             };
-            g.FillPath(glossBrush, glossPath);
+            g.FillPath(br, path);
         }
 
-        g.ResetClip();
-
-        // 4. Subtle crisp 3D edge bevel
-        using (var rimPen = new Pen(Color.FromArgb((int)(115 * alpha), 255, 255, 255), 0.95f))
-            g.DrawPath(rimPen, starPath);
-
-        g.Restore(savedState);
-    }
-
-    private static void DrawArmLobe(Graphics g, float lx, float ly, float rad, Color c)
-    {
-        using var p = new GraphicsPath();
-        p.AddEllipse(lx - rad, ly - rad, rad * 2f, rad * 2f);
-        using var pgb = new PathGradientBrush(p)
+        // Primary curved studio softbox highlight (upper-left)
+        using (var gloss = new GraphicsPath())
         {
-            CenterPoint = new PointF(lx, ly),
-            CenterColor = c,
-            SurroundColors = new[] { Color.FromArgb(0, c.R, c.G, c.B) }
-        };
-        g.FillPath(pgb, p);
+            gloss.AddEllipse(-r * 0.64f, -r * 0.72f, r * 0.86f, r * 0.44f);
+            using var gb = new SolidBrush(Color.FromArgb(A(170), 255, 255, 255));
+            g.FillPath(gb, gloss);
+        }
+        // Secondary bottom-right bounce specular
+        using (var bounceGloss = new GraphicsPath())
+        {
+            bounceGloss.AddEllipse(r * 0.08f, r * 0.30f, r * 0.46f, r * 0.22f);
+            using var bb = new SolidBrush(Color.FromArgb(A(92), 210, 240, 255));
+            g.FillPath(bb, bounceGloss);
+        }
+        using var rim = new Pen(Color.FromArgb(A(125), 255, 255, 255), 1.35f);
+        g.DrawPath(rim, path);
     }
 
-    private static GraphicsPath BuildGeminiStarPath(float cx, float cy, float r)
+    private static void DrawMiniGeminiStar(Graphics g, float cx, float cy, float r, float rotDeg, float alpha, float animSec, bool emeraldMode, bool errorMode)
     {
-        // Rounded bulbous tips + deep concave jelly curves matching official @GeminiApp 3D star
-        float t = r * 0.095f; // rounded tip half-width
-        float c = r * 0.27f;  // concave waist control factor
-        var p = new GraphicsPath();
+        var saved = g.Save();
+        g.TranslateTransform(cx, cy);
+        g.RotateTransform(rotDeg);
+        g.SmoothingMode = SmoothingMode.AntiAlias;
 
-        // Top rounded tip -> right concave -> right rounded tip
-        p.AddBezier(cx - t, cy - r * 0.93f, cx, cy - r * 1.03f, cx, cy - r * 1.03f, cx + t, cy - r * 0.93f);
-        p.AddBezier(cx + t, cy - r * 0.93f, cx + c, cy - c, cx + c, cy - c, cx + r * 0.93f, cy - t);
+        // Smooth 4-point Gemini sparkle path
+        using var starPath = new GraphicsPath();
+        const float k = 0.24f;
+        var pts = new[]
+        {
+            new PointF(0f, -r),
+            new PointF(r * k, -r * k),
+            new PointF(r, 0f),
+            new PointF(r * k, r * k),
+            new PointF(0f, r),
+            new PointF(-r * k, r * k),
+            new PointF(-r, 0f),
+            new PointF(-r * k, -r * k),
+        };
+        starPath.AddClosedCurve(pts, 0.22f);
 
-        // Right rounded tip -> bottom concave -> bottom rounded tip
-        p.AddBezier(cx + r * 0.93f, cy - t, cx + r * 1.03f, cy, cx + r * 1.03f, cy, cx + r * 0.93f, cy + t);
-        p.AddBezier(cx + r * 0.93f, cy + t, cx + c, cy + c, cx + c, cy + c, cx + t, cy + r * 0.93f);
-
-        // Bottom rounded tip -> left concave -> left rounded tip
-        p.AddBezier(cx + t, cy + r * 0.93f, cx, cy + r * 1.03f, cx, cy + r * 1.03f, cx - t, cy + r * 0.93f);
-        p.AddBezier(cx - t, cy + r * 0.93f, cx - c, cy + c, cx - c, cy + c, cx - r * 0.93f, cy + t);
-
-        // Left rounded tip -> top concave -> top rounded tip
-        p.AddBezier(cx - r * 0.93f, cy + t, cx - r * 1.03f, cy, cx - r * 1.03f, cy, cx - r * 0.93f, cy - t);
-        p.AddBezier(cx - r * 0.93f, cy - t, cx - c, cy - c, cx - c, cy - c, cx - t, cy - r * 0.93f);
-
-        p.CloseFigure();
-        return p;
+        int A(int v) => Math.Clamp((int)(v * alpha), 0, 255);
+        if (emeraldMode)
+        {
+            using var br = new LinearGradientBrush(new RectangleF(-r, -r, r * 2f, r * 2f),
+                Color.FromArgb(A(255), 52, 211, 153), Color.FromArgb(A(255), 16, 185, 129), 45f);
+            g.FillPath(br, starPath);
+        }
+        else if (errorMode)
+        {
+            using var br = new LinearGradientBrush(new RectangleF(-r, -r, r * 2f, r * 2f),
+                Color.FromArgb(A(255), 251, 113, 133), Color.FromArgb(A(255), 244, 63, 94), 45f);
+            g.FillPath(br, starPath);
+        }
+        else
+        {
+            // Slowly cycling smooth rainbow Gemini gradient
+            float hShift = animSec * 0.9f;
+            static Color HsvColor(float hDeg, float s, float v, int a)
+            {
+                float h = ((hDeg % 360f) + 360f) % 360f;
+                float c = v * s;
+                float x = c * (1f - MathF.Abs(((h / 60f) % 2f) - 1f));
+                float m = v - c;
+                float rr = 0f, gg = 0f, bb = 0f;
+                if (h < 60f) { rr = c; gg = x; }
+                else if (h < 120f) { rr = x; gg = c; }
+                else if (h < 180f) { gg = c; bb = x; }
+                else if (h < 240f) { gg = x; bb = c; }
+                else if (h < 300f) { rr = x; bb = c; }
+                else { rr = c; bb = x; }
+                return Color.FromArgb(a, (int)((rr + m) * 255f), (int)((gg + m) * 255f), (int)((bb + m) * 255f));
+            }
+            float baseHue = (hShift * 55f) % 360f;
+            using var glowB = new SolidBrush(HsvColor(baseHue + 40f, 0.78f, 1.0f, A(58)));
+            g.FillEllipse(glowB, -r * 1.4f, -r * 1.4f, r * 2.8f, r * 2.8f);
+            using var br = new LinearGradientBrush(new RectangleF(-r, -r, r * 2f, r * 2f), Color.White, Color.White, (hShift * 70f) % 360f);
+            br.InterpolationColors = new ColorBlend(4)
+            {
+                Positions = new[] { 0f, 0.33f, 0.66f, 1f },
+                Colors = new[]
+                {
+                    HsvColor(baseHue, 0.80f, 1.0f, A(255)),
+                    HsvColor(baseHue + 65f, 0.82f, 1.0f, A(255)),
+                    HsvColor(baseHue + 145f, 0.78f, 1.0f, A(255)),
+                    HsvColor(baseHue + 230f, 0.80f, 1.0f, A(255)),
+                },
+            };
+            g.FillPath(br, starPath);
+        }
+        g.Restore(saved);
     }
 
     private static GraphicsPath RoundedRect(float x, float y, float w, float h, float r)
@@ -927,7 +1821,10 @@ internal sealed class SkydiveHudWindow : IDisposable
         {
             void CleanupOnUi()
             {
+                try { StopLoopSound(); HudAudioMixer.Shutdown(); } catch { }
                 try { _animTimer?.Stop(); _animTimer?.Dispose(); } catch { }
+                try { _scratchSpriteBmp?.Dispose(); _scratchSpriteBmp = null; } catch { }
+                try { _jellyOutBmp?.Dispose(); _jellyOutBmp = null; } catch { }
                 try { ClearImmediate(); } catch { }
                 if (_hwnd != IntPtr.Zero) { Win32.DestroyWindow(_hwnd); _hwnd = IntPtr.Zero; }
                 try { SWF.Application.ExitThread(); } catch { }

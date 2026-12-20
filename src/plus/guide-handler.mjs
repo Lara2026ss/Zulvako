@@ -16,6 +16,7 @@ import { getSnippetsDir } from "./snippet-store.mjs";
 import { cleanStaleTempArtifacts } from "./temp-gc.mjs";
 import { CLOUDFLARE_TOOL_NAMES, COMPACT_TOOL_NAMES } from "./domain-specs.mjs";
 import { RECIPES } from "./recipes.mjs";
+import { detectPwsh } from "../../host/src/domains/shell-session.mjs";
 
 const execFileAsync = promisify(execFile);
 
@@ -227,11 +228,18 @@ export default {
         return { available: false, error: err.code || err.message };
       }
     };
-    const [python, ffmpeg, git] = await Promise.all([
+    const [python, ffmpeg, git, ytdlpRaw] = await Promise.all([
       checkBin("python", ["--version"]),
       checkBin("ffmpeg", ["-version"]),
       checkBin("git", ["--version"]),
+      checkBin("yt-dlp", ["--version"]),
     ]);
+    let ytDlp = ytdlpRaw;
+    if (!ytDlp.available && python.available) {
+      const pyYt = await checkBin("python", ["-m", "yt_dlp", "--version"]);
+      if (pyYt.available) ytDlp = { ...pyYt, via: "python -m yt_dlp" };
+    }
+    const pwsh = detectPwsh();
     let blenderInfo = await checkBin("blender", ["--version"]);
     if ((!blenderInfo.available || !blenderInfo.version) && typeof plusKernel.studioKernel.blender?.findExecutable === "function") {
       const foundObj = plusKernel.studioKernel.blender.findExecutable();
@@ -303,6 +311,10 @@ export default {
           python,
           ffmpeg,
           git,
+          yt_dlp: ytDlp,
+          pwsh: pwsh.available
+            ? { available: true, version: pwsh.version, path: pwsh.path }
+            : { available: false, fallback: "powershell.exe 5.1" },
           blender: blenderInfo,
           remotion: { available: remotionInstalled, chromium_headless_ready: chromiumReady },
         },
