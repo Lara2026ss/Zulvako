@@ -1,5 +1,18 @@
 # Changelog
 
+## [9.9.1] - 2026-12-20
+### Added
+- **Blender 5.3.1 3D Icon Factory (`services/pulse-x-service/Assets/3d-icons/build_3d_icons.py`, `Assets/icons3d/`):** generates 15 genuine 3D RGBA icons (`96×96` transparent PNG, `103.5 KB` total, well under the `3 MB` cap): `gemini_star`, `antigravity`, `terminal`, `code`, `browser`, `files`, `video`, `blender_3d`, `vision_camera`, `search`, `security_shield`, `audio_music`, `docs`, `roblox`, `settings`. Embedded in `ZalvryxPulseX.csproj`.
+- **Real-Time 3D Gemini Star & Fluid 3D Morphs (`Overlay/Hud3DIconRenderer.cs`):** renders the concave beveled 4-point Google Gemini star with live Yaw/Pitch rotation, Google 4-color gradient (`#4285F4` / `#24C1E0` / `#9B72CB` / `#D96570`), specular highlight, elastic spring spawn, Y-axis 3D flip morphing (`Gemini -> Task`), and exact inverse 3D detransform (`Task -> Gemini`).
+- **Modern Task-Adaptive Pill & Drawer (`Overlay/HudLayoutEngine.cs`, `Overlay/HudPillRenderer.cs`):** translucent obsidian pill with task-adaptive glowing border, origin badge (`Gemini` / `AGY`), `ESC` chip, spring width/height transitions, and click-to-toggle drawer (`gemini_app` thoughts vs `antigravity` steps).
+- **7 New Task-Adaptive Synthesized SFX (`Assets/sounds/`):** `sfx_blender_3d`, `sfx_video`, `sfx_security`, `sfx_audio`, `sfx_roblox`, `sfx_search`, `sfx_settings` (57 total WAVs, all soft harmonic FFmpeg synthesis with zero clipping or harsh tones).
+- **Tests (`tests/v991-hud3d.test.mjs`):** verifies 15 3D icons (`<= 3 MB`, real PNG RGBA alpha), 57 SFX inventory, C# modularization line counts (`SkydiveHudWindow.cs < 700`), and live `ZalvryxPulseX.exe v9.9.1` `/health` check.
+
+### Changed
+- **Deep C# Modularization (`services/pulse-x-service/`):**
+  - `SkydiveHudWindow.cs`: reduced from **2,057 lines → ~560 lines** (extracted `HudLayoutEngine.cs`, `Hud3DIconRenderer.cs`, `HudPillRenderer.cs`, `HudStateMachine.cs`).
+  - `BackgroundDispatcher.cs`: reduced from **1,992 lines → 225 lines** (extracted `BackgroundDispatcher.Input.cs`, `BackgroundDispatcher.Burst.cs` alongside `BackgroundDispatcher.Cursor.cs`).
+
 ## [9.9.0] - 2026-12-20
 ### Added
 - **Universal Bug Flight Recorder & Structured Diagnostics (`src/plus/diagnostics.mjs`):** ring buffer (last 50 failures and slow traces >= 250 ms, always redacted via `redactData()`), consistent `trace_id` / `error_code` / `hint` / `closest_actions` / `zod_issues`, exposed via `Guide.diagnostics`, `Guide.last_errors`, `debug.diagnostics()`, `debug.trace(id)`, and `sys.lastErrors()`.

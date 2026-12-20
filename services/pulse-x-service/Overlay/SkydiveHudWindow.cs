@@ -6,7 +6,6 @@ using System.Drawing.Drawing2D;
 using System.Drawing.Imaging;
 using System.Drawing.Text;
 using System.IO;
-using System.Media;
 using System.Reflection;
 using System.Runtime.InteropServices;
 using System.Threading;
@@ -15,14 +14,19 @@ using ZalvryxPulseX.Native;
 
 namespace ZalvryxPulseX.Overlay;
 
+/// <summary>
+/// Pulse X 3D Gemini Agent HUD (Win32 layered window, WS_EX_NOACTIVATE + WDA_EXCLUDEFROMCAPTURE).
+/// Modularized in v9.9.1: delegates layout to HudLayoutEngine, 3D star/icon morphing to
+/// Hud3DIconRenderer, modern pill/drawer to HudPillRenderer, and polyphonic audio to HudAudioMixer.
+/// Uses 0% CPU when hidden (timer stopped cleanly).
+/// </summary>
 internal sealed partial class SkydiveHudWindow : IDisposable
 {
-    private const int BaseCanvasW = 460;
-    private const int BaseCanvasH = 236;
-    private const float BaseCompactW = 252f;
-    private const float BaseCompactH = 40f;
-    private const float BarTopY = 96f;
     private const uint WM_RUN_UI = Win32.WM_APP + 1;
+    private const double SpawnDurationMs = 520.0;
+    private const double MorphDurationMs = 620.0;
+    private const double DetransformDurationMs = 680.0;
+    private const double FadeoutDurationMs = 360.0;
 
     private IntPtr _hwnd = IntPtr.Zero;
     private Thread _uiThread;
@@ -33,14 +37,13 @@ internal sealed partial class SkydiveHudWindow : IDisposable
     private readonly object _stateLock = new();
     private volatile bool _disposed;
 
-    // Explicit lifecycle state machine:
-    // Hidden -> Spawning -> Active -> MorphingToTarget -> MorphingToGemini -> Collapsing -> Hidden (+ Cancelled / Faulted)
+    // Lifecycle & state
     private HudLifecycleState _lifecycle = HudLifecycleState.Hidden;
-    // Animation phase: idle | enter | thinking | acting | live | rec | hold_expanded | collapse | detransform | fadeout
-    private string _phase = "idle";
+    private string _phase = "idle"; // idle | enter | thinking | acting | live | rec | hold_expanded | detransform | fadeout
     private string _hudState = "idle";
-    private string _iconKind = "gemini";
-    private string _agentSource = "unknown"; // "gemini_app" | "antigravity" | "unknown"
+    private string _iconKind = "gemini_star";
+    private string _prevIconKind = "gemini_star";
+    private string _agentSource = "unknown";
     private string _taskLabel = "Pulse X";
     private string _finishBadge = "Listo";
     private bool _finishOk = true;
@@ -51,245 +54,163 @@ internal sealed partial class SkydiveHudWindow : IDisposable
     private float _pillAlpha = 1f;
     private bool _stayStandbyAfterDone;
     private int _standbyTtlMs = 120000;
-    private bool _detransformSoundPlayed;
-    private bool _despawnSoundPlayed;
     private int _holdMs = 1400;
     private int _stateTtlMs = 0;
-    private const double DetransformDurationMs = 720.0;
-    private const double FadeoutDurationMs = 420.0;
-    private List<HudStepEntry> _steps = new();
-    private readonly List<HudStepEntry> _remoteActivityLog = new();
     private bool _drawerOpen;
     private bool _wasLmbDown;
-    private DateTime _lastIconClickUtc = DateTime.MinValue;
-    private RectangleF _lastPillBounds;
+    private bool _isHovered;
+    private bool _detransformSoundPlayed;
+    private bool _despawnSoundPlayed;
+
+    private List<HudStepEntry> _steps = new();
+    private readonly List<HudStepEntry> _remoteActivityLog = new();
     private DateTime _taskStartUtc;
     private DateTime _phaseStartUtc;
     private DateTime _animOriginUtc;
-    private DateTime _springUtc;
-    private DateTime _iconFlipUtc;
-    private float _springImpulse = 0.24f;
-    private float _curW = BaseCompactW;
-    private float _curH = BaseCompactH;
+    private DateTime _morphStartUtc;
+    private DateTime _lastIconClickUtc = DateTime.MinValue;
+    private DateTime _lastMorphSfxUtc = DateTime.MinValue;
+    private RectangleF _lastIconHitRect;
+
+    private float _curW = HudLayoutEngine.BaseCompactW;
+    private float _curH = HudLayoutEngine.BaseCompactH;
     private float _curAlpha = 0f;
     private float _dpiScale = 1.0f;
     private int _originX;
     private int _originY;
+    private bool _displayAffinityApplied;
 
-    private static readonly Dictionary<string, Bitmap> EmbeddedIcons = LoadEmbeddedIcons();
-
-    private static Dictionary<string, Bitmap> LoadEmbeddedIcons()
-    {
-        var map = new Dictionary<string, Bitmap>(StringComparer.OrdinalIgnoreCase);
-        try
-        {
-            var asm = Assembly.GetExecutingAssembly();
-            foreach (string resName in asm.GetManifestResourceNames())
-            {
-                if (!resName.EndsWith(".png", StringComparison.OrdinalIgnoreCase)) continue;
-                string key = Path.GetFileNameWithoutExtension(resName);
-                int lastDot = key.LastIndexOf('.');
-                if (lastDot >= 0) key = key[(lastDot + 1)..];
-                using var stream = asm.GetManifestResourceStream(resName);
-                if (stream != null)
-                {
-                    using var raw = new Bitmap(stream);
-                    map[key] = NormalizeSpriteCanvas(raw);
-                }
-            }
-        }
-        catch { }
-        return map;
-    }
-
-    private static Bitmap NormalizeSpriteCanvas(Bitmap src)
-    {
-        int w = src.Width;
-        int h = src.Height;
-        int minX = w, minY = h, maxX = -1, maxY = -1;
-        var data = src.LockBits(new Rectangle(0, 0, w, h), ImageLockMode.ReadOnly, PixelFormat.Format32bppArgb);
-        try
-        {
-            int stride = Math.Abs(data.Stride);
-            byte[] buf = new byte[stride * h];
-            Marshal.Copy(data.Scan0, buf, 0, buf.Length);
-            for (int y = 0; y < h; y++)
-            {
-                int row = y * stride;
-                for (int x = 0; x < w; x++)
-                {
-                    if (buf[row + x * 4 + 3] > 8)
-                    {
-                        if (x < minX) minX = x;
-                        if (y < minY) minY = y;
-                        if (x > maxX) maxX = x;
-                        if (y > maxY) maxY = y;
-                    }
-                }
-            }
-        }
-        finally
-        {
-            src.UnlockBits(data);
-        }
-        if (maxX < minX || maxY < minY) return new Bitmap(src);
-
-        int bw = maxX - minX + 1;
-        int bh = maxY - minY + 1;
-        int targetSize = Math.Max(w, h);
-        float pad = targetSize * 0.08f; // 8% safe margin on every side so glow/edges never clip
-        float maxDraw = targetSize - pad * 2f;
-        float scale = Math.Min(maxDraw / bw, maxDraw / bh);
-        int dw = Math.Max(1, (int)Math.Round(bw * scale));
-        int dh = Math.Max(1, (int)Math.Round(bh * scale));
-
-        var norm = new Bitmap(targetSize, targetSize, PixelFormat.Format32bppArgb);
-        using (var g = Graphics.FromImage(norm))
-        {
-            g.Clear(Color.Transparent);
-            g.InterpolationMode = InterpolationMode.HighQualityBicubic;
-            g.PixelOffsetMode = PixelOffsetMode.HighQuality;
-            g.SmoothingMode = SmoothingMode.HighQuality;
-            g.DrawImage(src, new Rectangle((targetSize - dw) / 2, (targetSize - dh) / 2, dw, dh),
-                new Rectangle(minX, minY, bw, bh), GraphicsUnit.Pixel);
-        }
-        return norm;
-    }
-
-    public bool DisplayAffinityApplied { get; private set; }
-    // Standby/idle/fadeout from remote Gemini App MUST NOT block Antigravity local activity!
-    public bool IsBusyWithRemote => _isRemote && _phase is "enter" or "thinking" or "acting" or "rec" or "hold_expanded" or "collapse";
-    public bool IsRecording => _recordingActive;
+    public bool DisplayAffinityApplied => _displayAffinityApplied;
+    public bool IsRecording { get { lock (_stateLock) return _recordingActive; } }
+    public bool IsBusyWithRemote { get { lock (_stateLock) return _isRemote && _phase != "idle"; } }
 
     public void EnsureStarted()
     {
         if (_disposed || _hwnd != IntPtr.Zero) return;
-        _uiThread = new Thread(RunMessageLoop) { IsBackground = true };
+        HudAssets.EnsureAudioInit();
+        _uiThread = new Thread(RunMessageLoop)
+        {
+            IsBackground = true,
+            Name = "ZalvryxHud3DSTA"
+        };
         _uiThread.SetApartmentState(ApartmentState.STA);
         _uiThread.Start();
-        _ready.Wait(1500);
+        _ready.Wait(3000);
     }
+
+    private static void PlaySfx(string key, float volume = 0.65f, int cooldownMs = 140) => HudAssets.PlaySfx(key, volume, cooldownMs);
+    private static void PlayMorphSfx(bool inverse) => HudAssets.PlayMorphSfx(inverse);
 
     private void RunMessageLoop()
     {
-        _wndProcDelegate = (hWnd, msg, wParam, lParam) =>
+        try
         {
-            if (msg == WM_RUN_UI)
+            _wndProcDelegate = WndProc;
+            var wc = new Win32.WNDCLASSEX
             {
-                DrainUiQueue();
-                return IntPtr.Zero;
+                cbSize = (uint)Marshal.SizeOf<Win32.WNDCLASSEX>(),
+                lpfnWndProc = Marshal.GetFunctionPointerForDelegate(_wndProcDelegate),
+                hInstance = Win32.GetModuleHandle(null),
+                lpszClassName = $"ZalvryxHud3D_{Guid.NewGuid():N}",
+            };
+            Win32.RegisterClassEx(ref wc);
+
+            uint exStyle = Win32.WS_EX_LAYERED | Win32.WS_EX_TOPMOST | Win32.WS_EX_TOOLWINDOW | Win32.WS_EX_NOACTIVATE | Win32.WS_EX_TRANSPARENT;
+            _hwnd = Win32.CreateWindowEx(exStyle, wc.lpszClassName, "Zalvryx Pulse X HUD",
+                Win32.WS_POPUP, 0, 0, HudLayoutEngine.BaseCanvasW, HudLayoutEngine.BaseCanvasH,
+                IntPtr.Zero, IntPtr.Zero, wc.hInstance, IntPtr.Zero);
+
+            if (_hwnd != IntPtr.Zero)
+            {
+                // Keep HUD completely invisible to screenshots/screen capture (anti-feedback)
+                _displayAffinityApplied = Win32.SetWindowDisplayAffinity(_hwnd, Win32.WDA_EXCLUDEFROMCAPTURE);
+                ResolveTargetMonitor(IntPtr.Zero);
             }
-            return Win32.DefWindowProc(hWnd, msg, wParam, lParam);
-        };
-        string cls = "ZalvryxPulseXIsland_" + Environment.ProcessId;
-        var wcx = new Win32.WNDCLASSEX
+
+            _animTimer = new SWF.Timer { Interval = 18 }; // ~55 FPS only while visible
+            _animTimer.Tick += (_, _) => OnTick();
+        }
+        catch { }
+        finally
         {
-            cbSize = (uint)Marshal.SizeOf<Win32.WNDCLASSEX>(),
-            lpfnWndProc = Marshal.GetFunctionPointerForDelegate(_wndProcDelegate),
-            hInstance = Win32.GetModuleHandle(null),
-            lpszClassName = cls
-        };
-        Win32.RegisterClassEx(ref wcx);
-
-        ResolveTargetMonitor(IntPtr.Zero);
-        int physW = (int)Math.Ceiling(BaseCanvasW * _dpiScale);
-        int physH = (int)Math.Ceiling(BaseCanvasH * _dpiScale);
-
-        uint exStyle = Win32.WS_EX_LAYERED | Win32.WS_EX_TRANSPARENT | Win32.WS_EX_TOPMOST | Win32.WS_EX_NOACTIVATE | Win32.WS_EX_TOOLWINDOW;
-        _hwnd = Win32.CreateWindowEx(
-            exStyle, cls, "Pulse X Dynamic Island",
-            Win32.WS_POPUP | Win32.WS_VISIBLE,
-            _originX, _originY, physW, physH,
-            IntPtr.Zero, IntPtr.Zero, wcx.hInstance, IntPtr.Zero);
+            _ready.Set();
+        }
 
         if (_hwnd != IntPtr.Zero)
         {
-            DisplayAffinityApplied = Win32.SetWindowDisplayAffinity(_hwnd, Win32.WDA_EXCLUDEFROMCAPTURE);
-            Win32.ShowWindow(_hwnd, Win32.SW_SHOWNOACTIVATE);
+            SWF.Application.Run();
         }
+    }
 
-        _animTimer = new SWF.Timer { Interval = 16 }; // ~60 FPS only while visible
-        _animTimer.Tick += (_, _) => OnTick();
-
-        _ready.Set();
-        DrainUiQueue();
-        SWF.Application.Run();
+    private IntPtr WndProc(IntPtr hWnd, uint msg, IntPtr wParam, IntPtr lParam)
+    {
+        if (msg == WM_RUN_UI)
+        {
+            DrainUiQueue();
+            return IntPtr.Zero;
+        }
+        return Win32.DefWindowProc(hWnd, msg, wParam, lParam);
     }
 
     private void ResolveTargetMonitor(IntPtr targetHwnd)
     {
         try
         {
-            IntPtr hwnd = targetHwnd != IntPtr.Zero ? targetHwnd : Win32.GetForegroundWindow();
-            IntPtr hMon = hwnd != IntPtr.Zero
-                ? Win32.MonitorFromWindow(hwnd, Win32.MONITOR_DEFAULTTONEAREST)
-                : Win32.MonitorFromWindow(IntPtr.Zero, Win32.MONITOR_DEFAULTTOPRIMARY);
-
-            var mi = new Win32.MONITORINFOEX { cbSize = (uint)Marshal.SizeOf<Win32.MONITORINFOEX>() };
-            if (hMon != IntPtr.Zero && Win32.GetMonitorInfo(hMon, ref mi))
+            var screen = targetHwnd != IntPtr.Zero ? SWF.Screen.FromHandle(targetHwnd) : SWF.Screen.PrimaryScreen;
+            var wa = screen.WorkingArea;
+            _dpiScale = 1.0f;
+            try
             {
-                float scale = 1.0f;
-                try
-                {
-                    if (Win32.GetDpiForMonitor(hMon, Win32.MDT_EFFECTIVE_DPI, out uint dpiX, out _) == 0 && dpiX >= 96)
-                        scale = Math.Clamp(dpiX / 96.0f, 1.0f, 3.0f);
-                }
-                catch { }
-                _dpiScale = scale;
-                int physW = (int)Math.Ceiling(BaseCanvasW * scale);
-                _originX = mi.rcWork.left + (mi.rcWork.Width - physW) / 2;
-                _originY = mi.rcWork.top + (int)Math.Round(6 * scale);
-                return;
+                uint dpi = Win32.GetDpiForWindow(targetHwnd != IntPtr.Zero ? targetHwnd : _hwnd);
+                if (dpi >= 96) _dpiScale = Math.Clamp(dpi / 96f, 1.0f, 2.0f);
             }
+            catch { }
+            int cw = (int)(HudLayoutEngine.BaseCanvasW * _dpiScale);
+            var pos = HudLayoutEngine.ClampTopCenterToWorkArea(wa, cw, (int)(8 * _dpiScale));
+            _originX = pos.X;
+            _originY = pos.Y;
         }
         catch { }
-
-        var wa = SWF.Screen.PrimaryScreen?.WorkingArea ?? new Rectangle(0, 0, 1920, 1080);
-        _dpiScale = 1.0f;
-        _originX = wa.Left + (wa.Width - BaseCanvasW) / 2;
-        _originY = wa.Top + 6;
     }
 
     private void DrainUiQueue()
     {
-        while (_uiQueue.TryDequeue(out var action))
+        while (_uiQueue.TryDequeue(out var a))
         {
-            try { action(); } catch { }
+            try { a(); } catch { }
         }
     }
 
     private void InvokeUi(Action a)
     {
         if (_disposed || _hwnd == IntPtr.Zero) return;
-        try
+        _uiQueue.Enqueue(a);
+        Win32.PostMessage(_hwnd, WM_RUN_UI, IntPtr.Zero, IntPtr.Zero);
+    }
+
+    private string BaseAgentKey(bool isRemote) =>
+        isRemote ? "gemini_star" : (string.Equals(_agentSource, "antigravity", StringComparison.OrdinalIgnoreCase) ? "antigravity" : "gemini_star");
+
+    private void StartIconMorph(string nextKey, DateTime now, bool playIconSound = true)
+    {
+        string target = string.IsNullOrWhiteSpace(nextKey) ? BaseAgentKey(_isRemote) : Hud3DIconRenderer.Resolve3DKey(nextKey);
+        if (string.Equals(_iconKind, target, StringComparison.OrdinalIgnoreCase)) return;
+
+        bool returningToGemini = Hud3DIconRenderer.IsGeminiStarKey(target);
+        _prevIconKind = _iconKind;
+        _iconKind = target;
+        _morphStartUtc = now;
+        _lifecycle = returningToGemini ? HudLifecycleState.MorphingToGemini : HudLifecycleState.MorphingToTarget;
+
+        if ((now - _lastMorphSfxUtc).TotalMilliseconds >= 160)
         {
-            if (Thread.CurrentThread == _uiThread)
+            _lastMorphSfxUtc = now;
+            PlayMorphSfx(returningToGemini);
+            if (playIconSound && !returningToGemini)
             {
-                lock (_stateLock) { a(); }
-                return;
+                PlaySfx(HudLayoutEngine.MapIconToSoundKey(target), 0.56f, 160);
             }
-            _uiQueue.Enqueue(() =>
-            {
-                if (_disposed) return;
-                lock (_stateLock) { a(); }
-            });
-            Win32.PostMessage(_hwnd, WM_RUN_UI, IntPtr.Zero, IntPtr.Zero);
         }
-        catch { }
-    }
-
-    private static int ResolveHoldMs(int? overrideMs)
-    {
-        if (overrideMs.HasValue) return Math.Clamp(overrideMs.Value, 200, 15000);
-        string raw = (Environment.GetEnvironmentVariable("ZALVRYX_PULSE_HUD_HOLD_MS") ?? "").Trim();
-        if (int.TryParse(raw, out int envVal)) return Math.Clamp(envVal, 200, 15000);
-        return 1600;
-    }
-
-    private static string TruncateLabel(string label, int max = 26)
-    {
-        string clean = string.IsNullOrWhiteSpace(label) ? "Pulse X" : label.Trim();
-        return clean.Length > max ? clean[..(max - 1)] + "…" : clean;
     }
 
     public void StartTask(string taskLabel) => BeginTask(taskLabel, false, IntPtr.Zero);
@@ -299,37 +220,33 @@ internal sealed partial class SkydiveHudWindow : IDisposable
         EnsureStarted();
         InvokeUi(() =>
         {
-            ResolveTargetMonitor(targetHwnd);
-            _taskLabel = TruncateLabel(taskLabel, 24);
-            _isRemote = isRemote;
-            _pillHidden = false;
-            _stayStandbyAfterDone = isRemote;
-            _iconKind = BaseAgentKey(isRemote);
-            _hudState = "acting";
-            _stateTtlMs = 0;
-            _steps = new List<HudStepEntry>();
-            bool alreadyVisible = _phase is "hold_expanded" or "collapse" or "fadeout" or "acting" or "thinking" or "live" or "standby";
-            var now = DateTime.UtcNow;
-            _taskStartUtc = now;
-            _phaseStartUtc = now;
-            _springUtc = now;
-            _springImpulse = 0.24f;
-            if (alreadyVisible && _curAlpha > 0.25f)
+            lock (_stateLock)
             {
-                _phase = "acting";
-                _curAlpha = 1f;
+                var now = DateTime.UtcNow;
+                bool wasHidden = _phase == "idle";
+                _isRemote = isRemote;
+                _taskLabel = TruncateLabel(taskLabel);
+                _phase = wasHidden ? "enter" : "acting";
+                _hudState = "acting";
+                _lifecycle = wasHidden ? HudLifecycleState.Spawning : HudLifecycleState.Active;
+                _phaseStartUtc = now;
+                if (wasHidden)
+                {
+                    _taskStartUtc = now;
+                    _animOriginUtc = now;
+                    _curAlpha = 0.05f;
+                    _prevIconKind = "gemini_star";
+                    _iconKind = BaseAgentKey(isRemote);
+                    PlaySfx("spawn", 0.58f, 200);
+                }
+                _pillHidden = false;
+                _detransformSoundPlayed = false;
+                _despawnSoundPlayed = false;
+                _stateTtlMs = 180_000;
+                ResolveTargetMonitor(targetHwnd);
+                _animTimer?.Start();
+                Win32.ShowWindow(_hwnd, Win32.SW_SHOWNOACTIVATE);
             }
-            else
-            {
-                _phase = "enter";
-                _geminiVariant = PickGeminiVariant(isRemote);
-                PlayHudSound("spawn");
-                _animOriginUtc = now;
-                _curW = BaseCompactW * 0.88f;
-                _curH = BaseCompactH * 0.88f;
-                _curAlpha = 0f;
-            }
-            _animTimer?.Start();
         });
     }
 
@@ -337,12 +254,10 @@ internal sealed partial class SkydiveHudWindow : IDisposable
     {
         InvokeUi(() =>
         {
-            _steps = steps ?? new List<HudStepEntry>();
-            if (_phase is "enter" or "idle" or "thinking") _phase = "acting";
-            _hudState = "acting";
-            _springUtc = DateTime.UtcNow;
-            _springImpulse = 0.14f;
-            _animTimer?.Start();
+            lock (_stateLock)
+            {
+                _steps = steps ?? new List<HudStepEntry>();
+            }
         });
     }
 
@@ -350,73 +265,185 @@ internal sealed partial class SkydiveHudWindow : IDisposable
     {
         InvokeUi(() =>
         {
-            if (abortedByEsc)
+            lock (_stateLock)
             {
-                _phase = "idle";
-                _hudState = "idle";
-                _curAlpha = 0f;
-                ClearImmediate();
-                _animTimer?.Stop();
-                return;
-            }
-            _finishOk = ok;
-            _finishBadge = ok ? "Listo" : "Error";
-            if (ok) PlayHudSound("done");
-            _hudState = ok ? "done" : "error";
-            _holdMs = ResolveHoldMs(hudHoldMs);
-            var now = DateTime.UtcNow;
-            _springUtc = now;
-            _springImpulse = ok ? 0.20f : 0.16f;
-            if ((now - _taskStartUtc).TotalMilliseconds < 900.0 && _steps.Count > 0)
-            {
+                var now = DateTime.UtcNow;
+                _finishOk = ok && !abortedByEsc;
+                _finishBadge = abortedByEsc ? "Esc" : (ok ? "Listo" : "Error");
+                _holdMs = hudHoldMs ?? (abortedByEsc ? 900 : 1200);
                 _phase = "hold_expanded";
-            }
-            else
-            {
-                _phase = "collapse";
                 _phaseStartUtc = now;
+                _lifecycle = abortedByEsc ? HudLifecycleState.Cancelled : HudLifecycleState.Active;
+                if (abortedByEsc)
+                    PlaySfx("sfx_settings", 0.45f, 150);
+                else if (ok)
+                    PlaySfx("done", 0.52f, 220);
             }
-            _animTimer?.Start();
         });
     }
 
-    private string BaseAgentKey(bool isRemote)
+    public void SetLiveState(bool live)
     {
-        if (isRemote)
-            return EmbeddedIcons.ContainsKey("gemini_blue") ? "gemini_blue" : (EmbeddedIcons.ContainsKey(_geminiVariant) ? _geminiVariant : "gemini");
-        return EmbeddedIcons.ContainsKey("antigravity") ? "antigravity" : (EmbeddedIcons.ContainsKey(_geminiVariant) ? _geminiVariant : "gemini");
+        EnsureStarted();
+        InvokeUi(() =>
+        {
+            lock (_stateLock)
+            {
+                _liveActive = live;
+                if (live)
+                {
+                    var now = DateTime.UtcNow;
+                    bool wasHidden = _phase == "idle";
+                    _phase = "live";
+                    _hudState = "live";
+                    _taskLabel = "Live activo";
+                    _phaseStartUtc = now;
+                    _lifecycle = HudLifecycleState.Active;
+                    if (wasHidden) { _animOriginUtc = now; _curAlpha = 0.05f; PlaySfx("spawn", 0.55f, 200); }
+                    StartIconMorph("antigravity", now, true);
+                    _animTimer?.Start();
+                    Win32.ShowWindow(_hwnd, Win32.SW_SHOWNOACTIVATE);
+                }
+                else if (_phase == "live")
+                {
+                    BeginDetransform(DateTime.UtcNow);
+                }
+            }
+        });
     }
 
-    private void BeginDetransformOrFade(DateTime now, bool forceImmediateFade = false)
+    public void SetRecordingState(bool recording, string label = "Grabando...")
     {
-        _drawerOpen = false;
-        string baseKey = BaseAgentKey(_isRemote);
-        bool needsReverseMorph = !forceImmediateFade &&
-            !string.IsNullOrEmpty(_renderKey) &&
-            !string.Equals(_renderKey, baseKey, StringComparison.OrdinalIgnoreCase);
-
-        if (needsReverseMorph)
+        EnsureStarted();
+        InvokeUi(() =>
         {
-            _phase = "detransform";
-            _lifecycle = HudLifecycleState.MorphingToGemini;
-            _phaseStartUtc = now;
-            _detransformSoundPlayed = false;
-            _despawnSoundPlayed = false;
-            _iconKind = baseKey;
-            StartIconMorph(baseKey, now, playIconSound: false);
-            if (!_detransformSoundPlayed)
+            lock (_stateLock)
             {
-                _detransformSoundPlayed = true;
-                StopLoopSound();
-                PlayHudSound("detransform", 0.68f);
+                _recordingActive = recording;
+                if (recording)
+                {
+                    var now = DateTime.UtcNow;
+                    bool wasHidden = _phase == "idle";
+                    _phase = "rec";
+                    _hudState = "rec";
+                    _taskLabel = TruncateLabel(label);
+                    _phaseStartUtc = now;
+                    _lifecycle = HudLifecycleState.Active;
+                    if (wasHidden) { _animOriginUtc = now; _curAlpha = 0.05f; PlaySfx("spawn", 0.55f, 200); }
+                    StartIconMorph("vision_camera", now, true);
+                    _animTimer?.Start();
+                    Win32.ShowWindow(_hwnd, Win32.SW_SHOWNOACTIVATE);
+                }
+                else if (_phase == "rec")
+                {
+                    BeginDetransform(DateTime.UtcNow);
+                }
             }
-        }
-        else
+        });
+    }
+
+    public object SetHudState(
+        string state,
+        string label,
+        bool isRemote = false,
+        IntPtr targetHwnd = default,
+        int ttlMs = 15000,
+        string iconKind = "",
+        int agents = 1,
+        bool? pillHidden = null,
+        bool? stayStandby = null,
+        int? standbyMs = null,
+        string source = "",
+        List<HudStepEntry> externalSteps = null)
+    {
+        EnsureStarted();
+        string st = (state ?? "idle").Trim().ToLowerInvariant();
+        if (st is "idle" or "off" or "hide")
         {
-            _phase = "fadeout";
-            _lifecycle = HudLifecycleState.Collapsing;
-            _phaseStartUtc = now;
+            InvokeUi(() =>
+            {
+                lock (_stateLock)
+                {
+                    if (_phase != "idle") BeginDetransform(DateTime.UtcNow);
+                }
+            });
+            return new { ok = true, state = "idle", icons_3d = Hud3DIconRenderer.Loaded3DIconCount };
         }
+
+        InvokeUi(() =>
+        {
+            lock (_stateLock)
+            {
+                var now = DateTime.UtcNow;
+                bool wasHidden = _phase == "idle";
+                _isRemote = isRemote;
+                if (!string.IsNullOrWhiteSpace(source)) _agentSource = source.Trim().ToLowerInvariant();
+                _hudState = st;
+                _taskLabel = TruncateLabel(label);
+                _phaseStartUtc = now;
+                _stateTtlMs = Math.Max(4000, ttlMs > 0 ? ttlMs : 120000);
+                if (pillHidden.HasValue) _pillHidden = pillHidden.Value;
+                if (stayStandby.HasValue) _stayStandbyAfterDone = stayStandby.Value;
+                if (standbyMs.HasValue) _standbyTtlMs = Math.Max(5000, standbyMs.Value);
+                if (externalSteps != null) _steps = externalSteps;
+                if (isRemote && !string.IsNullOrWhiteSpace(label))
+                {
+                    _remoteActivityLog.Insert(0, new HudStepEntry { Label = _taskLabel, State = "done", ElapsedMs = 0 });
+                    if (_remoteActivityLog.Count > 6) _remoteActivityLog.RemoveAt(6);
+                }
+
+                _detransformSoundPlayed = false;
+                _despawnSoundPlayed = false;
+                if (wasHidden)
+                {
+                    _taskStartUtc = now;
+                    _animOriginUtc = now;
+                    _curAlpha = 0.05f;
+                    _phase = "enter";
+                    _lifecycle = HudLifecycleState.Spawning;
+                    PlaySfx("spawn", 0.58f, 200);
+                }
+                else
+                {
+                    _phase = st == "standby" ? "standby" : "acting";
+                    _lifecycle = HudLifecycleState.Active;
+                }
+
+                string nextIcon = string.IsNullOrWhiteSpace(iconKind) ? BaseAgentKey(isRemote) : iconKind;
+                StartIconMorph(nextIcon, now, true);
+                ResolveTargetMonitor(targetHwnd);
+                _animTimer?.Start();
+                Win32.ShowWindow(_hwnd, Win32.SW_SHOWNOACTIVATE);
+            }
+        });
+
+        return new
+        {
+            ok = true,
+            state = st,
+            icon = string.IsNullOrWhiteSpace(iconKind) ? BaseAgentKey(isRemote) : Hud3DIconRenderer.Resolve3DKey(iconKind),
+            icons_3d = Hud3DIconRenderer.Loaded3DIconCount,
+            wda_exclude_capture = _displayAffinityApplied,
+        };
+    }
+
+    public void Clear()
+    {
+        InvokeUi(() =>
+        {
+            lock (_stateLock)
+            {
+                _liveActive = false;
+                _recordingActive = false;
+                _drawerOpen = false;
+                _phase = "idle";
+                _lifecycle = HudLifecycleState.Hidden;
+                _curAlpha = 0f;
+                _animTimer?.Stop();
+                Win32.ShowWindow(_hwnd, 0);
+                HudAudioMixer.StopLoop();
+            }
+        });
     }
 
     public object GetStatusSnapshot()
@@ -426,1632 +453,212 @@ internal sealed partial class SkydiveHudWindow : IDisposable
             return new
             {
                 ok = true,
-                lifecycle_state = _lifecycle.ToString(),
+                visible = _phase != "idle",
                 phase = _phase,
-                hud_state = _hudState,
+                lifecycle = _lifecycle.ToString(),
+                state = _hudState,
+                icon = _iconKind,
+                icons_3d_loaded = Hud3DIconRenderer.Loaded3DIconCount,
                 source = _agentSource,
                 is_remote = _isRemote,
-                icon_kind = _iconKind,
-                render_key = _renderKey ?? "",
                 drawer_open = _drawerOpen,
                 label = _taskLabel,
-                steps_count = _isRemote ? _remoteActivityLog.Count : _steps.Count,
-                sound_muted = HudAudioMixer.IsMuted,
-                sound_volume = HudAudioMixer.MasterVolume
+                wda_exclude_capture = true,
             };
         }
     }
 
-    public object SetHudState(string state, string label, bool isRemote = false, IntPtr targetHwnd = default, int ttlMs = 15000, string iconKind = "", int agents = 1, bool? pillHidden = null, bool? stayStandby = null, int? standbyMs = null, string source = null, List<HudStepEntry> externalSteps = null)
+    private void BeginDetransform(DateTime now)
     {
-        string norm = (state ?? "idle").Trim().ToLowerInvariant();
-        if (norm is "idle" or "off" or "hide")
+        if (!Hud3DIconRenderer.IsGeminiStarKey(_iconKind))
         {
-            InvokeUi(() =>
-            {
-                _stayStandbyAfterDone = false;
-                if (_phase != "idle" && _curAlpha > 0.05f)
-                {
-                    _hudState = "idle";
-                    if (_phase is not ("detransform" or "fadeout"))
-                        BeginDetransformOrFade(DateTime.UtcNow);
-                    _animTimer?.Start();
-                }
-                else
-                {
-                    _phase = "idle";
-                    _lifecycle = HudLifecycleState.Hidden;
-                    _hudState = "idle";
-                    _drawerOpen = false;
-                    _curAlpha = 0f;
-                    _animTimer?.Stop();
-                    ClearImmediate();
-                }
-            });
-            return new { ok = true, state = "idle", lifecycle_state = _lifecycle.ToString() };
+            StartIconMorph("gemini_star", now, false);
         }
-        EnsureStarted();
-        InvokeUi(() =>
+        _phase = "detransform";
+        _phaseStartUtc = now;
+        _lifecycle = HudLifecycleState.MorphingToGemini;
+        if (!_detransformSoundPlayed)
         {
-            ResolveTargetMonitor(targetHwnd);
-            var now = DateTime.UtcNow;
-            string normSource = (source ?? "").Trim().ToLowerInvariant();
-            if (normSource is "gemini_app" or "gemini" or "remote")
-            {
-                _agentSource = "gemini_app";
-                _isRemote = true;
-            }
-            else if (normSource is "antigravity" or "local")
-            {
-                _agentSource = "antigravity";
-                _isRemote = false;
-            }
-            else
-            {
-                _isRemote = isRemote;
-                _agentSource = isRemote ? "gemini_app" : "antigravity";
-            }
-            if (externalSteps != null && externalSteps.Count > 0)
-            {
-                if (_isRemote)
-                {
-                    foreach (var es in externalSteps)
-                    {
-                        if (!string.IsNullOrWhiteSpace(es.Label))
-                            _remoteActivityLog.Add(es);
-                    }
-                    while (_remoteActivityLog.Count > 6) _remoteActivityLog.RemoveAt(0);
-                }
-                else
-                {
-                    _steps = externalSteps;
-                }
-            }
-            _agentCount = Math.Clamp(agents, 1, 2);
-            _stateTtlMs = Math.Clamp(ttlMs, 1000, 600000);
-            if (stayStandby.HasValue) _stayStandbyAfterDone = stayStandby.Value;
-            if (standbyMs.HasValue) _standbyTtlMs = Math.Clamp(standbyMs.Value, 0, 600000);
-            _phaseStartUtc = now;
-            string nextIcon = string.IsNullOrWhiteSpace(iconKind) ? BaseAgentKey(isRemote) : iconKind.Trim().ToLowerInvariant();
-            bool iconChanged = nextIcon != _iconKind;
-            if (iconChanged)
-            {
-                _iconKind = nextIcon;
-                _iconFlipUtc = now;
-                _springUtc = now;
-                _springImpulse = 0.28f;
-            }
-
-            if (norm == "standby")
-            {
-                _pillHidden = true;
-                _hudState = "standby";
-                _steps = new List<HudStepEntry>();
-                bool alreadyVis = _phase != "idle" && _curAlpha > 0.2f;
-                _taskStartUtc = now;
-                if (alreadyVis)
-                {
-                    _phase = "standby";
-                    string baseKey = BaseAgentKey(isRemote);
-                    _iconKind = baseKey;
-                    if (!string.Equals(_renderKey, baseKey, StringComparison.OrdinalIgnoreCase))
-                    {
-                        StartIconMorph(baseKey, now);
-                    }
-                    _curAlpha = 1f;
-                }
-                else
-                {
-                    _phase = "enter";
-                    _geminiVariant = PickGeminiVariant(isRemote);
-                    PlayHudSound("spawn");
-                    _animOriginUtc = now;
-                    _springUtc = now;
-                    _springImpulse = 0.16f;
-                    _curW = BaseCompactW * 0.88f;
-                    _curH = BaseCompactH * 0.88f;
-                    _curAlpha = 0f;
-                    _pillAlpha = 0f;
-                }
-                _animTimer?.Start();
-                return;
-            }
-
-            if (norm is "done" or "error")
-            {
-                _finishOk = norm == "done";
-                if (_finishOk) PlayHudSound("done");
-                _finishBadge = string.IsNullOrWhiteSpace(label) ? (_finishOk ? "Listo" : "Error") : TruncateLabel(label, 22);
-                _pillHidden = false;
-                _hudState = norm;
-                _phase = "collapse";
-                string doneBaseKey = BaseAgentKey(isRemote);
-                _iconKind = doneBaseKey;
-                if (!string.Equals(_renderKey, doneBaseKey, StringComparison.OrdinalIgnoreCase))
-                {
-                    StartIconMorph(doneBaseKey, now);
-                }
-                _holdMs = ResolveHoldMs(null);
-                _springUtc = now;
-                _springImpulse = 0.16f;
-                _animTimer?.Start();
-                return;
-            }
-
-            string nextLabel = TruncateLabel(label, 26);
-            string nextState = norm is "live" or "rec" or "thinking" or "acting" ? norm : "thinking";
-            bool stateChanged = nextState != _hudState || nextLabel != _taskLabel;
-            _pillHidden = pillHidden ?? false;
-            _taskLabel = nextLabel;
-            _hudState = nextState;
-            if (_hudState != "rec") _recordingActive = false;
-            if (_hudState != "acting") _steps = new List<HudStepEntry>();
-            if (isRemote && !string.IsNullOrWhiteSpace(nextLabel) && nextLabel != "Listo")
-            {
-                if (_remoteActivityLog.Count == 0 || !string.Equals(_remoteActivityLog[^1].Label, nextLabel, StringComparison.Ordinal))
-                {
-                    _remoteActivityLog.Add(new HudStepEntry { Label = nextLabel, State = "done", ElapsedMs = 0 });
-                    while (_remoteActivityLog.Count > 6) _remoteActivityLog.RemoveAt(0);
-                }
-            }
-            bool alreadyVisible = _phase != "idle" && _curAlpha > 0.2f;
-            _taskStartUtc = now;
-            if (alreadyVisible)
-            {
-                _phase = _hudState;
-                if (iconChanged || stateChanged)
-                {
-                    _springUtc = now;
-                    _springImpulse = iconChanged ? 0.28f : 0.14f;
-                }
-            }
-            else
-            {
-                _phase = "enter";
-                _geminiVariant = PickGeminiVariant(isRemote);
-                PlayHudSound("spawn");
-                _animOriginUtc = now;
-                _springUtc = now;
-                _springImpulse = 0.18f;
-                _curW = BaseCompactW * 0.88f;
-                _curH = BaseCompactH * 0.88f;
-                _curAlpha = 0f;
-                _pillAlpha = _pillHidden ? 0f : 1f;
-            }
-            _animTimer?.Start();
-        });
-        return new { ok = true, state = norm };
-    }
-    public void SetLiveState(bool live)
-    {
-        if (live) EnsureStarted();
-        InvokeUi(() =>
-        {
-            _liveActive = live;
-            if (_recordingActive) return;
-            if (live)
-            {
-                if (_phase is "idle" or "fadeout" or "collapse")
-                {
-                    var now = DateTime.UtcNow;
-                    ResolveTargetMonitor(IntPtr.Zero);
-                    _pillHidden = false;
-                    _isRemote = false;
-                    _iconKind = "antigravity";
-                    _taskLabel = "Antigravity Live";
-                    _hudState = "live";
-                    _stateTtlMs = 0;
-                    _steps = new List<HudStepEntry>();
-                    _phase = _curAlpha > 0.2f ? "live" : "enter";
-                    _phaseStartUtc = now;
-                    if (_phase == "enter") _animOriginUtc = now;
-                    _springUtc = now;
-                    _springImpulse = 0.14f;
-                    _animTimer?.Start();
-                }
-            }
-            else if (_phase == "live")
-            {
-                _phase = "fadeout";
-                _phaseStartUtc = DateTime.UtcNow;
-                _animTimer?.Start();
-            }
-        });
-    }
-
-    public void SetRecordingState(bool recording, string label = "Grabando...")
-    {
-        if (recording) EnsureStarted();
-        InvokeUi(() =>
-        {
-            _recordingActive = recording;
-            if (recording)
-            {
-                var now = DateTime.UtcNow;
-                ResolveTargetMonitor(IntPtr.Zero);
-                _taskLabel = TruncateLabel(label, 24);
-                _hudState = "rec";
-                _stateTtlMs = 0;
-                _steps = new List<HudStepEntry>();
-                _phase = _curAlpha > 0.2f ? "rec" : "enter";
-                _phaseStartUtc = now;
-                if (_phase == "enter") _animOriginUtc = now;
-                _springUtc = now;
-                _springImpulse = 0.18f;
-                _animTimer?.Start();
-            }
-            else if (_phase == "rec")
-            {
-                _finishOk = true;
-                _finishBadge = "Grabación lista";
-                _hudState = "done";
-                _phase = "collapse";
-                _holdMs = 1100;
-                _phaseStartUtc = DateTime.UtcNow;
-                _animTimer?.Start();
-            }
-        });
-    }
-
-    public void Clear()
-    {
-        InvokeUi(() =>
-        {
-            StopLoopSound();
-            _lifecycle = HudLifecycleState.Cancelled;
-            _phase = "idle";
-            _hudState = "idle";
-            _drawerOpen = false;
-            _detransformSoundPlayed = false;
-            _despawnSoundPlayed = false;
-            _curAlpha = 0f;
-            _pillAlpha = 0f;
-            _pillHidden = true;
-            _animTimer?.Stop();
-            ClearImmediate();
-            _lifecycle = HudLifecycleState.Hidden;
-        });
+            _detransformSoundPlayed = true;
+            PlayMorphSfx(true);
+        }
     }
 
     private void OnTick()
     {
-        string phase, hudState, iconKind, taskLabel, finishBadge;
-        bool finishOk, isRemote;
-        List<HudStepEntry> stepsCopy;
-        double phaseMs, animSec, springAge, iconFlipAge;
+        if (_disposed || _hwnd == IntPtr.Zero) return;
 
         lock (_stateLock)
         {
             if (_phase == "idle")
             {
-                _animTimer.Stop();
+                _animTimer?.Stop();
+                Win32.ShowWindow(_hwnd, 0);
                 return;
             }
+
             var now = DateTime.UtcNow;
-            float dt = Math.Clamp((float)(now - _lastTickUtc).TotalSeconds, 0.004f, 0.05f);
-            _lastTickUtc = now;
-            phaseMs = (now - _phaseStartUtc).TotalMilliseconds;
-            // Wrap elapsed seconds to preserve float32 sine precision over long sessions (no jumps)
-            animSec = (now - _animOriginUtc).TotalSeconds % (Math.PI * 200.0);
-            springAge = Math.Max(0.0, (now - _springUtc).TotalSeconds);
-            iconFlipAge = Math.Max(0.0, (now - _iconFlipUtc).TotalSeconds);
+            double animSec = (now - _animOriginUtc).TotalSeconds;
+            double phaseMs = (now - _phaseStartUtc).TotalMilliseconds;
+            double morphT = (now - _morphStartUtc).TotalMilliseconds / MorphDurationMs;
 
-            // Velocity-damped harmonic oscillator for organic jelly scale (area conserved in DrawJellyIcon)
-            const float omega = 14.5f;
-            const float zeta = 0.40f;
-            float accel = omega * omega * (_jellyTargetScale - _jellyScale) - 2f * zeta * omega * _jellyScaleV;
-            _jellyScaleV += accel * dt;
-            _jellyScale = Math.Clamp(_jellyScale + _jellyScaleV * dt, 0.65f, 1.32f);
-
-            // Interactive cursor proximity tilt + magnetic pull + poke impulse (never steals focus)
-            float targetYaw = 0f, targetPitch = 0f, targetMagX = 0f, targetMagY = 0f;
-            if (_phase != "idle" && _phase != "fadeout" && Win32.GetCursorPos(out var curPt))
+            // Mouse hover & click-to-toggle drawer (no focus steal)
+            if (Win32.GetCursorPos(out var pt))
             {
-                float iconCenterScreenX = _originX + (BaseCanvasW * 0.5f) * _dpiScale;
-                float iconCenterScreenY = _originY + 54f * _dpiScale;
-                float dx = (curPt.X - iconCenterScreenX) / Math.Max(0.5f, _dpiScale);
-                float dy = (curPt.Y - iconCenterScreenY) / Math.Max(0.5f, _dpiScale);
-                float dist = MathF.Sqrt(dx * dx + dy * dy);
+                float lx = (pt.X - _originX) / _dpiScale;
+                float ly = (pt.Y - _originY) / _dpiScale;
+                _isHovered = _lastIconHitRect.Contains(lx, ly);
                 bool lmbDown = (Win32.GetAsyncKeyState(0x01) & 0x8000) != 0;
-                if (lmbDown && !_wasLmbDown && (now - _lastIconClickUtc).TotalMilliseconds > 260.0)
+                if (lmbDown && !_wasLmbDown && _isHovered && (now - _lastIconClickUtc).TotalMilliseconds > 240)
                 {
-                    float localX = (curPt.X - _originX) / Math.Max(0.5f, _dpiScale);
-                    float localY = (curPt.Y - _originY) / Math.Max(0.5f, _dpiScale);
-                    bool inPill = _lastPillBounds.Width > 1f && _lastPillBounds.Contains(localX, localY);
-                    if (dist < 44f)
-                    {
-                        _lastIconClickUtc = now;
-                        _drawerOpen = !_drawerOpen;
-                        if (_drawerOpen) _pillHidden = false;
-                        _jellyScaleV += 2.8f;
-                        _springUtc = now;
-                        _springImpulse = 0.24f;
-                        PlayHudSound("click", 0.52f);
-                    }
-                    else if (_drawerOpen && !inPill)
-                    {
-                        _lastIconClickUtc = now;
-                        _drawerOpen = false;
-                    }
+                    _drawerOpen = !_drawerOpen;
+                    _lastIconClickUtc = now;
+                    PlaySfx("click", 0.44f, 120);
                 }
                 _wasLmbDown = lmbDown;
-                const float magRadius = 185f;
-                if (dist < magRadius)
-                {
-                    float influence = 1f - Smooth(12f, magRadius, dist);
-                    float nx = Math.Clamp(dx / 90f, -1f, 1f);
-                    float ny = Math.Clamp(dy / 90f, -1f, 1f);
-                    targetYaw = nx * 0.50f * influence;      // ~28 deg yaw max
-                    targetPitch = -ny * 0.44f * influence;   // ~25 deg pitch max
-                    targetMagX = nx * 7.5f * influence;
-                    targetMagY = ny * 5.0f * influence;
-                    _specularPhase = Math.Clamp(nx * 0.65f - ny * 0.35f, -1f, 1f);
-
-                    if (_lastCursorX != int.MinValue && dist < 46f)
-                    {
-                        float speed = MathF.Sqrt(MathF.Pow(curPt.X - _lastCursorX, 2) + MathF.Pow(curPt.Y - _lastCursorY, 2));
-                        if (speed > 7f && (now - _lastPokeUtc).TotalMilliseconds > 260.0)
-                        {
-                            _lastPokeUtc = now;
-                            _jellyScaleV += 3.4f;
-                            _tiltYawV += Math.Clamp((curPt.X - _lastCursorX) * 0.16f, -4.5f, 4.5f);
-                            _tiltPitchV += Math.Clamp(-(curPt.Y - _lastCursorY) * 0.14f, -3.5f, 3.5f);
-                            _springUtc = now;
-                            _springImpulse = 0.28f;
-                        }
-                    }
-                }
-                else
-                {
-                    // Gentle ambient specular drift when cursor is far away
-                    _specularPhase += (MathF.Sin((float)(animSec * 0.85)) * 0.35f - _specularPhase) * (1f - MathF.Exp(-4f * dt));
-                }
-                _lastCursorX = curPt.X;
-                _lastCursorY = curPt.Y;
             }
-            const float tiltOmega = 13.0f;
-            const float tiltZeta = 0.50f;
-            _tiltYawV += (tiltOmega * tiltOmega * (targetYaw - _tiltYaw) - 2f * tiltZeta * tiltOmega * _tiltYawV) * dt;
-            _tiltYaw = Math.Clamp(_tiltYaw + _tiltYawV * dt, -0.78f, 0.78f);
-            _tiltPitchV += (tiltOmega * tiltOmega * (targetPitch - _tiltPitch) - 2f * tiltZeta * tiltOmega * _tiltPitchV) * dt;
-            _tiltPitch = Math.Clamp(_tiltPitch + _tiltPitchV * dt, -0.68f, 0.68f);
-            _magXV += (tiltOmega * tiltOmega * (targetMagX - _magX) - 2f * 0.62f * tiltOmega * _magXV) * dt;
-            _magX = Math.Clamp(_magX + _magXV * dt, -10f, 10f);
-            _magYV += (tiltOmega * tiltOmega * (targetMagY - _magY) - 2f * 0.62f * tiltOmega * _magYV) * dt;
-            _magY = Math.Clamp(_magY + _magYV * dt, -8f, 8f);
 
-            float targetPillAlpha = (_pillHidden || _phase == "standby") ? 0f : 1f;
-            _pillAlpha += (targetPillAlpha - _pillAlpha) * (1f - MathF.Exp(-14f * dt));
-            if (_pillAlpha < 0.01f && targetPillAlpha == 0f) _pillAlpha = 0f;
-            if (_pillAlpha > 0.99f && targetPillAlpha == 1f) _pillAlpha = 1f;
-
-            int effTtlMs = (_phase is "thinking" or "acting") ? Math.Max(_stateTtlMs, 180000) : _stateTtlMs;
-            if (_stateTtlMs > 0 && _phase is "thinking" or "acting" or "standby" && phaseMs > effTtlMs)
-            {
-                _phase = _liveActive ? "live" : "fadeout";
-                _hudState = _liveActive ? "live" : "idle";
-                _stayStandbyAfterDone = false;
-                _stateTtlMs = 0;
-                _phaseStartUtc = now;
-                phaseMs = 0;
-            }
+            bool isSpawning = _phase == "enter";
+            float spawnT = (float)Math.Clamp(phaseMs / SpawnDurationMs, 0.0, 1.0);
 
             if (_phase == "enter")
             {
-                _lifecycle = HudLifecycleState.Spawning;
-                float t = Math.Clamp((float)(phaseMs / 560.0), 0f, 1f);
-                float ease = 1f - MathF.Pow(1f - t, 3.2f);
-                _curW = BaseCompactW * (0.76f + 0.24f * ease);
-                _curH = BaseCompactH * (0.76f + 0.24f * ease);
-                _curAlpha = Math.Clamp(t * 1.35f, 0f, 1f);
-                if (t >= 1f)
+                _curAlpha = Math.Clamp((float)(phaseMs / 240.0), 0f, 1f);
+                if (phaseMs >= SpawnDurationMs)
                 {
-                    _phase = _hudState == "idle" ? "thinking" : _hudState;
+                    _phase = _hudState == "standby" ? "standby" : "acting";
                     _lifecycle = HudLifecycleState.Active;
-                }
-            }
-            else if (_phase is "thinking" or "acting" or "live" or "rec" or "hold_expanded" or "standby")
-            {
-                _lifecycle = (_morphFrom != null && (now - _morphUtc).TotalSeconds < MorphDurationSec)
-                    ? HudLifecycleState.MorphingToTarget
-                    : HudLifecycleState.Active;
-                float targetW = BaseCompactW;
-                float targetH = BaseCompactH;
-                _curW += (targetW - _curW) * 0.24f;
-                _curH += (targetH - _curH) * 0.24f;
-                _curAlpha += (1f - _curAlpha) * 0.30f;
-                if (_phase == "hold_expanded" && (now - _taskStartUtc).TotalMilliseconds >= 900.0)
-                {
-                    _phase = "collapse";
                     _phaseStartUtc = now;
                 }
             }
-            else if (_phase == "collapse")
+            else if (_phase == "hold_expanded")
             {
-                _lifecycle = HudLifecycleState.Collapsing;
-                _curW += (BaseCompactW - _curW) * 0.26f;
-                _curH += (BaseCompactH - _curH) * 0.26f;
                 _curAlpha = 1f;
                 if (phaseMs >= _holdMs)
                 {
-                    if (_liveActive)
-                    {
-                        _phase = "live";
-                        _lifecycle = HudLifecycleState.Active;
-                        _hudState = "live";
-                        _pillHidden = false;
-                        _taskLabel = "Antigravity Live";
-                        _phaseStartUtc = now;
-                    }
-                    else if (_stayStandbyAfterDone && _standbyTtlMs > 0)
+                    if (_stayStandbyAfterDone)
                     {
                         _phase = "standby";
-                        _lifecycle = HudLifecycleState.MorphingToGemini;
-                        _hudState = "standby";
-                        _pillHidden = true;
-                        _drawerOpen = false;
-                        string baseKey = BaseAgentKey(_isRemote);
-                        _iconKind = baseKey;
-                        if (!string.Equals(_renderKey, baseKey, StringComparison.OrdinalIgnoreCase))
-                        {
-                            StartIconMorph(baseKey, now, playIconSound: false);
-                            PlayHudSound("detransform", 0.62f);
-                        }
-                        _stateTtlMs = _standbyTtlMs;
                         _phaseStartUtc = now;
+                        _stateTtlMs = _standbyTtlMs;
                     }
                     else
                     {
-                        BeginDetransformOrFade(now);
+                        BeginDetransform(now);
                     }
+                }
+            }
+            else if (_phase == "acting" || _phase == "thinking" || _phase == "standby")
+            {
+                _curAlpha = 1f;
+                if (_stateTtlMs > 0 && phaseMs >= _stateTtlMs)
+                {
+                    BeginDetransform(now);
                 }
             }
             else if (_phase == "detransform")
             {
-                _lifecycle = HudLifecycleState.MorphingToGemini;
                 _curAlpha = 1f;
-                _curW += (BaseCompactW - _curW) * 0.20f;
-                _curH += (BaseCompactH - _curH) * 0.20f;
                 if (phaseMs >= DetransformDurationMs)
                 {
                     _phase = "fadeout";
-                    _lifecycle = HudLifecycleState.Collapsing;
                     _phaseStartUtc = now;
-                    phaseMs = 0;
+                    _lifecycle = HudLifecycleState.Collapsing;
+                    if (!_despawnSoundPlayed)
+                    {
+                        _despawnSoundPlayed = true;
+                        PlaySfx("despawn", 0.48f, 200);
+                    }
                 }
             }
-            if (_phase == "fadeout")
+            else if (_phase == "fadeout")
             {
-                _lifecycle = HudLifecycleState.Collapsing;
-                if (!_despawnSoundPlayed)
-                {
-                    _despawnSoundPlayed = true;
-                    StopLoopSound();
-                    PlayHudSound("despawn", 0.58f);
-                }
-                float t = Math.Clamp((float)(phaseMs / FadeoutDurationMs), 0f, 1f);
-                float easeOut = 1f - MathF.Pow(1f - t, 2.4f);
-                _curAlpha = Math.Clamp(1f - easeOut, 0f, 1f);
-                _pillAlpha = Math.Min(_pillAlpha, _curAlpha);
-                _curW += (BaseCompactW * 0.72f - _curW) * (1f - MathF.Exp(-12f * dt));
-                _curH += (BaseCompactH * 0.76f - _curH) * (1f - MathF.Exp(-12f * dt));
-                if (t >= 1f)
+                _curAlpha = Math.Clamp(1f - (float)(phaseMs / FadeoutDurationMs), 0f, 1f);
+                if (phaseMs >= FadeoutDurationMs)
                 {
                     _phase = "idle";
                     _lifecycle = HudLifecycleState.Hidden;
-                    _hudState = "idle";
                     _drawerOpen = false;
                     _curAlpha = 0f;
-                    _pillAlpha = 0f;
-                    _pillHidden = true;
-                    _detransformSoundPlayed = false;
-                    _despawnSoundPlayed = false;
-                    _morphFrom = null;
-                    _pillW = 0f;
-                    _pillWV = 0f;
-                    _jellyScale = 1f;
-                    _jellyScaleV = 0f;
-                    _pendingMorphKey = null;
-                    _tiltYaw = 0f; _tiltYawV = 0f;
-                    _tiltPitch = 0f; _tiltPitchV = 0f;
-                    _magX = 0f; _magXV = 0f;
-                    _magY = 0f; _magYV = 0f;
-                    _lastPillBounds = RectangleF.Empty;
-                    _lastCursorX = int.MinValue;
-                    _lastCursorY = int.MinValue;
-                    _animTimer.Stop();
-                    ClearImmediate();
+                    _animTimer?.Stop();
+                    Win32.ShowWindow(_hwnd, 0);
+                    HudAudioMixer.StopLoop();
                     return;
                 }
             }
 
-            phase = _phase;
-            hudState = _hudState;
-            iconKind = _iconKind;
-            taskLabel = _taskLabel;
-            finishBadge = _finishBadge;
-            finishOk = _finishOk;
-            isRemote = _isRemote;
-            stepsCopy = new List<HudStepEntry>(_steps);
-        }
+            float targetPillAlpha = (_pillHidden || _phase == "standby" || _phase == "fadeout") ? 0f : 1f;
+            _pillAlpha += (targetPillAlpha - _pillAlpha) * 0.22f;
 
-        RenderFrame(phase, hudState, iconKind, taskLabel, finishBadge, finishOk, isRemote, stepsCopy, _curW, _curH, _curAlpha, animSec, springAge, iconFlipAge);
-    }
-
-    // ───────────── Gemini-agent style HUD: floating 3D jelly icon + frosted label pill ─────────────
-    private const float PillH = 34f;
-    private const float IconSize = 64f;
-    private const float MorphDurationSec = 1.18f;
-    private const float MinMorphDwellSec = 0.34f;
-
-    private static readonly string HudFontFamily = PickHudFont();
-    private static readonly Dictionary<string, Bitmap> IconGlows = BuildIconGlows();
-    private static readonly Dictionary<string, byte[]> EmbeddedSounds = LoadEmbeddedSounds();
-    private static readonly bool SoundDisabled = string.Equals(
-        Environment.GetEnvironmentVariable("ZALVRYX_PULSE_HUD_SOUND"), "off", StringComparison.OrdinalIgnoreCase);
-
-    private int _agentCount = 1;
-    private float _agentSep = 0f;
-
-    private string _geminiVariant = "gemini";
-    private string _renderKey;
-    private string _morphFrom;
-    private string _pendingMorphKey;
-    private DateTime _morphUtc = DateTime.MinValue;
-    private string _lblCur = "";
-    private string _lblPrev = "";
-    private DateTime _lblUtc = DateTime.MinValue;
-    private float _pillW = 0f;
-    private float _pillWV = 0f;
-    private float _jellyScale = 1f;
-    private float _jellyScaleV = 0f;
-    private float _jellyTargetScale = 1f;
-    private DateTime _lastTickUtc = DateTime.UtcNow;
-
-    // Interactive cursor-driven 3D tilt, magnetic pull, and poke spring state (non-activating, 0% CPU when idle)
-    private float _tiltYaw = 0f;
-    private float _tiltYawV = 0f;
-    private float _tiltPitch = 0f;
-    private float _tiltPitchV = 0f;
-    private float _magX = 0f;
-    private float _magY = 0f;
-    private float _magXV = 0f;
-    private float _magYV = 0f;
-    private float _specularPhase = 0f;
-    private int _lastCursorX = int.MinValue;
-    private int _lastCursorY = int.MinValue;
-    private DateTime _lastPokeUtc = DateTime.MinValue;
-    private Bitmap _scratchSpriteBmp;
-    private Bitmap _jellyOutBmp;
-    private byte[] _jellyPixelScratch;
-    private const int JellyOutSize = 148;
-
-    private static Dictionary<string, byte[]> LoadEmbeddedSounds()
-    {
-        var map = new Dictionary<string, byte[]>(StringComparer.OrdinalIgnoreCase);
-        try
-        {
-            var asm = Assembly.GetExecutingAssembly();
-            foreach (string resName in asm.GetManifestResourceNames())
-            {
-                if (!resName.EndsWith(".wav", StringComparison.OrdinalIgnoreCase)) continue;
-                string key = Path.GetFileNameWithoutExtension(resName);
-                int lastDot = key.LastIndexOf('.');
-                if (lastDot >= 0) key = key[(lastDot + 1)..];
-                using var stream = asm.GetManifestResourceStream(resName);
-                if (stream != null)
-                {
-                    using var ms = new MemoryStream();
-                    stream.CopyTo(ms);
-                    map[key] = ms.ToArray();
-                }
-            }
-        }
-        catch { }
-        return map;
-    }
-
-    [DllImport("winmm.dll", SetLastError = true)]
-    private static extern bool PlaySound(IntPtr pszSound, IntPtr hmod, uint fdwSound);
-
-    private const uint SND_ASYNC = 0x0001;
-    private const uint SND_NODEFAULT = 0x0002;
-    private const uint SND_MEMORY = 0x0004;
-    private const uint SND_LOOP = 0x0008;
-    private static string _activeLoopKey = null;
-
-    private static void StopLoopSound()
-    {
-        if (_activeLoopKey == null) return;
-        _activeLoopKey = null;
-        try { HudAudioMixer.StopLoop(); } catch { }
-    }
-
-    private static void EnsureLoopForIcon(string iconKey, int agentCount)
-    {
-        if (SoundDisabled) return;
-        EnsureMixerInit();
-        string normalized = (iconKey ?? "").Trim().ToLowerInvariant();
-        // Skip loop_swarm (0.42s short clip sounds repetitive) and keep loops whisper-soft (0.09f)
-        string loopKey = normalized switch
-        {
-            "pencil" or "canva" or "figma" or "photos" => "loop_pencil",
-            "terminal" => "loop_terminal",
-            "game" => "loop_game",
-            "compass" => "loop_compass",
-            _ => null,
-        };
-        if (loopKey == null)
-        {
-            StopLoopSound();
-            return;
-        }
-        if (_activeLoopKey == loopKey) return;
-        if (!HudAudioMixer.HasSound(loopKey)) return;
-        _activeLoopKey = loopKey;
-        try
-        {
-            HudAudioMixer.SetLoop(loopKey, 0.09f);
-        }
-        catch { }
-    }
-
-    private static bool _mixerInitialized;
-    private static readonly object _mixerInitLock = new();
-
-    private static void EnsureMixerInit()
-    {
-        if (_mixerInitialized || SoundDisabled) return;
-        lock (_mixerInitLock)
-        {
-            if (_mixerInitialized) return;
-            _mixerInitialized = true;
-            HudAudioMixer.Initialize(EmbeddedSounds, SoundDisabled);
+            RenderFrame(animSec, (float)Math.Clamp(morphT, 0.0, 1.0), isSpawning, spawnT);
         }
     }
 
-    private static readonly Dictionary<string, IntPtr> PinnedSoundPtrs = new(StringComparer.OrdinalIgnoreCase);
-
-    private static DateTime _lastMorphSoundUtc = DateTime.MinValue;
-
-    private static string PickMorphKey()
+    private void RenderFrame(double animSec, float morphT, bool isSpawning, float spawnT)
     {
-        string[] morphs = { "morph_1", "morph_2", "morph_3", "morph_4" };
-        var avail = new List<string>(4);
-        foreach (var m in morphs)
-            if (HudAudioMixer.HasSound(m)) avail.Add(m);
-        return avail.Count > 0 ? avail[Random.Shared.Next(avail.Count)] : null;
-    }
-
-    private static void PlayHudSound(string soundKey, float volume = 0.72f, int delayMs = 0)
-    {
-        if (SoundDisabled) return;
-        EnsureMixerInit();
-        string resolvedKey = HudAudioMixer.ResolveEventKey(soundKey) ?? soundKey;
-        if (string.Equals(resolvedKey, "morph", StringComparison.OrdinalIgnoreCase) || string.Equals(resolvedKey, "morph_in", StringComparison.OrdinalIgnoreCase))
-        {
-            var now = DateTime.UtcNow;
-            if ((now - _lastMorphSoundUtc).TotalMilliseconds < 180.0) return;
-            _lastMorphSoundUtc = now;
-            var mk = PickMorphKey();
-            if (mk == null) return;
-            resolvedKey = mk;
-        }
-        if (!HudAudioMixer.HasSound(resolvedKey)) return;
-        try
-        {
-            HudAudioMixer.PlayOneShot(resolvedKey, volume, delayMs);
-        }
-        catch { }
-    }
-
-    private static string PickGeminiVariant(bool isRemote = false)
-    {
-        if (!isRemote && EmbeddedIcons.ContainsKey("antigravity"))
-            return "antigravity";
-        if (EmbeddedIcons.ContainsKey("gemini_blue"))
-            return "gemini_blue";
-        if (EmbeddedIcons.ContainsKey("gemini_purple"))
-            return "gemini_purple";
-        return "gemini";
-    }
-
-    private static string PickHudFont()
-    {
-        try
-        {
-            var installed = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
-            using var fc = new InstalledFontCollection();
-            foreach (var f in fc.Families) installed.Add(f.Name);
-            foreach (var n in new[] { "Google Sans Text", "Google Sans", "Segoe UI Variable Text", "Segoe UI" })
-                if (installed.Contains(n)) return n;
-        }
-        catch { }
-        return "Segoe UI";
-    }
-
-    // Soft, shape-following light bleed (blurred copy of each sprite) instead of a circular halo.
-    private static Dictionary<string, Bitmap> BuildIconGlows()
-    {
-        var map = new Dictionary<string, Bitmap>(StringComparer.OrdinalIgnoreCase);
-        foreach (var kv in EmbeddedIcons)
-        {
-            try
-            {
-                using var tiny = new Bitmap(18, 18, PixelFormat.Format32bppPArgb);
-                using (var tg = Graphics.FromImage(tiny))
-                {
-                    tg.Clear(Color.Transparent);
-                    tg.InterpolationMode = InterpolationMode.HighQualityBicubic;
-                    tg.DrawImage(kv.Value, 0, 0, 18, 18);
-                }
-                var glow = new Bitmap(96, 96, PixelFormat.Format32bppPArgb);
-                using (var gg = Graphics.FromImage(glow))
-                {
-                    gg.Clear(Color.Transparent);
-                    gg.InterpolationMode = InterpolationMode.HighQualityBilinear;
-                    gg.DrawImage(tiny, 0, 0, 96, 96);
-                }
-                map[kv.Key] = glow;
-            }
-            catch { }
-        }
-        return map;
-    }
-
-    private string ResolveSpriteKey(string kind)
-    {
-        string k = kind switch
-        {
-            "rec" => "rec",
-            "browser" => "browser",
-            "terminal" => "terminal",
-            "vision" => "vision",
-            "files" or "desktop" => "files",
-            "pencil" or "code_edit" or "script" => "pencil",
-            "compass" or "coords" or "coordinates" => "compass",
-            "game" or "gaming" or "gamepad" or "roblox" => "game",
-            "plan" or "planning" => "plan",
-            "message" or "chat" => "message",
-            "docs" => "docs",
-            "sheets" => "sheets",
-            "slides" => "slides",
-            "calendar" => "calendar",
-            "gmail" => "gmail",
-            "drive" => "drive",
-            "figma" => "figma",
-            "canva" => "canva",
-            "github" => "github",
-            "swarm" => "swarm",
-            "antigravity" => "antigravity",
-            "meet" => "meet",
-            "photos" => "photos",
-            "camera" => "camera",
-            "camera_live" => "camera_live",
-            "translate" => "translate",
-            "wallet" => "wallet",
-            "notebook" => "notebook",
-            "tasks" => "tasks",
-            "youtube" => "youtube",
-            "gemini_blue" => "gemini_blue",
-            "gemini_purple" => "gemini_purple",
-            "tool" => "tool",
-            _ => _geminiVariant,
-        };
-        return EmbeddedIcons.ContainsKey(k) ? k : "gemini";
-    }
-
-    private static string ActiveLabel(string taskLabel, List<HudStepEntry> steps)
-    {
-        for (int i = steps.Count - 1; i >= 0; i--)
-            if (steps[i].State == "active" && !string.IsNullOrWhiteSpace(steps[i].Label)) return steps[i].Label;
-        return taskLabel;
-    }
-
-    private static float Smooth(float a, float b, float x)
-    {
-        float t = Math.Clamp((x - a) / (b - a), 0f, 1f);
-        return t * t * (3f - 2f * t);
-    }
-
-    private void RenderFrame(
-        string phase, string hudState, string iconKind, string taskLabel, string finishBadge, bool finishOk,
-        bool isRemote, List<HudStepEntry> steps, float w, float h, float alpha, double animSec, double springAge, double iconFlipAge)
-    {
-        if (_hwnd == IntPtr.Zero) return;
-        int physW = (int)Math.Ceiling(BaseCanvasW * _dpiScale);
-        int physH = (int)Math.Ceiling(BaseCanvasH * _dpiScale);
-        using var bmp = new Bitmap(physW, physH, PixelFormat.Format32bppPArgb);
+        int w = (int)(HudLayoutEngine.BaseCanvasW * _dpiScale);
+        int h = (int)(HudLayoutEngine.BaseCanvasH * _dpiScale);
+        using var bmp = new Bitmap(w, h, PixelFormat.Format32bppPArgb);
         using (var g = Graphics.FromImage(bmp))
         {
             g.Clear(Color.Transparent);
             g.SmoothingMode = SmoothingMode.AntiAlias;
-            g.TextRenderingHint = TextRenderingHint.AntiAlias;
-            if (Math.Abs(_dpiScale - 1.0f) > 0.01f) g.ScaleTransform(_dpiScale, _dpiScale);
+            g.InterpolationMode = InterpolationMode.HighQualityBicubic;
+            g.TextRenderingHint = TextRenderingHint.ClearTypeGridFit;
+            g.ScaleTransform(_dpiScale, _dpiScale);
 
-            var now = DateTime.UtcNow;
-            float sc = Math.Clamp(w / BaseCompactW, 0.8f, 1.05f);
+            float cx = HudLayoutEngine.BaseCanvasW * 0.5f;
+            float cy = HudLayoutEngine.IconCenterY;
+            _lastIconHitRect = HudLayoutEngine.ComputeIconHitRect(cx, cy, 62f);
 
-            // Base logo is gemini_blue for remote Gemini App and antigravity for local Antigravity MCP calls.
-            string wantedKey = phase is "collapse" or "detransform" or "fadeout" or "standby"
-                ? BaseAgentKey(isRemote)
-                : ResolveSpriteKey(hudState == "rec" ? "rec" : (hudState == "live" && !isRemote) ? "antigravity" : (string.IsNullOrWhiteSpace(iconKind) ? BaseAgentKey(isRemote) : iconKind));
-            double curMorphElapsed = (now - _morphUtc).TotalSeconds;
-            bool inActiveMorph = _morphFrom != null && curMorphElapsed < MorphDurationSec;
-            if (_renderKey == null)
-            {
-                _renderKey = wantedKey;
-                _pendingMorphKey = null;
-            }
-            else if (wantedKey != _renderKey)
-            {
-                // Minimum dwell time lets rapid tool bursts complete the current morph's peak instead of cutting it off
-                if (inActiveMorph && curMorphElapsed < MinMorphDwellSec && phase is not ("fadeout" or "collapse"))
-                {
-                    _pendingMorphKey = wantedKey;
-                }
-                else
-                {
-                    StartIconMorph(wantedKey, now);
-                    springAge = 0;
-                }
-            }
-            else if (_pendingMorphKey != null && (!inActiveMorph || curMorphElapsed >= MinMorphDwellSec))
-            {
-                if (_pendingMorphKey != _renderKey)
-                {
-                    StartIconMorph(_pendingMorphKey, now);
-                    springAge = 0;
-                }
-                _pendingMorphKey = null;
-            }
-            double morphT = (now - _morphUtc).TotalSeconds;
-            bool morphing = _morphFrom != null && morphT < MorphDurationSec;
+            using var labelFont = new Font(HudAssets.HudFontFamily, 9.5f, FontStyle.Bold);
+            using var badgeFont = new Font(HudAssets.HudFontFamily, 7.0f, FontStyle.Bold);
+            using var stepFont = new Font(HudAssets.HudFontFamily, 8.2f, FontStyle.Regular);
 
-            // 1. Floating icon (or dual blue + purple stars when 2+ agents work in parallel)
-            // Use Sin(omega * t) for spring bounce so it ALWAYS starts at 0 (no frame-0 jump)
-            float floatY = 2.0f * MathF.Sin((float)(animSec * 1.35));
-            float bounce = -4.2f * _springImpulse * MathF.Exp(-4.6f * (float)springAge) * MathF.Sin(11.5f * (float)springAge);
-            float cx = BaseCanvasW / 2f + _magX;
-            float cy = 54f + floatY + bounce + _magY;
-            float targetSep = _agentCount >= 2 ? 32f : 0f;
-            _agentSep += (targetSep - _agentSep) * 0.22f;
-            if (_agentSep > 2f)
-            {
-                string leftKey = EmbeddedIcons.ContainsKey("gemini_blue") ? "gemini_blue" : _renderKey;
-                string rightKey = EmbeddedIcons.ContainsKey("gemini_purple") ? "gemini_purple" : _renderKey;
-                Draw3DJellySprite(g, null, leftKey, cx - _agentSep, cy, sc * 0.86f, 1f, 1f, alpha, -1f, _tiltYaw, _tiltPitch, 0.03f * MathF.Sin((float)(animSec * 1.6)), (float)animSec, _specularPhase, _tiltPitch * 1.5f);
-                Draw3DJellySprite(g, null, rightKey, cx + _agentSep, cy, sc * 0.86f, 1f, 1f, alpha, -1f, _tiltYaw, _tiltPitch, -0.03f * MathF.Sin((float)(animSec * 1.6)), (float)animSec, _specularPhase, _tiltPitch * 1.5f);
-            }
-            else
-            {
-                DrawJellyIcon(g, cx, cy, sc, alpha, animSec, phase, hudState, morphing ? morphT : -1.0, (float)springAge);
-            }
+            var activeList = _isRemote ? _remoteActivityLog : (_steps.Count > 0 ? _steps : _remoteActivityLog);
+            var (targetW, targetH) = HudLayoutEngine.ComputeTargetPillSize(g, labelFont, _taskLabel, _drawerOpen, activeList.Count);
+            // Spring lerp for organic width/height expansion
+            _curW += (targetW - _curW) * 0.24f;
+            _curH += (targetH - _curH) * 0.24f;
 
-            if (phase is "collapse" or "standby" or "idle")
-            {
-                StopLoopSound();
-            }
-            else if (phase is "thinking" or "acting" or "rec" or "live")
-            {
-                EnsureLoopForIcon(_renderKey, _agentCount);
-            }
+            Hud3DIconRenderer.DrawIconWithMorph(
+                g, cx, cy, 56f, _curAlpha, animSec,
+                _iconKind, _prevIconKind, morphT,
+                _isHovered, isSpawning, spawnT);
 
-            // 2. Ultra-modern pure-black borderless pill with subtle animated status dot
-            float effPillAlpha = _drawerOpen ? alpha : alpha * Math.Clamp(_pillAlpha, 0f, 1f);
-            if (effPillAlpha > 0.015f)
+            if (_pillAlpha > 0.02f)
             {
-            var effectiveSteps = isRemote
-                ? (_drawerOpen ? _remoteActivityLog : null)
-                : steps;
-            string label = phase is "collapse" or "detransform" or "fadeout" ? finishBadge : ActiveLabel(taskLabel, steps);
-            if (string.IsNullOrWhiteSpace(label)) label = isRemote ? "Gemini App" : "Pensando...";
-            if (_drawerOpen && phase is not ("collapse" or "detransform" or "fadeout"))
-            {
-                label = isRemote ? "Pensamientos · Gemini App" : "Pasos · Antigravity";
-            }
-            if (!string.Equals(label, _lblCur, StringComparison.Ordinal))
-            {
-                _lblPrev = _lblCur;
-                _lblCur = label;
-                _lblUtc = now;
-            }
-            double lblAge = (now - _lblUtc).TotalSeconds;
-
-            // Clicking the icon toggles the drawer:
-            // - Antigravity (!isRemote): completed & pending steps (up to 6 rows when open, 3 compact while acting)
-            // - Gemini App (isRemote): thoughts / actions trail (up to 6 rows when open)
-            bool showStepsList = effectiveSteps != null && effectiveSteps.Count > 0 &&
-                (_drawerOpen || (!isRemote && phase is "acting" or "thinking" or "hold_expanded"));
-            int maxRows = _drawerOpen ? 6 : 3;
-            int shownSteps = showStepsList ? Math.Min(maxRows, effectiveSteps.Count) : 0;
-
-            using var measureFont = new Font(HudFontFamily, 10.4f, FontStyle.Regular, GraphicsUnit.Point);
-            using var stepFont = new Font(HudFontFamily, 8.6f, FontStyle.Regular, GraphicsUnit.Point);
-            float curTextW = g.MeasureString(_lblCur, measureFont).Width;
-            float prevTextW = string.IsNullOrEmpty(_lblPrev) ? curTextW : g.MeasureString(_lblPrev, measureFont).Width;
-            float shownTextW = lblAge < 0.28 ? Math.Max(curTextW, prevTextW) : curTextW;
-            float maxStepW = 0f;
-            if (showStepsList)
-            {
-                int off = Math.Max(0, effectiveSteps.Count - shownSteps);
-                for (int i = 0; i < shownSteps; i++)
-                {
-                    var st = effectiveSteps[off + i];
-                    string stTxt = $"{st.Label} {(st.ElapsedMs > 0 ? st.ElapsedMs + "ms" : "")}";
-                    maxStepW = Math.Max(maxStepW, g.MeasureString(stTxt, stepFont).Width + 28f);
-                }
-            }
-            float targetW = Math.Clamp(Math.Max(shownTextW + 62f, maxStepW + 38f), 124f, BaseCanvasW - 24f);
-            if (_pillW <= 1f) { _pillW = targetW; _pillWV = 0f; }
-            else
-            {
-                const float pwOmega = 15.0f;
-                const float pwZeta = 0.74f;
-                float pwAcc = pwOmega * pwOmega * (targetW - _pillW) - 2f * pwZeta * pwOmega * _pillWV;
-                _pillWV += pwAcc * 0.016f;
-                _pillW = Math.Clamp(_pillW + _pillWV * 0.016f, 106f, BaseCanvasW - 20f);
-            }
-
-            float extraH = shownSteps > 0 ? (shownSteps * 18f + 10f) : 0f;
-            // Smooth spawn/despawn unfold & lift animation for the black pill
-            float pillSpawnT = phase == "enter" ? Smooth(0f, 0.55f, (float)animSec) : 1f;
-            float pillDespawnT = phase == "fadeout" ? Math.Clamp(1f - alpha, 0f, 1f) : 0f;
-            float pillScaleX = (0.48f + 0.52f * pillSpawnT) * (1f - 0.46f * pillDespawnT * pillDespawnT);
-            float pillLiftY = (1f - pillSpawnT) * 7f + pillDespawnT * 6f;
-
-            float pw = Math.Max(42f, _pillW * sc * pillScaleX);
-            float ph = (PillH + extraH) * sc;
-            float headerH = PillH * sc;
-            float px = (BaseCanvasW - pw) / 2f;
-            float py = BarTopY + (1f - sc) * 10f + pillLiftY;
-            _lastPillBounds = new RectangleF(px, py, pw, ph);
-            float cornerR = shownSteps > 0 ? Math.Min(18f * sc, ph * 0.42f) : ph / 2f;
-            float scaledFontPt = Math.Clamp(10.4f * sc, 6.0f, 12.0f);
-            using var font = new Font(HudFontFamily, scaledFontPt, FontStyle.Regular, GraphicsUnit.Point);
-
-            // Whisper-soft ambient drop shadow only (zero outlines or borders inside/outside)
-            for (int i = 3; i >= 1; i--)
-            {
-                using var sp = RoundedRect(px - i * 1.4f, py + i * 2.4f, pw + i * 2.8f, ph + i * 1.2f, cornerR + i * 1.4f);
-                using var sb = new SolidBrush(Color.FromArgb((int)(14 * effPillAlpha), 0, 0, 0));
-                g.FillPath(sb, sp);
-            }
-            using (var path = RoundedRect(px, py, pw, ph, cornerR))
-            using (var bg = new SolidBrush(Color.FromArgb((int)(252 * effPillAlpha), 0, 0, 0)))
-            {
-                g.FillPath(bg, path);
-            }
-
-            // Animated spinning rainbow Gemini 4-point sparkle star on the left side of the black pill
-            float starCx = px + 17f * sc;
-            float starCy = py + headerH * 0.5f;
-            float starR = (5.6f + 0.55f * MathF.Sin((float)(animSec * 2.6))) * sc;
-            float starRotDeg = (float)(animSec * 38.0 % 360.0); // Gentle continuous slow spin
-            if (phase == "collapse" && finishOk)
-            {
-                using var okGlow = new SolidBrush(Color.FromArgb((int)(68 * effPillAlpha), 52, 211, 153));
-                g.FillEllipse(okGlow, starCx - starR * 1.35f, starCy - starR * 1.35f, starR * 2.7f, starR * 2.7f);
-                DrawMiniGeminiStar(g, starCx, starCy, starR, starRotDeg, effPillAlpha, (float)animSec, emeraldMode: true, errorMode: false);
-            }
-            else if (phase == "collapse" && !finishOk || hudState == "rec")
-            {
-                using var errGlow = new SolidBrush(Color.FromArgb((int)(72 * effPillAlpha), 244, 63, 94));
-                g.FillEllipse(errGlow, starCx - starR * 1.35f, starCy - starR * 1.35f, starR * 2.7f, starR * 2.7f);
-                DrawMiniGeminiStar(g, starCx, starCy, starR, starRotDeg, effPillAlpha, (float)animSec, emeraldMode: false, errorMode: true);
-            }
-            else
-            {
-                DrawMiniGeminiStar(g, starCx, starCy, starR, starRotDeg, effPillAlpha, (float)animSec, emeraldMode: false, errorMode: false);
-            }
-
-            // 3. Label with clean vertical slide + non-overlapping fade (shifted gently right of status dot)
-            float padLeft = 26f * sc;
-            float padRight = 14f * sc;
-            var cell = new RectangleF(px + padLeft, py, Math.Max(1f, pw - padLeft - padRight), headerH);
-            using var sf = new StringFormat(StringFormatFlags.NoWrap)
-            {
-                Alignment = StringAlignment.Center,
-                LineAlignment = StringAlignment.Center,
-                Trimming = StringTrimming.EllipsisCharacter,
-            };
-            if (pw >= 48f)
-            {
-                if (lblAge < 0.14 && !string.IsNullOrEmpty(_lblPrev))
-                {
-                    float o = Smooth(0f, 0.14f, (float)lblAge);
-                    var r = cell; r.Y -= 4f * o;
-                    using var ob = new SolidBrush(Color.FromArgb((int)(236 * effPillAlpha * (1f - o)), 245, 247, 250));
-                    g.DrawString(_lblPrev, font, ob, r, sf);
-                }
-                float inP = string.IsNullOrEmpty(_lblPrev) ? 1f : Smooth(0.10f, 0.28f, (float)lblAge);
-                if (inP > 0f)
-                {
-                    var r = cell; r.Y += 4f * (1f - inP);
-                    using var tb = new SolidBrush(Color.FromArgb((int)(248 * effPillAlpha * inP), 245, 247, 250));
-                    g.DrawString(_lblCur, font, tb, r, sf);
-                }
-            }
-
-            // 4. Expandable step list for Antigravity local multi-step tasks
-            if (showStepsList && shownSteps > 0)
-            {
-                int off = Math.Max(0, effectiveSteps.Count - shownSteps);
-                using var leftSf = new StringFormat(StringFormatFlags.NoWrap)
-                {
-                    Alignment = StringAlignment.Near,
-                    LineAlignment = StringAlignment.Center,
-                    Trimming = StringTrimming.EllipsisCharacter,
-                };
-                using var rightSf = new StringFormat(StringFormatFlags.NoWrap)
-                {
-                    Alignment = StringAlignment.Far,
-                    LineAlignment = StringAlignment.Center,
-                };
-                for (int i = 0; i < shownSteps; i++)
-                {
-                    var st = effectiveSteps[off + i];
-                    float ry = py + headerH + i * (18f * sc);
-                    float dotR = 2.6f * sc;
-                    bool active = st.State == "active";
-                    bool err = st.State == "error";
-                    Color dotCol = err ? Color.FromArgb((int)(240 * effPillAlpha), 244, 63, 94)
-                        : active ? Color.FromArgb((int)(245 * effPillAlpha), 66, 133, 244)
-                        : Color.FromArgb((int)(185 * effPillAlpha), 148, 163, 184);
-                    using var db = new SolidBrush(dotCol);
-                    g.FillEllipse(db, px + 16f * sc, ry + (9f * sc) - dotR, dotR * 2f, dotR * 2f);
-
-                    var lblRect = new RectangleF(px + 28f * sc, ry, Math.Max(1f, pw - 82f * sc), 18f * sc);
-                    using var lbr = new SolidBrush(Color.FromArgb((int)((active ? 240 : 175) * effPillAlpha), 226, 232, 240));
-                    g.DrawString(st.Label ?? "", stepFont, lbr, lblRect, leftSf);
-
-                    if (st.ElapsedMs > 0)
-                    {
-                        var msRect = new RectangleF(px + pw - 62f * sc, ry, 48f * sc, 18f * sc);
-                        using var mbr = new SolidBrush(Color.FromArgb((int)(140 * effPillAlpha), 148, 163, 184));
-                        g.DrawString($"{st.ElapsedMs}ms", stepFont, mbr, msRect, rightSf);
-                    }
-                }
-            }
+                var pillRect = new RectangleF(cx - _curW * 0.5f, HudLayoutEngine.BarTopY, _curW, _curH);
+                HudPillRenderer.DrawModernPill(
+                    g, pillRect, _curAlpha, _pillAlpha, animSec,
+                    _iconKind, _taskLabel, _agentSource, _isRemote,
+                    _drawerOpen, _steps, _remoteActivityLog,
+                    labelFont, badgeFont, stepFont);
             }
         }
-        ApplyLayeredBitmap(bmp, _originX, _originY);
-        DumpFrameIfRequested(bmp);
+
+        HudAssets.DumpFrameIfRequested(bmp);
+        HudAssets.PresentLayeredBitmap(_hwnd, bmp, _originX, _originY);
     }
 
-    // Debug aid (off by default): ZALVRYX_PULSE_HUD_DUMP_DIR=<dir> saves rendered HUD frames (the live window is excluded from screen capture).
-    private static readonly string DumpDir = Environment.GetEnvironmentVariable("ZALVRYX_PULSE_HUD_DUMP_DIR");
-    private int _dumpIndex;
-
-    private void DumpFrameIfRequested(Bitmap bmp)
+    private static string TruncateLabel(string label, int max = 36)
     {
-        if (string.IsNullOrWhiteSpace(DumpDir) || _dumpIndex >= 600) return;
-        try
-        {
-            Directory.CreateDirectory(DumpDir);
-            bmp.Save(Path.Combine(DumpDir, $"hud_{_dumpIndex++:D4}.png"), ImageFormat.Png);
-        }
-        catch { }
-    }
-
-    private static void PlayHudSoundForIcon(string iconKey)
-    {
-        if (SoundDisabled) return;
-        EnsureMixerInit();
-        var now = DateTime.UtcNow;
-        if ((now - _lastMorphSoundUtc).TotalMilliseconds < 180.0) return;
-        _lastMorphSoundUtc = now;
-
-        // 1. Play upward liquid morph when entering a tool, or soft downward settle when returning to Gemini/Antigravity
-        bool returningToBase = !string.IsNullOrEmpty(iconKey) && (
-            iconKey.StartsWith("gemini", StringComparison.OrdinalIgnoreCase) ||
-            string.Equals(iconKey, "antigravity", StringComparison.OrdinalIgnoreCase));
-        if (returningToBase && HudAudioMixer.HasSound("sfx_despawn"))
-        {
-            HudAudioMixer.PlayOneShot("sfx_despawn", 0.68f, 0);
-            return;
-        }
-        var morphKey = PickMorphKey();
-        if (morphKey != null)
-        {
-            HudAudioMixer.PlayOneShot(morphKey, 0.72f, 0);
-        }
-
-        // 2. Layer the dedicated per-icon / object sound polyphonically (ALL 36 icons covered)
-        string normalized = (iconKey ?? "").Trim().ToLowerInvariant();
-        string specific = normalized switch
-        {
-            "antigravity" => "sfx_antigravity",
-            "browser" => "sfx_browser",
-            "calendar" => "sfx_calendar",
-            "camera" => "sfx_camera",
-            "camera_live" => "sfx_camera_live",
-            "canva" => "sfx_canva",
-            "compass" => "sfx_compass",
-            "docs" => "sfx_docs",
-            "drive" => "sfx_drive",
-            "figma" => "sfx_figma",
-            "files" => "sfx_files",
-            "game" => "sfx_game",
-            "gemini" or "gemini_alt" or "gemini_blue" => "sfx_gemini",
-            "gemini_purple" => "sfx_gemini_purple",
-            "gemini_red" or "rec" => "sfx_rec",
-            "github" => "sfx_github",
-            "gmail" => "sfx_gmail",
-            "meet" => "sfx_meet",
-            "message" => "sfx_message",
-            "notebook" => "sfx_notebook",
-            "pencil" => "sfx_pencil",
-            "photos" => "sfx_photos",
-            "plan" => "sfx_plan",
-            "sheets" => "sfx_sheets",
-            "slides" => "sfx_slides",
-            "swarm" => "sfx_swarm",
-            "tasks" => "sfx_tasks",
-            "terminal" => "sfx_terminal",
-            "tool" => "sfx_tool",
-            "translate" => "sfx_translate",
-            "vision" => "sfx_vision",
-            "wallet" => "sfx_wallet",
-            "youtube" => "sfx_youtube",
-            _ => "sfx_google",
-        };
-        if (specific != null && HudAudioMixer.HasSound(specific))
-        {
-            HudAudioMixer.PlayOneShot(specific, 0.62f, 85);
-        }
-    }
-
-    private void StartIconMorph(string nextKey, DateTime now, bool playIconSound = true)
-    {
-        _morphFrom = _renderKey;
-        _morphUtc = now;
-        _renderKey = nextKey;
-        _pendingMorphKey = null;
-        _springUtc = now;
-        _springImpulse = 0.30f;
-        _jellyScaleV += 3.2f; // Snappy elastic jelly pop on morph
-        _tiltYawV += 1.9f;    // Subtle 3D turn kick into morph
-        if (playIconSound) PlayHudSoundForIcon(nextKey);
-    }
-
-    private void DrawJellyIcon(Graphics g, float cx, float cy, float sc, float alpha, double animSec,
-        string phase, string hudState, double morphT, float springAge)
-    {
-        float enterT = phase == "enter" ? Math.Clamp((float)(animSec / 0.72), 0f, 1f) : 1f;
-        float enterFold = phase == "enter" ? (1f - enterT) : 0f;
-        float enterBack = 1f + 2.4f * MathF.Pow(enterT - 1f, 3f) + 1.4f * MathF.Pow(enterT - 1f, 2f);
-        float enterScale = phase == "enter" ? (0.30f + 0.70f * Math.Clamp(enterBack, 0f, 1.16f)) : 1f;
-        float exitFold = phase == "fadeout" ? Math.Clamp(1f - alpha, 0f, 1f) : 0f;
-        float exitScale = phase == "fadeout"
-            ? (exitFold < 0.24f ? 1f + 0.08f * MathF.Sin(exitFold / 0.24f * MathF.PI) : Math.Max(0.10f, 1f - (exitFold - 0.24f) / 0.76f))
-            : 1f;
-        float sizeScale = sc * enterScale * exitScale;
-
-        // Calm, continuous idle motion with zero discontinuities on long sessions
-        float rollRad = (1.6f * MathF.Sin((float)(animSec * 1.18)) - 18f * enterFold + 16f * exitFold) * (MathF.PI / 180f);
-        float breath = hudState == "rec"
-            ? 0.045f * MathF.Pow(MathF.Max(0f, MathF.Sin((float)(animSec * 4.0))), 3f)
-            : 0.017f * MathF.Sin((float)(animSec * 1.85));
-        // Velocity-damped harmonic spring contribution (area conserved: sx = 1/sy)
-        float springOffset = (_jellyScale - 1f) * 0.30f;
-        float wob = springAge < 1.2f ? Math.Clamp(_springImpulse * 0.22f * MathF.Exp(-4.6f * springAge) * MathF.Sin(12.5f * springAge), -0.07f, 0.07f) : 0f;
-        float sy = Math.Clamp(1f + breath + wob + springOffset, 0.86f, 1.14f);
-        float sx = Math.Clamp(1f / sy, 0.86f, 1.14f);
-
-        float enterYaw = enterFold * 0.78f;
-        float yaw = _tiltYaw + enterYaw;
-        float pitch = _tiltPitch;
-        float morphNorm = -1f;
-        if (morphT >= 0.0 && _morphFrom != null)
-        {
-            float rawMorph = Math.Clamp((float)(morphT / MorphDurationSec), 0f, 1f);
-            bool returningToBase = _renderKey != null && (
-                _renderKey.StartsWith("gemini", StringComparison.OrdinalIgnoreCase) ||
-                string.Equals(_renderKey, "antigravity", StringComparison.OrdinalIgnoreCase));
-            // When returning to the Gemini/Antigravity star, resolve out of the tool shape cleanly
-            // so the animation forms and settles unmistakably as the glowing 4-point star.
-            morphNorm = returningToBase
-                ? 1f - MathF.Pow(1f - rawMorph, 2.35f)
-                : rawMorph;
-            float mid = MathF.Sin(rawMorph * MathF.PI);
-            // Gentle viscous 3D turn & elastic stretch during the true SDF silhouette morph
-            yaw += (returningToBase ? 0.24f : 0.34f) * MathF.Sin(rawMorph * MathF.PI * 2f) * mid;
-            pitch -= (returningToBase ? 0.12f : 0.16f) * mid;
-            sx *= (1f + (returningToBase ? 0.11f : 0.08f) * mid);
-            sy *= (1f - (returningToBase ? 0.08f : 0.06f) * mid);
-            rollRad += (returningToBase ? 0.14f : 0.10f) * MathF.Sin(rawMorph * MathF.PI * 2f) * mid;
-        }
-
-        Draw3DJellySprite(g, _morphFrom, _renderKey, cx, cy, sizeScale, sx, sy, alpha, morphNorm, yaw, pitch, rollRad, (float)animSec, _specularPhase, _tiltPitch * 1.6f);
-    }
-
-    private void Draw3DJellySprite(
-        Graphics g, string fromKey, string toKey, float cx, float cy, float sizeScale,
-        float sx, float sy, float alpha, float morphNorm, float yawRad, float pitchRad, float rollRad,
-        float animSec, float lightOffX, float lightOffY)
-    {
-        if (toKey == null || !EmbeddedIcons.TryGetValue(toKey, out var toSprite))
-        {
-            // Safe vector fallback when target bitmap is missing (never freeze or crash)
-            DrawMiniGeminiStar(g, cx, cy, 16f * Math.Clamp(sizeScale, 0.4f, 1.3f), animSec * 45f, alpha, animSec, emeraldMode: false, errorMode: false);
-            return;
-        }
-        Bitmap fromSprite = null;
-        if (morphNorm >= 0f && morphNorm < 1f && fromKey != null)
-            EmbeddedIcons.TryGetValue(fromKey, out fromSprite);
-
-        if (_jellyOutBmp == null)
-        {
-            _jellyOutBmp = new Bitmap(JellyOutSize, JellyOutSize, PixelFormat.Format32bppPArgb);
-            _jellyPixelScratch = new byte[JellyOutSize * JellyOutSize * 4];
-        }
-
-        // Dynamic light sweeps automatically during morph or tracks cursor proximity
-        float effLightX = morphNorm >= 0f ? MathF.Sin(morphNorm * MathF.PI * 2f) * 0.9f : lightOffX;
-        Jelly3DRenderer.Render(
-            _jellyOutBmp, _jellyPixelScratch,
-            fromKey, fromSprite,
-            toKey, toSprite,
-            morphNorm,
-            yawRad, pitchRad, rollRad,
-            sizeScale, sx, sy,
-            alpha, animSec,
-            effLightX, lightOffY);
-
-        // Soft shape-following atmospheric glow behind the 3D icon (subtle, keeps focus on the crystal icon)
-        if (IconGlows.TryGetValue(toKey, out var glow))
-        {
-            float gs = IconSize * sizeScale * 1.18f;
-            float ga = Math.Clamp(alpha * (0.16f + 0.05f * MathF.Sin(animSec * 1.8f)), 0f, 1f);
-            using var ia = new ImageAttributes();
-            ia.SetColorMatrix(new ColorMatrix { Matrix33 = ga }, ColorMatrixFlag.Default, ColorAdjustType.Bitmap);
-            g.DrawImage(glow, new Rectangle((int)MathF.Round(cx - gs / 2f), (int)MathF.Round(cy - gs / 2f), (int)MathF.Round(gs), (int)MathF.Round(gs)),
-                0, 0, glow.Width, glow.Height, GraphicsUnit.Pixel, ia);
-        }
-
-        float drawSz = 96f * Math.Clamp(sizeScale, 0.25f, 1.35f);
-        g.InterpolationMode = InterpolationMode.HighQualityBicubic;
-        g.PixelOffsetMode = PixelOffsetMode.HighQuality;
-        g.DrawImage(_jellyOutBmp, new RectangleF(cx - drawSz * 0.5f, cy - drawSz * 0.47f, drawSz, drawSz));
-    }
-
-    private void DrawSpriteWithGlow(Graphics g, string key, float cx, float cy, float size, float alpha,
-        float rotDeg, float sx, float sy, float animSec, float yawRad = 0f, float pitchRad = 0f, float specularPhase = 0f)
-    {
-        if (key == null || !EmbeddedIcons.TryGetValue(key, out var sprite)) return;
-        float effAlpha = Math.Clamp(alpha, 0f, 1f);
-        if (effAlpha < 0.01f) return;
-
-        // 3D foreshortening + diagonal shear derived from interactive tilt angles
-        float cosYaw = Math.Clamp(MathF.Cos(yawRad), 0.36f, 1f);
-        float cosPitch = Math.Clamp(MathF.Cos(pitchRad), 0.42f, 1f);
-        float finalSx = sx * cosYaw;
-        float finalSy = sy * cosPitch;
-        float shearX = Math.Clamp(MathF.Sin(yawRad) * 0.14f, -0.14f, 0.14f);
-        float shearY = Math.Clamp(MathF.Sin(pitchRad) * 0.10f, -0.10f, 0.10f);
-
-        // Soft floating contact shadow underneath (shifts slightly opposite the tilt/light vector)
-        var shSaved = g.Save();
-        float shX = cx - MathF.Sin(yawRad) * 5.5f;
-        float shY = cy + size * 0.42f - MathF.Sin(pitchRad) * 3.0f;
-        float shW = size * 0.62f * cosYaw;
-        float shH = size * 0.18f;
-        using (var shPath = new GraphicsPath())
-        {
-            shPath.AddEllipse(shX - shW * 0.5f, shY - shH * 0.5f, shW, shH);
-            using var shBrush = new PathGradientBrush(shPath)
-            {
-                CenterColor = Color.FromArgb((int)(54 * effAlpha), 0, 0, 0),
-                SurroundColors = new[] { Color.FromArgb(0, 0, 0, 0) }
-            };
-            g.FillPath(shBrush, shPath);
-        }
-        g.Restore(shSaved);
-
-        var saved = g.Save();
-        g.TranslateTransform(cx, cy);
-        g.RotateTransform(rotDeg);
-        if (Math.Abs(shearX) > 0.002f || Math.Abs(shearY) > 0.002f)
-        {
-            using var shearM = new Matrix(1f, shearY, shearX, 1f, 0f, 0f);
-            g.MultiplyTransform(shearM);
-        }
-        g.ScaleTransform(finalSx, finalSy);
-        g.InterpolationMode = InterpolationMode.HighQualityBicubic;
-        g.PixelOffsetMode = PixelOffsetMode.HighQuality;
-
-        if (IconGlows.TryGetValue(key, out var glow))
-        {
-            float gs = size * 1.18f;
-            float ga = Math.Clamp(effAlpha * (0.22f + 0.06f * MathF.Sin(animSec * 1.8f)), 0f, 1f);
-            using var ia = new ImageAttributes();
-            ia.SetColorMatrix(new ColorMatrix { Matrix33 = ga }, ColorMatrixFlag.Default, ColorAdjustType.Bitmap);
-            g.DrawImage(glow, new Rectangle((int)MathF.Round(-gs / 2f), (int)MathF.Round(-gs / 2f), (int)MathF.Round(gs), (int)MathF.Round(gs)),
-                0, 0, glow.Width, glow.Height, GraphicsUnit.Pixel, ia);
-        }
-
-        // Reuse offscreen scratch canvas to apply alpha-masked dynamic specular glass sheen (zero boxy artifacts)
-        const int scratchSz = 128;
-        if (_scratchSpriteBmp == null)
-            _scratchSpriteBmp = new Bitmap(scratchSz, scratchSz, PixelFormat.Format32bppPArgb);
-        using (var sg = Graphics.FromImage(_scratchSpriteBmp))
-        {
-            sg.Clear(Color.Transparent);
-            sg.InterpolationMode = InterpolationMode.HighQualityBicubic;
-            sg.SmoothingMode = SmoothingMode.HighQuality;
-            sg.CompositingMode = CompositingMode.SourceOver;
-            sg.DrawImage(sprite, 0, 0, scratchSz, scratchSz);
-        }
-
-        // Fast pure-memory diagonal specular sweep strictly masked by each pixel's premultiplied alpha
-        float sheenPos = 0.5f + specularPhase * 0.42f;
-        float tiltBoost = MathF.Min(1f, (MathF.Abs(yawRad) + MathF.Abs(pitchRad)) * 1.4f);
-        float sheenStrength = Math.Clamp(0.20f + 0.24f * tiltBoost, 0.14f, 0.46f);
-        var bmpData = _scratchSpriteBmp.LockBits(new Rectangle(0, 0, scratchSz, scratchSz), ImageLockMode.ReadWrite, PixelFormat.Format32bppPArgb);
-        try
-        {
-            int stride = bmpData.Stride;
-            int totalBytes = Math.Abs(stride) * scratchSz;
-            byte[] pxBuf = new byte[totalBytes];
-            Marshal.Copy(bmpData.Scan0, pxBuf, 0, totalBytes);
-            const float invSz = 1f / scratchSz;
-            for (int y = 0; y < scratchSz; y++)
-            {
-                int row = y * stride;
-                float yn = y * invSz * 0.62f;
-                for (int x = 0; x < scratchSz; x++)
-                {
-                    int idx = row + x * 4;
-                    byte a = pxBuf[idx + 3];
-                    if (a == 0) continue;
-                    float diag = (x * invSz * 0.78f + yn) - sheenPos;
-                    // Gaussian softbox ribbon + subtle top-left Fresnel lift
-                    float band = MathF.Exp(-(diag * diag) * 26f) * sheenStrength;
-                    float fresnel = (x < 40 && y < 40) ? (1f - (x + y) / 80f) * 0.08f : 0f;
-                    float add = (band + fresnel) * a;
-                    if (add < 0.5f) continue;
-                    int b = pxBuf[idx] + (int)(add * 1.00f);
-                    int gVal = pxBuf[idx + 1] + (int)(add * 0.98f);
-                    int rVal = pxBuf[idx + 2] + (int)(add * 0.96f);
-                    pxBuf[idx] = (byte)(b > a ? a : b);
-                    pxBuf[idx + 1] = (byte)(gVal > a ? a : gVal);
-                    pxBuf[idx + 2] = (byte)(rVal > a ? a : rVal);
-                }
-            }
-            Marshal.Copy(pxBuf, 0, bmpData.Scan0, totalBytes);
-        }
-        finally
-        {
-            _scratchSpriteBmp.UnlockBits(bmpData);
-        }
-
-        var dst = new Rectangle((int)MathF.Round(-size / 2f), (int)MathF.Round(-size / 2f), (int)MathF.Round(size), (int)MathF.Round(size));
-        if (effAlpha < 0.99f)
-        {
-            using var ia = new ImageAttributes();
-            ia.SetColorMatrix(new ColorMatrix { Matrix33 = effAlpha }, ColorMatrixFlag.Default, ColorAdjustType.Bitmap);
-            g.DrawImage(_scratchSpriteBmp, dst, 0, 0, scratchSz, scratchSz, GraphicsUnit.Pixel, ia);
-        }
-        else
-        {
-            g.DrawImage(_scratchSpriteBmp, dst);
-        }
-        g.Restore(saved);
-    }
-
-    // Wobbling iridescent 3D glass cushion blob used between two icons (Blender-style subsurface & softbox gloss).
-    private static void DrawJellyBlob(Graphics g, float size, float alpha, float t)
-    {
-        float r = size * 0.5f;
-        const int n = 48;
-        var pts = new PointF[n];
-        for (int i = 0; i < n; i++)
-        {
-            float a = i * MathF.PI * 2f / n;
-            float rr = r * (1f + 0.11f * MathF.Sin(3f * a + t * 11f) + 0.06f * MathF.Sin(5f * a - t * 15f) + 0.03f * MathF.Cos(2f * a + t * 7f));
-            pts[i] = new PointF(MathF.Cos(a) * rr, MathF.Sin(a) * rr * 0.92f);
-        }
-        using var path = new GraphicsPath();
-        path.AddClosedCurve(pts, 0.5f);
-        int A(int v) => Math.Clamp((int)(v * alpha), 0, 255);
-
-        // Soft outer subsurface aura
-        using (var aura = new PathGradientBrush(path)
-        {
-            CenterColor = Color.FromArgb(A(60), 139, 92, 246),
-            SurroundColors = new[] { Color.FromArgb(0, 59, 130, 246) }
-        })
-        {
-            var auraState = g.Save();
-            g.ScaleTransform(1.26f, 1.26f);
-            g.FillPath(aura, path);
-            g.Restore(auraState);
-        }
-
-        // Core iridescent multi-stop glass fill
-        using (var br = new LinearGradientBrush(new RectangleF(-r, -r, r * 2f, r * 2f), Color.White, Color.White, 35f + t * 120f))
-        {
-            br.InterpolationColors = new ColorBlend(5)
-            {
-                Positions = new[] { 0f, 0.26f, 0.50f, 0.74f, 1f },
-                Colors = new[]
-                {
-                    Color.FromArgb(A(250), 59, 130, 246),
-                    Color.FromArgb(A(250), 139, 92, 246),
-                    Color.FromArgb(A(250), 236, 72, 153),
-                    Color.FromArgb(A(250), 251, 146, 60),
-                    Color.FromArgb(A(250), 34, 211, 238),
-                },
-            };
-            g.FillPath(br, path);
-        }
-
-        // Primary curved studio softbox highlight (upper-left)
-        using (var gloss = new GraphicsPath())
-        {
-            gloss.AddEllipse(-r * 0.64f, -r * 0.72f, r * 0.86f, r * 0.44f);
-            using var gb = new SolidBrush(Color.FromArgb(A(170), 255, 255, 255));
-            g.FillPath(gb, gloss);
-        }
-        // Secondary bottom-right bounce specular
-        using (var bounceGloss = new GraphicsPath())
-        {
-            bounceGloss.AddEllipse(r * 0.08f, r * 0.30f, r * 0.46f, r * 0.22f);
-            using var bb = new SolidBrush(Color.FromArgb(A(92), 210, 240, 255));
-            g.FillPath(bb, bounceGloss);
-        }
-        using var rim = new Pen(Color.FromArgb(A(125), 255, 255, 255), 1.35f);
-        g.DrawPath(rim, path);
-    }
-
-    private static void DrawMiniGeminiStar(Graphics g, float cx, float cy, float r, float rotDeg, float alpha, float animSec, bool emeraldMode, bool errorMode)
-    {
-        var saved = g.Save();
-        g.TranslateTransform(cx, cy);
-        g.RotateTransform(rotDeg);
-        g.SmoothingMode = SmoothingMode.AntiAlias;
-
-        // Smooth 4-point Gemini sparkle path
-        using var starPath = new GraphicsPath();
-        const float k = 0.24f;
-        var pts = new[]
-        {
-            new PointF(0f, -r),
-            new PointF(r * k, -r * k),
-            new PointF(r, 0f),
-            new PointF(r * k, r * k),
-            new PointF(0f, r),
-            new PointF(-r * k, r * k),
-            new PointF(-r, 0f),
-            new PointF(-r * k, -r * k),
-        };
-        starPath.AddClosedCurve(pts, 0.22f);
-
-        int A(int v) => Math.Clamp((int)(v * alpha), 0, 255);
-        if (emeraldMode)
-        {
-            using var br = new LinearGradientBrush(new RectangleF(-r, -r, r * 2f, r * 2f),
-                Color.FromArgb(A(255), 52, 211, 153), Color.FromArgb(A(255), 16, 185, 129), 45f);
-            g.FillPath(br, starPath);
-        }
-        else if (errorMode)
-        {
-            using var br = new LinearGradientBrush(new RectangleF(-r, -r, r * 2f, r * 2f),
-                Color.FromArgb(A(255), 251, 113, 133), Color.FromArgb(A(255), 244, 63, 94), 45f);
-            g.FillPath(br, starPath);
-        }
-        else
-        {
-            // Slowly cycling smooth rainbow Gemini gradient
-            float hShift = animSec * 0.9f;
-            static Color HsvColor(float hDeg, float s, float v, int a)
-            {
-                float h = ((hDeg % 360f) + 360f) % 360f;
-                float c = v * s;
-                float x = c * (1f - MathF.Abs(((h / 60f) % 2f) - 1f));
-                float m = v - c;
-                float rr = 0f, gg = 0f, bb = 0f;
-                if (h < 60f) { rr = c; gg = x; }
-                else if (h < 120f) { rr = x; gg = c; }
-                else if (h < 180f) { gg = c; bb = x; }
-                else if (h < 240f) { gg = x; bb = c; }
-                else if (h < 300f) { rr = x; bb = c; }
-                else { rr = c; bb = x; }
-                return Color.FromArgb(a, (int)((rr + m) * 255f), (int)((gg + m) * 255f), (int)((bb + m) * 255f));
-            }
-            float baseHue = (hShift * 55f) % 360f;
-            using var glowB = new SolidBrush(HsvColor(baseHue + 40f, 0.78f, 1.0f, A(58)));
-            g.FillEllipse(glowB, -r * 1.4f, -r * 1.4f, r * 2.8f, r * 2.8f);
-            using var br = new LinearGradientBrush(new RectangleF(-r, -r, r * 2f, r * 2f), Color.White, Color.White, (hShift * 70f) % 360f);
-            br.InterpolationColors = new ColorBlend(4)
-            {
-                Positions = new[] { 0f, 0.33f, 0.66f, 1f },
-                Colors = new[]
-                {
-                    HsvColor(baseHue, 0.80f, 1.0f, A(255)),
-                    HsvColor(baseHue + 65f, 0.82f, 1.0f, A(255)),
-                    HsvColor(baseHue + 145f, 0.78f, 1.0f, A(255)),
-                    HsvColor(baseHue + 230f, 0.80f, 1.0f, A(255)),
-                },
-            };
-            g.FillPath(br, starPath);
-        }
-        g.Restore(saved);
-    }
-
-    private static GraphicsPath RoundedRect(float x, float y, float w, float h, float r)
-    {
-        float d = Math.Min(r * 2f, Math.Min(w, h));
-        var path = new GraphicsPath();
-        path.AddArc(x, y, d, d, 180, 90);
-        path.AddArc(x + w - d, y, d, d, 270, 90);
-        path.AddArc(x + w - d, y + h - d, d, d, 0, 90);
-        path.AddArc(x, y + h - d, d, d, 90, 90);
-        path.CloseFigure();
-        return path;
-    }
-
-    private void ClearImmediate()
-    {
-        if (_hwnd == IntPtr.Zero) return;
-        int physW = (int)Math.Ceiling(BaseCanvasW * _dpiScale);
-        int physH = (int)Math.Ceiling(BaseCanvasH * _dpiScale);
-        using var bmp = new Bitmap(physW, physH, PixelFormat.Format32bppPArgb);
-        using (var g = Graphics.FromImage(bmp)) g.Clear(Color.Transparent);
-        ApplyLayeredBitmap(bmp, _originX, _originY);
-    }
-
-    private void ApplyLayeredBitmap(Bitmap bmp, int x, int y)
-    {
-        IntPtr screenDc = Win32.GetDC(IntPtr.Zero);
-        IntPtr memDc = Win32.CreateCompatibleDC(screenDc);
-        IntPtr hBmp = IntPtr.Zero;
-        IntPtr oldBmp = IntPtr.Zero;
-        try
-        {
-            hBmp = bmp.GetHbitmap(Color.FromArgb(0));
-            oldBmp = Win32.SelectObject(memDc, hBmp);
-            var ptDst = new Win32.POINT(x, y);
-            var size = new Win32.SIZE(bmp.Width, bmp.Height);
-            var ptSrc = new Win32.POINT(0, 0);
-            var blend = new Win32.BLENDFUNCTION { BlendOp = Win32.AC_SRC_OVER, BlendFlags = 0, SourceConstantAlpha = 255, AlphaFormat = Win32.AC_SRC_ALPHA };
-            Win32.UpdateLayeredWindow(_hwnd, screenDc, ref ptDst, ref size, memDc, ref ptSrc, 0, ref blend, Win32.ULW_ALPHA);
-        }
-        finally
-        {
-            if (oldBmp != IntPtr.Zero) Win32.SelectObject(memDc, oldBmp);
-            if (hBmp != IntPtr.Zero) Win32.DeleteObject(hBmp);
-            Win32.DeleteDC(memDc);
-            Win32.ReleaseDC(IntPtr.Zero, screenDc);
-        }
+        string s = (label ?? "Pulse X").Trim();
+        return s.Length <= max ? s : s[..(max - 3)] + "...";
     }
 
     public void Dispose()
     {
         if (_disposed) return;
         _disposed = true;
-        if (_hwnd != IntPtr.Zero)
+        try
         {
-            void CleanupOnUi()
-            {
-                try { StopLoopSound(); HudAudioMixer.Shutdown(); } catch { }
-                try { _animTimer?.Stop(); _animTimer?.Dispose(); } catch { }
-                try { _scratchSpriteBmp?.Dispose(); _scratchSpriteBmp = null; } catch { }
-                try { _jellyOutBmp?.Dispose(); _jellyOutBmp = null; } catch { }
-                try { ClearImmediate(); } catch { }
-                if (_hwnd != IntPtr.Zero) { Win32.DestroyWindow(_hwnd); _hwnd = IntPtr.Zero; }
-                try { SWF.Application.ExitThread(); } catch { }
-            }
-            if (Thread.CurrentThread == _uiThread)
-            {
-                CleanupOnUi();
-            }
-            else
-            {
-                _uiQueue.Enqueue(CleanupOnUi);
-                Win32.PostMessage(_hwnd, WM_RUN_UI, IntPtr.Zero, IntPtr.Zero);
-            }
+            _animTimer?.Stop();
+            _animTimer?.Dispose();
+            HudAudioMixer.Shutdown();
+            if (_hwnd != IntPtr.Zero) Win32.DestroyWindow(_hwnd);
         }
+        catch { }
+        _ready.Dispose();
     }
 }

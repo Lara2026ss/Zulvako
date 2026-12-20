@@ -1,7 +1,7 @@
 {
   "name": "zalvryx-plus",
-  "version": "9.9.0",
-  "description": "Zalvryx Plus v9.9.0 — Accelerated Node.js 24 Core (Inverted Search Index, Lazy Studio Init, Universal Bug Flight Recorder & Action Auditor) + Superior 5-Stage Blender 5.x HD Pipeline (bmesh/PBR/Studio Rig/Quality Gate) + blender-hd-mastery Skill.",
+  "version": "9.9.1",
+  "description": "Zalvryx Plus v9.9.1 — Pulse X 3D Gemini Agent HUD (15 Blender 5.3.1 3D RGBA icons, real-time 3D Gemini star, fluid 3D flip morphs, 57 task-adaptive SFX, modular C# Overlay/Input) + Accelerated Node 24 Core & 5-Stage Blender HD Domain.",
   "type": "module",
   "main": "server.mjs",
   "bin": {

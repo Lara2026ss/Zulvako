@@ -14,7 +14,7 @@ test("Assets inventory: exact embedded icons (.png) and sounds (.wav) counts", (
   const icons = fs.readdirSync(iconsDir).filter((f) => f.endsWith(".png"));
   const sounds = fs.readdirSync(soundsDir).filter((f) => f.endsWith(".wav"));
   assert.equal(icons.length, 36, `Expected 36 PNG sprites, found ${icons.length}`);
-  assert.equal(sounds.length, 50, `Expected 50 WAV sounds (3 base + 4 morph + 37 per-icon/object sfx + 6 ambient loops, incl. sfx_click & sfx_detransform), found ${sounds.length}`);
+  assert.equal(sounds.length, 57, `Expected 57 WAV sounds (50 prior + 7 v9.9.1 task-adaptive 3D family sfx), found ${sounds.length}`);
   for (const sfx of [
     "spawn.wav", "done.wav", "sfx_despawn.wav",
     "morph_1.wav", "morph_2.wav", "morph_3.wav", "morph_4.wav",
@@ -75,7 +75,7 @@ test("AntigravityActivityWatcher defaults to opt-in 'off' and PastePrompt checks
   const watcherSrc = fs.readFileSync(watcherPath, "utf8");
   assert.ok(watcherSrc.includes('GetEnvironmentVariable("ZALVRYX_AGY_WATCHER") ?? "off"'), "AGY watcher must default to off");
 
-  const dispPath = path.join(ROOT, "services", "pulse-x-service", "Input", "BackgroundDispatcher.cs");
+  const dispPath = path.join(ROOT, "services", "pulse-x-service", "Input", "BackgroundDispatcher.Input.cs");
   const dispSrc = fs.readFileSync(dispPath, "utf8");
   assert.ok(dispSrc.includes('"FOCUS_FAILED"'), "PastePrompt must abort with FOCUS_FAILED when focus is lost");
   assert.ok(dispSrc.includes('"unverified"'), "PastePrompt must return submitted: 'unverified' when UIA cannot verify");
@@ -86,5 +86,5 @@ test("AntigravityActivityWatcher defaults to opt-in 'off' and PastePrompt checks
 
   const hudPath = path.join(ROOT, "services", "pulse-x-service", "Overlay", "SkydiveHudWindow.cs");
   const hudSrc = fs.readFileSync(hudPath, "utf8");
-  assert.ok(hudSrc.includes("_lastMorphSoundUtc"), "SkydiveHudWindow must enforce morph sound cooldown");
+  assert.ok(hudSrc.includes("_lastMorphSfxUtc") || hudSrc.includes("_lastMorphSoundUtc"), "SkydiveHudWindow must enforce morph sound cooldown");
 });

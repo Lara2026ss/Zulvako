@@ -1,0 +1,67 @@
+{
+  "version": "9.9.1",
+  "count": 15,
+  "total_bytes": 105999,
+  "icons": [
+    {
+      "name": "gemini_star",
+      "bytes": 4942
+    },
+    {
+      "name": "antigravity",
+      "bytes": 7755
+    },
+    {
+      "name": "terminal",
+      "bytes": 6407
+    },
+    {
+      "name": "code",
+      "bytes": 6640
+    },
+    {
+      "name": "browser",
+      "bytes": 8605
+    },
+    {
+      "name": "files",
+      "bytes": 6380
+    },
+    {
+      "name": "video",
+      "bytes": 5999
+    },
+    {
+      "name": "blender_3d",
+      "bytes": 10784
+    },
+    {
+      "name": "vision_camera",
+      "bytes": 6509
+    },
+    {
+      "name": "search",
+      "bytes": 7817
+    },
+    {
+      "name": "security_shield",
+      "bytes": 6311
+    },
+    {
+      "name": "audio_music",
+      "bytes": 5457
+    },
+    {
+      "name": "docs",
+      "bytes": 6482
+    },
+    {
+      "name": "roblox",
+      "bytes": 6966
+    },
+    {
+      "name": "settings",
+      "bytes": 8945
+    }
+  ]
+}

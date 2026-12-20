@@ -86,7 +86,7 @@ test("v9.8.0: search() ranking polish & catalog parity (627 actions, 0 duplicate
 test("v9.8.0: Pulse X audio inventory (50 WAV) & THIRD_PARTY_NOTICES.md + remote source detection", async () => {
   const soundsDir = path.join(ROOT, "services", "pulse-x-service", "Assets", "sounds");
   const wavs = fs.readdirSync(soundsDir).filter((f) => f.endsWith(".wav"));
-  assert.equal(wavs.length, 50, `Expected 50 WAV files, found ${wavs.length}`);
+  assert.equal(wavs.length, 57, `Expected 57 WAV files, found ${wavs.length}`);
   assert.equal(fs.existsSync(path.join(ROOT, "THIRD_PARTY_NOTICES.md")), true);
 
   const { RemoteGateway } = await import("../src/remote/remote-gateway.mjs");

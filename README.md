@@ -1,4 +1,4 @@
-# Zalvryx Plus v9.9.0
+# Zalvryx Plus v9.9.1
 
 Servidor MCP unificado y modular (**Node.js ESM + `.NET 10` Windows + Remotion 4 + FFmpeg**) que consolida **Zalvryx Host**, **Studio Suite**, **Gateway Remoto OAuth 2.1** y **Plugins ESM de Usuario** sobre 4 pilares diseñados para agentes rápidos, deterministas y de mínimo consumo de tokens:
 
@@ -8,6 +8,11 @@ Servidor MCP unificado y modular (**Node.js ESM + `.NET 10` Windows + Remotion 4
 4. **Motor de Video Estudio (`Video Director`) + Suite 3D/Roblox Modular:** Compilador `TimelineProjectV7` → Remotion 4 (11 primitivas editoriales) + TTS word-sync (`sapi`/`edge-tts`) + caché SHA-256 + `pulse_to_camera` + Auto-Foley + BGM `-14 LUFS`, y dominios Blender/Roblox Studio modulares con auto-detección de Blender (estándar, PATH y Microsoft Store).
 
 ---
+
+## Novedades v9.9.1
+- **HUD 3D Gemini Agent (`services/pulse-x-service/Overlay/`):** estrella 3D real de Google Gemini en tiempo real (perfil cóncavo biselado de 4 puntas, rotación Yaw/Pitch, gradiente 4 colores Google + destello especular), **15 íconos 3D reales** generados en **Blender 5.3.1** (`Assets/icons3d/*.png`, `103.5 KB` total con alfa transparente) y morphing/des-transformación 3D fluida en eje Y.
+- **Modularización C# real:** `SkydiveHudWindow.cs` reducido de `2,057` a `~560` líneas (`HudLayoutEngine.cs`, `Hud3DIconRenderer.cs`, `HudPillRenderer.cs`) y `BackgroundDispatcher.cs` de `1,992` a `225` líneas (`BackgroundDispatcher.Input.cs`, `BackgroundDispatcher.Burst.cs`).
+- **Audio adaptativo por categoría (57 WAV):** añadidos `sfx_blender_3d`, `sfx_video`, `sfx_security`, `sfx_audio`, `sfx_roblox`, `sfx_search` y `sfx_settings` sintetizados limpiamente con FFmpeg (sin clipping ni tonos molestos).
 
 ## Novedades v9.9.0
 - **Núcleo Node.js 24 acelerado (`dts-generator.mjs`, `plus-kernel.mjs`):** índice invertido precompilado para `search()`, `ensureStudioInit()` perezoso con caché de promesas y deduplicación de `Terminal` (0 duplicados en los 9 Mega-Dominios).
