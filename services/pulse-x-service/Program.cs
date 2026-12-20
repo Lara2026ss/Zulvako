@@ -51,7 +51,7 @@ internal static class Program
                 {
                     ok = true,
                     service = "ZalvryxPulseX",
-                    version = "9.9.1",
+                    version = "9.9.2",
                     engine = "pulse-x-skydive",
                     headless_default = true,
                     hud_supported = true,

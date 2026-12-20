@@ -1,34 +1,24 @@
 ---
 name: blender-hd-mastery
-description: >-
-  Pipeline obligatorio de 5 etapas para modelado 3D HD en Blender 5.x (EEVEE, Principled BSDF por nombre)
-  usando la librería studio/scripts/blender_pro/ y el dominio BlenderHD. Prohíbe modelos cuadrados/planos.
+description: "Mandatory 5-stage HD 3D modeling pipeline for Blender 5.x (EEVEE, Principled BSDF by socket name) using studio/scripts/blender_pro/ and BlenderHD. Use when: creating, refining, auditing, exporting, or rendering 3D models, image-to-3D assets, or Pulse X 3D icons. Do NOT use when: editing videos (use video-director-studio) or modifying non-3D code (use zalvryx-agent-ops)."
 ---
 
-# Blender HD Mastery (Pipeline Anti-Cajas de 5 Etapas)
+# Blender HD Mastery
 
-**Regla de oro:** Prohibido entregar modelos hechos de cubos o cilindros crudos sin bisel, sin topología suave o con materiales planos de un solo color.
+## Trigger & Scope
 
-## Flujo Obligatorio
+Use this skill for all Blender 5.x modeling, lookdev, image-to-3D, quality auditing, and GLB/FBX/OBJ export. Raw un-beveled cubes and flat single-color materials are prohibited.
 
-1. **Plan (`blender.plan`)**
-   - Define proporciones reales en metros, jerarquía (`primary` / `secondary` / `tertiary`), estrategia topológica, paleta PBR y checklist (`score >= 80`).
-2. **Blockout (`blender.blockout`)**
-   - Construye volúmenes limpios con `bmesh_toolkit.py`: `build_lathe_profile`, `build_curve_tube`, `build_beveled_box` (con `clamp_overlap=True`), nunca cubos crudos de 8 vértices.
-   - Ancla siempre el conjunto a `Z = 0.0` con `ground_objects_to_z()`.
-3. **Refinamiento (`blender.refine`)**
-   - Recalcula normales (`recalc_normals_outward`), activa suavizado compatible con Blender 4.1+/5.x (`ensure_smooth_shading`, nunca `use_auto_smooth`), añade biseles multi-segmento / `WEIGHTED_NORMAL` o `SUBSURF` adaptativo y despliega `auto_smart_uv()`.
-4. **Lookdev PBR + Estudio (`blender.lookdev`)**
-   - Usa únicamente presets procedurales de `pbr_shaders.py` (`anodized_aluminum`, `brushed_metal`, `brass_gold`, `matte_ceramic`, `glossy_ceramic`, `satin_plastic`, `rubber_grip`, `warm_wood`, `fabric_weave`, `slate_stone`, `frosted_glass`, `google_iridescent`, `emissive_warm`).
-   - Busca sockets de `Principled BSDF` **por nombre**, nunca por índice numérico.
-   - Ilumina con `studio_rig.py` (Key/Fill/Rim `AREA` + ciclorama + cámara `auto_frame_camera`).
-5. **Auditoría + Preview (`blender.auditQuality` + `blender.preview`)**
-   - Si `auditQuality().score < 80` o `passed === false`, corrige las causas reportadas (`boxy_primitive_detected`, `flat_material_detected`, `non_manifold_edges`, `floating_above_ground`) antes de entregar.
-   - Exporta `.blend` + `.glb`/`.fbx` y contact sheet 2×2 ligero en `BLENDER_EEVEE` (respetando el presupuesto de ~9.7 GB RAM utilizables).
+## Fast Workflow
 
-## Librería Reutilizable (`studio/scripts/blender_pro/`)
+1. **Plan (`blender.plan`):** define real dimensions in meters, primary/secondary/tertiary hierarchy, topology strategy, PBR palette, and checklist (`score >= 80`).
+2. **Blockout (`blender.blockout`):** build clean volumes via `bmesh_toolkit.py` (`build_lathe_profile`, `build_curve_tube`, `build_beveled_box` with `clamp_overlap=True`). Ground everything to `Z = 0.0` with `ground_objects_to_z()`.
+3. **Refine (`blender.refine`):** recalculate normals outward, apply Blender 5.x smooth shading (`ensure_smooth_shading`, never `use_auto_smooth`), add multi-segment bevels/weighted normals or adaptive subsurf, and unwrap via `auto_smart_uv()`.
+4. **Lookdev (`blender.lookdev`):** assign procedural presets from `pbr_shaders.py` (`anodized_aluminum`, `brushed_metal`, `brass_gold`, `matte_ceramic`, `glossy_ceramic`, `satin_plastic`, `rubber_grip`, `warm_wood`, `fabric_weave`, `slate_stone`, `frosted_glass`, `google_iridescent`, `emissive_warm`). Look up `Principled BSDF` sockets by name only. Light with `studio_rig.py` (3-point `AREA` + cyclorama + auto-framed camera).
+5. **Audit & Preview (`blender.auditQuality` + `blender.preview`):** require `passed: true`, `score >= 80`, `boxy_objects === 0`, `non_manifold === 0`, `pbr_materials > 0`, and `grounded_z === true`. Or run all 5 stages with `blender.hdBuild(spec, { export_format: "glb", preview: true })`.
 
-- `bmesh_toolkit.py` — Constructores paramétricos, bevels, subsurf, booleanos limpios, Smart UV y grounding `Z=0`.
-- `pbr_shaders.py` — Materiales PBR procedurales ricos (Noise/AO/Bump/MapRange/ColorRamp).
-- `studio_rig.py` — Iluminación de 3 puntos, ciclorama, cámara y contact sheet 2×2.
-- `quality_gate.py` — Auditor automático `0..100` con detección de primitivas cuadradas y materiales planos.
+## Guardrails & Verification
+
+- Use lightweight `BLENDER_EEVEE` or `BLENDER_WORKBENCH` previews (host usable RAM ~9.7 GB); never run multiple heavy Blender renders concurrently.
+- Use uppercase enum IDs (`BLENDER_EEVEE`, `CYCLES`, `BEVEL`, `SUBSURF`).
+- Image-to-3D (`blender.fromImage`) supports `relief`, `silhouette`, `reference`, and explicit error for unconfigured `depth_external`.

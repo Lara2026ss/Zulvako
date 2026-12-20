@@ -1,5 +1,13 @@
 # Changelog
 
+## [9.9.2] - 2026-12-20
+### Added
+- **Modern 2-Tier 10-Skill Catalog (`skills/`):** standardized concise `SKILL.md` catalog (`299` total lines, `4,102` meta chars, zero em-dashes, zero local paths, explicit `Use when:` / `Do NOT use when:` boundaries) covering `zalvryx-core-dev`, `zalvryx-agent-ops`, `pulse-x-desktop-hud`, `blender-hd-mastery`, `video-director-studio`, `browser-cdp-automation`, `docs-office-pdf`, `roblox-studio-pipeline`, `prompt-engineering-pro`, and `bug-triage-and-qa`.
+- **Automated Skill Validator (`scripts/validate-skills.mjs`):** validates YAML frontmatter, `name` regex, `description <= 900` chars, body `<= 300` lines, zero duplicates, zero long dashes, zero local user paths, and zero legacy `host/skills/` duplicates; integrated into `npm run audit:all` and tested in `tests/v992-skills.test.mjs`.
+
+### Removed
+- Retired legacy `host/skills/academic-office-mastery/` (superseded by `skills/docs-office-pdf/`, removing obsolete v2.3.0 text and personal student metadata) and `skills/zalvryx-gemini-app/` (merged into `zalvryx-agent-ops` + `pulse-x-desktop-hud`), backed up outside the repository before removal.
+
 ## [9.9.1] - 2026-12-20
 ### Added
 - **Blender 5.3.1 3D Icon Factory (`services/pulse-x-service/Assets/3d-icons/build_3d_icons.py`, `Assets/icons3d/`):** generates 15 genuine 3D RGBA icons (`96×96` transparent PNG, `103.5 KB` total, well under the `3 MB` cap): `gemini_star`, `antigravity`, `terminal`, `code`, `browser`, `files`, `video`, `blender_3d`, `vision_camera`, `search`, `security_shield`, `audio_music`, `docs`, `roblox`, `settings`. Embedded in `ZalvryxPulseX.csproj`.
