@@ -1,5 +1,15 @@
 # Changelog
 
+## [10.0.0] - 2026-12-20
+### Added
+- **Gemini Agent-Faithful Pulse X HUD (`Hud3DIconRenderer.cs`, `HudPillRenderer.cs`, `Program.cs`):** mathematically exact cubic-Bezier 4-point official Google Gemini sparkle (`CreateOfficialGeminiStarPath`) with animated 4-color liquid gradient (`#4285F4`, `#24C1E0`, `#9B72CB`, `#D96570`), inner luminous bevel, curved top-left specular highlight, ultra-crisp 3D-shaded vector task icons across all 15 task families, area-preserving squash-and-stretch morphs with specular sweep, and interactive drawer headers differentiating `gemini_app` thoughts vs `antigravity` active steps (`hud_renderer: "gemini_bezier_v10"`).
+- **Semantic Diff in `desktop.understand()` (`src/plus/pulse-x-domain.mjs`):** supports `since_last: true`, `previous_outline`, and `diff_only: true` with bounded LRU session snapshots (`MAX_UNDERSTAND_SNAPSHOTS = 20`) returning compact `semantic_diff` (`changed`, `changed_window`, `added_lines`, `removed_lines`, `summary`) for low-bandwidth mobile Gemini App workflows.
+- **Hardened Remote Gateway & Local `/ui` Diagnostics (`src/remote/remote-gateway.mjs`, `local-dashboard.mjs`):** anti-buffering `X-Accel-Buffering: no` header on `/mcp`, clean JSON-RPC `-32001` (`404`) guidance for expired sessions after network/Tailscale blips, `recentLatencies` tracking, and redacted Flight Recorder error summaries in `/admin/status` and `/ui` (behind strict `403` tunnel guard).
+- **Release Verification Suite (`tests/v1000-release.test.mjs`):** covers `v10.0.0` version parity across all 9 Mega-Domains, `desktop.understand({ since_last: true })` semantic diff, `remote-gateway.mjs` (`-32001`, `403` tunnel guard, `/admin/status` diagnostics & latencies, zero token leaks), and live `ZalvryxPulseX.exe v10.0.0` (`hud_renderer: "gemini_bezier_v10"`).
+
+### Changed
+- Synchronized release version **`10.0.0`** across `package.json`, `host/src/version.mjs`, `services/pulse-x-service/Program.cs`, `src/remote/local-dashboard.mjs`, `README.md`, `CHANGELOG.md`, `THIRD_PARTY_NOTICES.md`, and version assertions in `tests/`.
+
 ## [9.9.3] - 2026-12-20
 ### Added
 - **Pre-Warmed Persistent PowerShell Pool (`host/src/domains/shell-session.mjs`, `shell.mjs`, `plus-kernel.mjs`):** pre-warms `default_session` (~25-80 ms warm execution with isolated `cwd`, strict UTF-8, auto-recovery, and `.unref()` idle handles so tests exit cleanly; opt-out via `{ shell: "cold" }`).

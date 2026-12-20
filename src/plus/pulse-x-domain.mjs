@@ -345,6 +345,42 @@ function findVddControlPath() {
   return null;
 }
 
+const LAST_UNDERSTAND_SNAPSHOTS = new Map();
+const MAX_UNDERSTAND_SNAPSHOTS = 20;
+
+function computeUnderstandSemanticDiff(prevSnap, currRes) {
+  const prevTitle = String(prevSnap?.windowTitle || "");
+  const currTitle = String(currRes?.window?.title || "");
+  const prevLines = new Set(
+    String(prevSnap?.outline || "")
+      .split(/\r?\n/)
+      .map((l) => l.trim())
+      .filter(Boolean)
+  );
+  const currLines = String(currRes?.readable_outline || "")
+    .split(/\r?\n/)
+    .map((l) => l.trim())
+    .filter(Boolean);
+  const currSet = new Set(currLines);
+
+  const added = currLines.filter((l) => !prevLines.has(l)).slice(0, 20);
+  const removed = [...prevLines].filter((l) => !currSet.has(l)).slice(0, 15);
+  const changedWindow = Boolean(prevTitle && currTitle && prevTitle !== currTitle);
+  const changed = changedWindow || added.length > 0 || removed.length > 0;
+  const summary = !changed
+    ? "Sin cambios visibles respecto a la captura semántica anterior."
+    : `${changedWindow ? `Ventana cambió (${prevTitle} -> ${currTitle}). ` : ""}+${added.length} nuevo(s), -${removed.length} removido(s).`;
+
+  return {
+    changed,
+    changed_window: changedWindow,
+    previous_window: prevTitle || null,
+    added_lines: added,
+    removed_lines: removed,
+    summary,
+  };
+}
+
 export const PULSE_X_ACTIONS = {
   pulse_run: {
     description:
@@ -369,7 +405,43 @@ export const PULSE_X_ACTIONS = {
       }
       if (what === "understand" || what === "semantic") {
         const res = await callPulseXService("/understand", params, 15_000, ctx?.signal);
-        return res?.ok === false ? err("pulse_see", res.error || "desktop.understand falló.", res.error_code || "UNDERSTAND_ERROR") : ok("pulse_see", res);
+        if (res?.ok === false) {
+          return err("pulse_see", res.error || "desktop.understand falló.", res.error_code || "UNDERSTAND_ERROR");
+        }
+        const diffKey = String(ctx?.sessionId || params.window_title || params.hwnd || "default");
+        const wantDiff = Boolean(params.since_last || params.diff || params.previous_outline);
+        const prevSnap = params.previous_outline
+          ? { outline: String(params.previous_outline), windowTitle: String(params.previous_window || "") }
+          : LAST_UNDERSTAND_SNAPSHOTS.get(diffKey) || null;
+
+        if (LAST_UNDERSTAND_SNAPSHOTS.size >= MAX_UNDERSTAND_SNAPSHOTS) {
+          const firstKey = LAST_UNDERSTAND_SNAPSHOTS.keys().next().value;
+          if (firstKey !== undefined) LAST_UNDERSTAND_SNAPSHOTS.delete(firstKey);
+        }
+        LAST_UNDERSTAND_SNAPSHOTS.set(diffKey, {
+          outline: String(res?.readable_outline || ""),
+          windowTitle: String(res?.window?.title || ""),
+          ts: Date.now(),
+        });
+
+        if (wantDiff) {
+          const semanticDiff = prevSnap
+            ? computeUnderstandSemanticDiff(prevSnap, res)
+            : { changed: true, changed_window: false, previous_window: null, added_lines: [], removed_lines: [], summary: "Primera captura semántica en esta sesión." };
+          const enriched = { ...res, semantic_diff: semanticDiff };
+          if (params.diff_only && prevSnap && !semanticDiff.changed) {
+            return ok("pulse_see", {
+              ok: true,
+              window: res.window,
+              cursor: res.cursor,
+              semantic_diff: semanticDiff,
+              elements: [],
+              readable_outline: "(sin cambios)",
+            });
+          }
+          return ok("pulse_see", enriched);
+        }
+        return ok("pulse_see", res);
       }
       if (what === "cursor" || what === "mouse_position") {
         const res = await callPulseXService("/cursor", params);

@@ -1,7 +1,7 @@
 {
   "name": "zalvryx-plus",
-  "version": "9.9.3",
-  "description": "Zalvryx Plus v9.9.3 — Pre-Warmed Shell & Turbo Code Mode, Windows Semantic Understanding (UIA+OCR @refs), True 3D Animated Pulse X HUD + 5-Way User Toggle, Studio-Grade Blender 5.x HD Toolkit & Full GitHub Polish.",
+  "version": "10.0.0",
+  "description": "Zalvryx Plus v10.0.0 — Unified Windows MCP Server: Gemini Agent-Faithful Pulse X HUD (Bezier Star + Crisp 3D Vector Icons + 5-Way Toggle), Hardened OAuth 2.1 Remote Gateway, Semantic Windows Understanding (UIA+OCR @refs + Diff), Pre-Warmed Shell & Studio Blender 5.x HD.",
   "type": "module",
   "main": "server.mjs",
   "bin": {

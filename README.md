@@ -1,13 +1,18 @@
-# Zalvryx Plus v9.9.3
+# Zalvryx Plus v10.0.0
 
-Servidor MCP unificado y modular (**Node.js 24 ESM + `.NET 10` Windows + Blender 5.x + Remotion 4 + FFmpeg**) que consolida **Zalvryx Host**, **Studio Suite**, **Pulse X 3D**, **Gateway Remoto OAuth 2.1** y **Plugins ESM de Usuario** sobre 4 pilares diseñados para agentes ultrarrápidos, deterministas y de mínimo consumo de tokens:
+Servidor MCP unificado y modular (**Node.js 24 ESM + `.NET 10` Windows + Blender 5.x + Remotion 4 + FFmpeg**) que consolida **Zalvryx Host**, **Studio Suite**, **Pulse X Gemini Agent HUD**, **Gateway Remoto OAuth 2.1** y **Plugins ESM de Usuario** sobre 4 pilares diseñados para agentes ultrarrápidos, deterministas y de mínimo consumo de tokens:
 
-1. **Cloudflare Code Mode Turbo (`cloudflare` por defecto — 2 herramientas):** Expone solo **`search`** y **`execute`** en `tools/list` (**~246 tokens**, **>90 % de ahorro** frente al modo `full`), con índice invertido precompilado ES/EN + `.d.ts`, shell PowerShell pre-calentado (`default_session`, ~25–80 ms), caché LRU de scripts VM, ejecución paralela nativa `batch()`, sesiones efímeras (`state.*`), Chrome/Edge CDP aislado (`browser.*`), `JobManager` asíncrono (`jobs.*`) y sandbox `node:vm` blindado (`deliverInVm`).
+1. **Cloudflare Code Mode Turbo (`cloudflare` por defecto — 2 herramientas):** Expone solo **`search`** y **`execute`** en `tools/list` (**>90 % de ahorro** frente al modo `full`), con índice invertido precompilado ES/EN + `.d.ts`, shell PowerShell pre-calentado (`default_session`), caché LRU de scripts VM, ejecución paralela nativa `batch()`, sesiones efímeras (`state.*`), Chrome/Edge CDP aislado (`browser.*`), `JobManager` asíncrono (`jobs.*`) y sandbox `node:vm` blindado (`deliverInVm`).
 2. **Política Personal sin Fricción (`personal` por defecto) + Hardening Selectivo:** Permite tareas cotidianas de PC (`shutdown /s /t 30`, `Restart-Computer`, `HKCU`, gestores de paquetes) sin bloqueos, reservando el desafío humano de 6 caracteres (`CRITICAL_RISK`) estrictamente para comandos catastróficos (`format`, `diskpart`, `bcdedit /delete`, `cipher /w`, `powershell -ec`, `irm|iex`, borrado de `C:\Windows`/`HKLM:\SYSTEM`, `git push --force main`).
-3. **Pulse X 3D (`.NET 10` + Comprensión Semántica `desktop.understand()` + Control Total 5 Vías):** Fusión UIA + OCR en memoria + zonas espaciales + referencias `@1..@N` para que incluso agentes remotos sin píxeles (Gemini App) entiendan Windows al 100 %; **16 íconos 3D HD** (`256×256` RGBA) + **16 tiras animadas de 12 cuadros** en Blender 5.3.1 a 60 FPS; y control libre ON/OFF desde **CLI, System Tray, Dashboard `/ui`, Hotkey global `Ctrl+Alt+Shift+P` y MCP (`desktop.hud()`)**.
-4. **Blender 5.x HD Profesional + Video Director (Remotion 4) + Roblox Studio:** Pipeline 3D obligatorio de 5 etapas (`plan` → `blockout` → `refine` → `lookdev` → `auditQuality` `>= 85`) con auto-refinamiento iterativo y rechazo anti-cajas (`studio/scripts/blender_pro/`), motor editorial Remotion 4 (`video.direct` + Auto-Foley `-14 LUFS` + `yt-dlp`) y puente Roblox Studio modular.
+3. **Pulse X `v10.0.0` (Estrella Gemini Bézier Fiel + Percepción Semántica con Diff + Control 5 Vías):** Estrella oficial de Google Gemini con curvas cúbicas Bézier exactas y gradiente líquido de 4 colores + íconos de tarea vectoriales 3D-shaded ultracrisp + drawer diferenciado (`gemini_app` pensamientos vs `antigravity` pasos); comprensión semántica de Windows (`desktop.understand({ since_last: true })`) con UIA + OCR + `@1..@N` + diff semántico; y control libre ON/OFF desde **CLI, System Tray, Dashboard `/ui`, Hotkey global `Ctrl+Alt+Shift+P` y MCP (`desktop.hud()`)**.
+4. **Gateway Remoto OAuth 2.1 Endurecido + Blender 5.x HD + Video Director (Remotion 4):** MCP Streamable HTTP con headers anti-buffering (`X-Accel-Buffering: no`), recuperación clara `-32001` ante cortes de túnel, diagnóstico Flight Recorder en `/ui` (blindado `403` tras túnel), pipeline 3D obligatorio de 5 etapas (`score >= 85`), Remotion 4 + Auto-Foley `-14 LUFS` + `yt-dlp` y puente Roblox Studio modular.
 
 ---
+
+## Novedades v10.0.0
+- **Identidad Visual Fiel a Gemini Agent (`Hud3DIconRenderer.cs`, `HudPillRenderer.cs`):** estrella oficial de 4 puntas con curvas cúbicas Bézier exactas (`CreateOfficialGeminiStarPath`), gradiente líquido animado de 4 colores de Google (`#4285F4`, `#24C1E0`, `#9B72CB`, `#D96570`), íconos vectoriales 3D-shaded ultracrisp para las 15 familias de tareas, morphing *squash-and-stretch* con barrido especular y drawer interactivo diferenciado (`PENSAMIENTOS · GEMINI APP` vs `PASOS ACTIVOS · ANTIGRAVITY`), manteniendo `0%` CPU en reposo, `WS_EX_NOACTIVATE` y `WDA_EXCLUDEFROMCAPTURE`.
+- **Modo Remoto Ultra-Fuerte para Gemini App (`remote-gateway.mjs`, `local-dashboard.mjs`, `pulse-x-domain.mjs`):** diff semántico en `desktop.understand({ since_last: true })` (solo cambios en la ventana), headers anti-buffering `X-Accel-Buffering: no` en `/mcp`, código JSON-RPC `-32001` limpio para reconexión tras cortes breves de Tailscale, y métricas de latencia + errores recientes del Flight Recorder en `/ui` local.
+- **Consolidación Final `v10.0.0`:** sincronización total de los 9 Mega-Dominios, 10 skills validados (`0` issues), `THIRD_PARTY_NOTICES.md` y suite de release (`tests/v1000-release.test.mjs`).
 
 ## Novedades v9.9.3
 - **Velocidad Skydive + Terminal Pre-Calentada (`shell-session.mjs`, `code-mode.mjs`, `guards.mjs`):** sesión PowerShell `default_session` pre-calentada (~25–80 ms, `cwd` aislado, UTF-8, escape `shell: "cold"`), caché LRU de compilación VM + helper `batch()` paralelo, y guardia `personal` sin fricción para uso diario manteniendo `CRITICAL_RISK` intacto.
@@ -134,12 +139,12 @@ Servidor MCP unificado y modular (**Node.js 24 ESM + `.NET 10` Windows + Blender
 
 ---
 
-## Arquitectura General (v9.9.3)
+## Arquitectura General (v10.0.0)
 
 ```text
 zalvryx-plus/
 ├── server.mjs                              # Entrada MCP STDIO + fábrica createZalvryxMcpServer (cloudflare 2-tool / compact / full)
-├── package.json                            # v9.9.3 (MCP SDK, Zod, @resvg/resvg-js, Office/PDF, remote, audit:all, bench)
+├── package.json                            # v10.0.0 (MCP SDK, Zod, @resvg/resvg-js, Office/PDF, remote, audit:all, bench)
 ├── src/remote/
 │   ├── remote-cli.mjs                      # CLI `npm run remote` (--tunnel, --policy, --tray, --port)
 │   ├── remote-gateway.mjs                  # Servidor HTTP local + StreamableHTTPServerTransport (/mcp) + /ui + /admin/*

@@ -16,6 +16,7 @@ import { OAuthBodyError, createOAuthRouter, readBoundedBody } from "./oauth-rout
 import { getRemotePolicy, isTunneledRequest } from "./remote-policy.mjs";
 import { readRecentAuditEvents, renderLocalDashboardHtml } from "./local-dashboard.mjs";
 import { applyPulseConfigLive, loadPulseConfig, notifyHudStateBestEffort } from "../plus/pulse-x-domain.mjs";
+import { getDiagnostics } from "../plus/diagnostics.mjs";
 import { VERSION } from "../../host/src/version.mjs";
 
 const __remoteDir = path.dirname(fileURLToPath(import.meta.url));
@@ -64,6 +65,7 @@ export class RemoteGateway {
       totalLatencyMs: 0,
       lastToolLabel: "",
       lastToolAt: 0,
+      recentLatencies: [],
     };
   }
 
@@ -202,6 +204,7 @@ export class RemoteGateway {
     res.setHeader("Access-Control-Allow-Methods", "GET, POST, DELETE, OPTIONS");
     res.setHeader("Access-Control-Allow-Headers", "Content-Type, Authorization, Mcp-Session-Id, MCP-Protocol-Version, Last-Event-ID");
     res.setHeader("Access-Control-Expose-Headers", "Mcp-Session-Id");
+    res.setHeader("X-Accel-Buffering", "no");
   }
 
   _isValidAdminRequest(req) {
@@ -264,7 +267,16 @@ export class RemoteGateway {
         avgLatencyMs,
         lastToolLabel: this.stats.lastToolLabel,
         lastToolAt: this.stats.lastToolAt,
+        recentLatencies: this.stats.recentLatencies.slice(-8),
       },
+      diagnostics: (() => {
+        try {
+          const d = getDiagnostics({ only_errors: true, limit: 6 });
+          return { count: d?.count || 0, recent_errors: d?.entries || [] };
+        } catch {
+          return { count: 0, recent_errors: [] };
+        }
+      })(),
       pulseX: { alive: Boolean(this.pulseXAlive), config: loadPulseConfig() },
       clients: typeof this.store.listClients === "function" ? this.store.listClients() : [],
       pinInfo,
@@ -480,6 +492,8 @@ export class RemoteGateway {
             const tName = String(parsedBody?.params?.name || "tool");
             this.stats.lastToolLabel = tName;
             this.stats.lastToolAt = Date.now();
+            this.stats.recentLatencies.push({ tool: tName, ms: dt, ok: res.statusCode < 400, at: Date.now() });
+            if (this.stats.recentLatencies.length > 24) this.stats.recentLatencies.shift();
           }
         } catch (err) {
           if (clientAborted || res.destroyed) return;
@@ -573,7 +587,12 @@ export class RemoteGateway {
       }
       return sendJson(res, sessionId ? 404 : 400, {
         jsonrpc: "2.0",
-        error: { code: -32000, message: sessionId ? "Session not found" : "Bad Request: missing or invalid Mcp-Session-Id" },
+        error: {
+          code: sessionId ? -32001 : -32000,
+          message: sessionId
+            ? "Session not found or expired. Re-initialize with a fresh initialize handshake."
+            : "Bad Request: missing or invalid Mcp-Session-Id",
+        },
         id: null,
       });
     } finally {

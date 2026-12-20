@@ -52,8 +52,9 @@ internal static class Program
                 {
                     ok = true,
                     service = "ZalvryxPulseX",
-                    version = "9.9.3",
+                    version = "10.0.0",
                     engine = "pulse-x-skydive",
+                    hud_renderer = "gemini_bezier_v10",
                     headless_default = true,
                     hud_supported = true,
                     auth_required = true,
@@ -64,7 +65,7 @@ internal static class Program
                     icons_3d_loaded = Hud3DIconRenderer.Loaded3DIconCount,
                     strips_3d_loaded = Hud3DIconRenderer.Loaded3DStripCount,
                     pulse_config = PulseConfigManager.ToJsonDto(PulseConfigManager.Load()),
-                    backends = new[] { "semantic_understand_uia_ocr", "uia_ttl_cache", "background_win32_postmessage", "auto_foreground_dxgi_fallback", "pixel_hud_ocr", "single_capture_grid_scan", "burst_pipeline_short_circuit", "skydive_3d_strip_hud_noactivate" }
+                    backends = new[] { "semantic_understand_uia_ocr", "uia_ttl_cache", "background_win32_postmessage", "auto_foreground_dxgi_fallback", "pixel_hud_ocr", "single_capture_grid_scan", "burst_pipeline_short_circuit", "skydive_gemini_bezier_hud_v10" }
                 },
                 "/config" or "/hud/config" => body.Count == 0
                     ? new { ok = true, config = PulseConfigManager.ToJsonDto(PulseConfigManager.Load(forceDisk: true)) }
