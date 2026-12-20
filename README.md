@@ -1,4 +1,4 @@
-# Zalvryx Plus v10.0.1
+# Zalvryx Plus v10.0.2
 
 Servidor MCP unificado y modular (**Node.js 24 ESM + `.NET 10` Windows + Blender 5.x + Remotion 4 + FFmpeg**) que consolida **Zalvryx Host**, **Studio Suite**, **Pulse X Gemini Agent HUD**, **Gateway Remoto OAuth 2.1** y **Plugins ESM de Usuario** sobre 4 pilares diseñados para agentes ultrarrápidos, deterministas y de mínimo consumo de tokens:
 
@@ -8,6 +8,9 @@ Servidor MCP unificado y modular (**Node.js 24 ESM + `.NET 10` Windows + Blender
 4. **Gateway Remoto OAuth 2.1 Endurecido + Blender 5.x HD + Video Director (Remotion 4):** MCP Streamable HTTP con headers anti-buffering (`X-Accel-Buffering: no`), recuperación clara `-32001` ante cortes de túnel, diagnóstico Flight Recorder en `/ui` (blindado `403` tras túnel), pipeline 3D obligatorio de 5 etapas (`score >= 85`), Remotion 4 + Auto-Foley `-14 LUFS` + `yt-dlp` y puente Roblox Studio modular.
 
 ---
+
+## Novedades v10.0.2
+- **Pulse X HUD Clásico Jelly3D Refinado (`SkydiveHudWindow.cs`):** conserva los 36 íconos gelatinosos originales, morphing viscoso y sonidos `morph_1..4` + `sfx_despawn`, añadiendo TTL anti-desaparición (`300s` activo / `180s` standby, sin expirar con drawer abierto), aparición elástica desde arriba + desaparición suave (`detransform -> fadeout`), y drawer mejorado (pensamientos detallados en Gemini App; banner de pensamiento actual + lista de pasos con progreso en Antigravity).
 
 ## Novedades v10.0.1
 - **Modo `compact` de 4 herramientas por defecto (`Search`, `Code`, `Terminal`, `Plus`):** nuevo default en STDIO y gateway remoto (`ZALVRYX_TOOL_MODE=compact`):

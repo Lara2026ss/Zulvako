@@ -12,7 +12,7 @@ test("v10.0.0 smoke: version 10.0.0 across kernel, all 9 Mega-Domains & cloudfla
   try {
     const ov = await kernel.execute("Guide", { action: "overview" });
     assert.equal(ov.ok, true);
-    assert.equal(ov.data.version, "10.0.1");
+    assert.equal(ov.data.version, "10.0.2");
 
     const cf = kernel.listTools({ mode: "cloudflare" });
     const full = kernel.listTools({ mode: "full" });
@@ -31,7 +31,7 @@ test("v10.0.0 desktop.understand() supports since_last semantic diff and live Pu
     const st = await kernel.execute("Workspace", { action: "pulse_service", op: "status" });
     assert.equal(st.ok, true);
     if (st.data?.service?.ok) {
-      assert.equal(st.data.service.version, "10.0.0");
+      assert.equal(st.data.service.version, "10.0.2");
       assert.ok(typeof st.data.service.hud_renderer === "string" && st.data.service.hud_renderer.length > 0);
     }
 
@@ -80,7 +80,7 @@ test("v10.0.0 remote gateway: /admin/status diagnostics + recentLatencies, 403 t
     });
     assert.equal(admRes.status, 200);
     const adm = await admRes.json();
-    assert.equal(adm.version, "10.0.1");
+    assert.equal(adm.version, "10.0.2");
     assert.ok(Array.isArray(adm.stats?.recentLatencies));
     assert.ok(adm.diagnostics && Array.isArray(adm.diagnostics.recent_errors));
     assert.ok(!JSON.stringify(adm).includes(info.adminToken), "Admin token must never leak in /admin/status");

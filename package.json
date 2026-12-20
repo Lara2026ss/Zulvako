@@ -1,7 +1,7 @@
 {
   "name": "zalvryx-plus",
-  "version": "10.0.1",
-  "description": "Zalvryx Plus v10.0.1 — Unified Windows MCP Server: 4-Tool Compact Default (Search, Code, Terminal, Plus) + Opt-In Cloudflare (2) / Full (9), Gemini Agent-Faithful Pulse X HUD, Hardened OAuth 2.1 Remote Gateway, Semantic Windows Understanding & Studio Blender 5.x HD.",
+  "version": "10.0.2",
+  "description": "Zalvryx Plus v10.0.2 — Unified Windows MCP Server: 4-Tool Compact Default (Search, Code, Terminal, Plus), Classic Jelly3D Pulse X HUD (Smooth Spawn/Despawn, Anti-Disappear TTL & Enhanced Thought/Steps Drawer), Hardened OAuth 2.1 Remote Gateway & Studio Blender 5.x HD.",
   "type": "module",
   "main": "server.mjs",
   "bin": {

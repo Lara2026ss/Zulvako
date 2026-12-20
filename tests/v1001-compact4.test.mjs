@@ -61,7 +61,7 @@ test("v10.0.1 live invocations of Search, Code, Terminal and Plus (valid & inval
     // 4. Plus (direct dispatcher to Guide.overview, Workspace.quick_read, System.get_telemetry)
     const pGuide = await kernel.execute("Plus", { domain: "Guide", action: "overview" });
     assert.equal(pGuide.ok, true);
-    assert.equal(pGuide.data?.version, "10.0.1");
+    assert.equal(pGuide.data?.version, "10.0.2");
 
     const pWs = await kernel.execute("Plus", {
       domain: "Workspace",
@@ -69,11 +69,11 @@ test("v10.0.1 live invocations of Search, Code, Terminal and Plus (valid & inval
       args: { path: path.join(ROOT, "package.json") },
     });
     assert.equal(pWs.ok, true);
-    assert.ok(JSON.stringify(pWs.data).includes("10.0.1") && JSON.stringify(pWs.data).includes("zalvryx-plus"));
+    assert.ok(JSON.stringify(pWs.data).includes("10.0.2") && JSON.stringify(pWs.data).includes("zalvryx-plus"));
 
     const pSys = await kernel.execute("Plus", { domain: "System", action: "get_telemetry" });
     assert.equal(pSys.ok, true);
-    assert.equal(pSys.data?.version, "v10.0.1");
+    assert.equal(pSys.data?.version, "v10.0.2");
 
     // 5. Plus with invalid action -> clean structured error with closest_actions
     const pBad = await kernel.execute("Plus", { domain: "Workspace", action: "quick_reaad_typo" });

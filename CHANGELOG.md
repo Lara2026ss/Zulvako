@@ -1,5 +1,13 @@
 # Changelog
 
+## [10.0.2] - 2026-12-20
+### Changed
+- **Classic Jelly3D Pulse X HUD Stability & Animations (`SkydiveHudWindow.cs`, `Program.cs`):**
+  - Preserves the classic 36 glossy jelly icons (`Assets/icons/`), viscous object-shape morphing (`Jelly3DRenderer.cs`) and `morph_1..4.wav` + `sfx_despawn.wav` audio alongside the 5-way user toggle (`PulseConfigManager.cs`).
+  - Prevents unexpected mid-task disappearance: raised minimum active TTL to `300s` (`180s` standby), pauses TTL expiration while the interactive drawer is open, and routes TTL exits through smooth `detransform -> fadeout` instead of abrupt hide.
+  - Upgraded spring drop-in spawn (`enter`, `520ms`) and elastic upward despawn (`detransform 780ms -> fadeout 540ms` cubic ease-in-out).
+  - Upgraded click-to-open drawer (`BaseCanvasH = 286`): richer thoughts/activity trail (`up to 8`) with counter in `gemini_app`, and a dedicated **current thought banner + step list with `(done/total)` progress** in `antigravity`.
+
 ## [10.0.1] - 2026-12-20
 ### Changed
 - **4-Tool `compact` Mode as New Default (`plus-kernel.mjs`, `domain-specs.mjs`, `server.mjs`, `remote-gateway.mjs`, `remote-cli.mjs`, `local-dashboard.mjs`, `guide-handler.mjs`):** `tools/list` now defaults to `compact` exposing exactly 4 clean tools: **`Search`**, **`Code`**, **`Terminal`** (pre-warmed Windows shell with `run`/`exec_file`/`session`/`bg`/`job_*`), and **`Plus`** (direct dispatcher `{ domain, action, args?, dry_run? }` across all 9 Mega-Domains with `_runWithSecurity`, Flight Recorder, `closest_actions`, and `_mcp_images`).

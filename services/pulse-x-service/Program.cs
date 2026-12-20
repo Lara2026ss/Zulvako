@@ -52,7 +52,7 @@ internal static class Program
                 {
                     ok = true,
                     service = "ZalvryxPulseX",
-                    version = "10.0.0",
+                    version = "10.0.2",
                     engine = "pulse-x-skydive",
                     hud_renderer = "jelly_3d_classic",
                     headless_default = true,

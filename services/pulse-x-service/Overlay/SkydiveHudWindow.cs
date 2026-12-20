@@ -18,7 +18,7 @@ namespace ZalvryxPulseX.Overlay;
 internal sealed partial class SkydiveHudWindow : IDisposable
 {
     private const int BaseCanvasW = 460;
-    private const int BaseCanvasH = 236;
+    private const int BaseCanvasH = 286;
     private const float BaseCompactW = 252f;
     private const float BaseCompactH = 40f;
     private const float BarTopY = 96f;
@@ -55,10 +55,12 @@ internal sealed partial class SkydiveHudWindow : IDisposable
     private bool _despawnSoundPlayed;
     private int _holdMs = 1400;
     private int _stateTtlMs = 0;
-    private const double DetransformDurationMs = 720.0;
-    private const double FadeoutDurationMs = 420.0;
+    private const double DetransformDurationMs = 780.0;
+    private const double FadeoutDurationMs = 540.0;
     private List<HudStepEntry> _steps = new();
     private readonly List<HudStepEntry> _remoteActivityLog = new();
+    private readonly List<HudStepEntry> _localThoughtLog = new();
+    private string _currentThought = "";
     private bool _drawerOpen;
     private bool _wasLmbDown;
     private DateTime _lastIconClickUtc = DateTime.MinValue;
@@ -509,7 +511,7 @@ internal sealed partial class SkydiveHudWindow : IDisposable
                         if (!string.IsNullOrWhiteSpace(es.Label))
                             _remoteActivityLog.Add(es);
                     }
-                    while (_remoteActivityLog.Count > 6) _remoteActivityLog.RemoveAt(0);
+                    while (_remoteActivityLog.Count > 8) _remoteActivityLog.RemoveAt(0);
                 }
                 else
                 {
@@ -587,20 +589,37 @@ internal sealed partial class SkydiveHudWindow : IDisposable
                 return;
             }
 
-            string nextLabel = TruncateLabel(label, 26);
+            string nextLabel = TruncateLabel(label, 34);
             string nextState = norm is "live" or "rec" or "thinking" or "acting" ? norm : "thinking";
             bool stateChanged = nextState != _hudState || nextLabel != _taskLabel;
             _pillHidden = pillHidden ?? false;
             _taskLabel = nextLabel;
+            if (!string.IsNullOrWhiteSpace(nextLabel) && nextLabel != "Listo" && nextLabel != "Pulse X")
+                _currentThought = nextLabel;
             _hudState = nextState;
             if (_hudState != "rec") _recordingActive = false;
-            if (_hudState != "acting") _steps = new List<HudStepEntry>();
-            if (isRemote && !string.IsNullOrWhiteSpace(nextLabel) && nextLabel != "Listo")
+            // Preserve active steps while transitioning between thinking <-> acting
+            if (!string.IsNullOrWhiteSpace(nextLabel) && nextLabel != "Listo")
             {
-                if (_remoteActivityLog.Count == 0 || !string.Equals(_remoteActivityLog[^1].Label, nextLabel, StringComparison.Ordinal))
+                if (_isRemote)
                 {
-                    _remoteActivityLog.Add(new HudStepEntry { Label = nextLabel, State = "done", ElapsedMs = 0 });
-                    while (_remoteActivityLog.Count > 6) _remoteActivityLog.RemoveAt(0);
+                    if (_remoteActivityLog.Count == 0 || !string.Equals(_remoteActivityLog[^1].Label, nextLabel, StringComparison.Ordinal))
+                    {
+                        if (_remoteActivityLog.Count > 0 && _remoteActivityLog[^1].State == "active")
+                            _remoteActivityLog[^1].State = "done";
+                        _remoteActivityLog.Add(new HudStepEntry { Label = nextLabel, State = "active", ElapsedMs = 0 });
+                        while (_remoteActivityLog.Count > 8) _remoteActivityLog.RemoveAt(0);
+                    }
+                }
+                else
+                {
+                    if (_localThoughtLog.Count == 0 || !string.Equals(_localThoughtLog[^1].Label, nextLabel, StringComparison.Ordinal))
+                    {
+                        if (_localThoughtLog.Count > 0 && _localThoughtLog[^1].State == "active")
+                            _localThoughtLog[^1].State = "done";
+                        _localThoughtLog.Add(new HudStepEntry { Label = nextLabel, State = "active", ElapsedMs = 0 });
+                        while (_localThoughtLog.Count > 8) _localThoughtLog.RemoveAt(0);
+                    }
                 }
             }
             bool alreadyVisible = _phase != "idle" && _curAlpha > 0.2f;
@@ -834,25 +853,38 @@ internal sealed partial class SkydiveHudWindow : IDisposable
             if (_pillAlpha < 0.01f && targetPillAlpha == 0f) _pillAlpha = 0f;
             if (_pillAlpha > 0.99f && targetPillAlpha == 1f) _pillAlpha = 1f;
 
-            int effTtlMs = (_phase is "thinking" or "acting") ? Math.Max(_stateTtlMs, 180000) : _stateTtlMs;
-            if (_stateTtlMs > 0 && _phase is "thinking" or "acting" or "standby" && phaseMs > effTtlMs)
+            // Never auto-expire while the user has the interactive drawer open, and always detransform smoothly
+            int effTtlMs = (_phase is "thinking" or "acting")
+                ? Math.Max(_stateTtlMs, 300000)
+                : _phase == "standby"
+                ? Math.Max(_stateTtlMs, 180000)
+                : _stateTtlMs;
+            if (!_drawerOpen && _stateTtlMs > 0 && _phase is "thinking" or "acting" or "standby" && phaseMs > effTtlMs)
             {
-                _phase = _liveActive ? "live" : "fadeout";
-                _hudState = _liveActive ? "live" : "idle";
                 _stayStandbyAfterDone = false;
                 _stateTtlMs = 0;
-                _phaseStartUtc = now;
+                if (_liveActive)
+                {
+                    _phase = "live";
+                    _hudState = "live";
+                    _phaseStartUtc = now;
+                }
+                else
+                {
+                    BeginDetransformOrFade(now);
+                }
                 phaseMs = 0;
             }
 
             if (_phase == "enter")
             {
                 _lifecycle = HudLifecycleState.Spawning;
-                float t = Math.Clamp((float)(phaseMs / 560.0), 0f, 1f);
-                float ease = 1f - MathF.Pow(1f - t, 3.2f);
-                _curW = BaseCompactW * (0.76f + 0.24f * ease);
-                _curH = BaseCompactH * (0.76f + 0.24f * ease);
-                _curAlpha = Math.Clamp(t * 1.35f, 0f, 1f);
+                float t = Math.Clamp((float)(phaseMs / 520.0), 0f, 1f);
+                float spring = 1f - MathF.Exp(-6.2f * t) * MathF.Cos(t * 8.8f);
+                float ease = Math.Clamp(spring, 0f, 1.08f);
+                _curW = BaseCompactW * (0.68f + 0.32f * ease);
+                _curH = BaseCompactH * (0.68f + 0.32f * ease);
+                _curAlpha = Math.Clamp(1f - MathF.Pow(1f - t, 3.0f), 0f, 1f);
                 if (t >= 1f)
                 {
                     _phase = _hudState == "idle" ? "thinking" : _hudState;
@@ -939,11 +971,11 @@ internal sealed partial class SkydiveHudWindow : IDisposable
                     PlayHudSound("despawn", 0.58f);
                 }
                 float t = Math.Clamp((float)(phaseMs / FadeoutDurationMs), 0f, 1f);
-                float easeOut = 1f - MathF.Pow(1f - t, 2.4f);
-                _curAlpha = Math.Clamp(1f - easeOut, 0f, 1f);
+                float easeInOut = t < 0.5f ? 4f * t * t * t : 1f - MathF.Pow(-2f * t + 2f, 3f) / 2f;
+                _curAlpha = Math.Clamp(1f - easeInOut, 0f, 1f);
                 _pillAlpha = Math.Min(_pillAlpha, _curAlpha);
-                _curW += (BaseCompactW * 0.72f - _curW) * (1f - MathF.Exp(-12f * dt));
-                _curH += (BaseCompactH * 0.76f - _curH) * (1f - MathF.Exp(-12f * dt));
+                _curW += (BaseCompactW * 0.62f - _curW) * (1f - MathF.Exp(-10f * dt));
+                _curH += (BaseCompactH * 0.68f - _curH) * (1f - MathF.Exp(-10f * dt));
                 if (t >= 1f)
                 {
                     _phase = "idle";
@@ -1352,12 +1384,25 @@ internal sealed partial class SkydiveHudWindow : IDisposable
             {
             var effectiveSteps = isRemote
                 ? (_drawerOpen ? _remoteActivityLog : null)
-                : steps;
+                : (steps != null && steps.Count > 0 ? steps : (_drawerOpen ? _localThoughtLog : null));
             string label = phase is "collapse" or "detransform" or "fadeout" ? finishBadge : ActiveLabel(taskLabel, steps);
             if (string.IsNullOrWhiteSpace(label)) label = isRemote ? "Gemini App" : "Pensando...";
             if (_drawerOpen && phase is not ("collapse" or "detransform" or "fadeout"))
             {
-                label = isRemote ? "Pensamientos · Gemini App" : "Pasos · Antigravity";
+                if (isRemote)
+                {
+                    label = $"Gemini App · Pensamientos ({_remoteActivityLog.Count})";
+                }
+                else
+                {
+                    int doneCnt = 0;
+                    int totCnt = effectiveSteps?.Count ?? 0;
+                    if (effectiveSteps != null)
+                        foreach (var sItem in effectiveSteps) if (sItem.State == "done") doneCnt++;
+                    label = totCnt > 0
+                        ? $"Antigravity · Pasos ({doneCnt}/{totCnt})"
+                        : "Antigravity · Pensamiento y Pasos";
+                }
             }
             if (!string.Equals(label, _lblCur, StringComparison.Ordinal))
             {
@@ -1368,11 +1413,12 @@ internal sealed partial class SkydiveHudWindow : IDisposable
             double lblAge = (now - _lblUtc).TotalSeconds;
 
             // Clicking the icon toggles the drawer:
-            // - Antigravity (!isRemote): completed & pending steps (up to 6 rows when open, 3 compact while acting)
-            // - Gemini App (isRemote): thoughts / actions trail (up to 6 rows when open)
+            // - Antigravity (!isRemote): current thought banner + completed/active/pending steps
+            // - Gemini App (isRemote): rich thoughts & remote activity trail
+            bool showThoughtBanner = _drawerOpen && !isRemote && !string.IsNullOrWhiteSpace(_currentThought) && phase is not ("collapse" or "detransform" or "fadeout");
             bool showStepsList = effectiveSteps != null && effectiveSteps.Count > 0 &&
                 (_drawerOpen || (!isRemote && phase is "acting" or "thinking" or "hold_expanded"));
-            int maxRows = _drawerOpen ? 6 : 3;
+            int maxRows = _drawerOpen ? 7 : 3;
             int shownSteps = showStepsList ? Math.Min(maxRows, effectiveSteps.Count) : 0;
 
             using var measureFont = new Font(HudFontFamily, 10.4f, FontStyle.Regular, GraphicsUnit.Point);
@@ -1402,12 +1448,13 @@ internal sealed partial class SkydiveHudWindow : IDisposable
                 _pillW = Math.Clamp(_pillW + _pillWV * 0.016f, 106f, BaseCanvasW - 20f);
             }
 
-            float extraH = shownSteps > 0 ? (shownSteps * 18f + 10f) : 0f;
-            // Smooth spawn/despawn unfold & lift animation for the black pill
-            float pillSpawnT = phase == "enter" ? Smooth(0f, 0.55f, (float)animSec) : 1f;
+            float thoughtBannerH = showThoughtBanner ? 22f : 0f;
+            float extraH = thoughtBannerH + (shownSteps > 0 ? (shownSteps * 18f + 10f) : (showThoughtBanner ? 8f : 0f));
+            // Smooth spring spawn (drop-in from top) and elastic upward despawn for the black pill
+            float pillSpawnT = phase == "enter" ? Smooth(0f, 0.52f, (float)animSec) : 1f;
             float pillDespawnT = phase == "fadeout" ? Math.Clamp(1f - alpha, 0f, 1f) : 0f;
-            float pillScaleX = (0.48f + 0.52f * pillSpawnT) * (1f - 0.46f * pillDespawnT * pillDespawnT);
-            float pillLiftY = (1f - pillSpawnT) * 7f + pillDespawnT * 6f;
+            float pillScaleX = (0.44f + 0.56f * pillSpawnT) * (1f - 0.50f * pillDespawnT * pillDespawnT);
+            float pillLiftY = -(1f - pillSpawnT) * 14f - pillDespawnT * 14f;
 
             float pw = Math.Max(42f, _pillW * sc * pillScaleX);
             float ph = (PillH + extraH) * sc;
@@ -1482,7 +1529,24 @@ internal sealed partial class SkydiveHudWindow : IDisposable
                 }
             }
 
-            // 4. Expandable step list for Antigravity local multi-step tasks
+            // 4. Thought banner (Antigravity) + expandable step/thought list
+            float listTopY = py + headerH;
+            if (showThoughtBanner)
+            {
+                using var thBg = new SolidBrush(Color.FromArgb((int)(36 * effPillAlpha), 99, 102, 241));
+                using var thPath = RoundedRect(px + 10f * sc, listTopY + 1f * sc, Math.Max(20f, pw - 20f * sc), 18f * sc, 7f * sc);
+                g.FillPath(thBg, thPath);
+                using var thBrush = new SolidBrush(Color.FromArgb((int)(235 * effPillAlpha), 196, 181, 253));
+                using var thSf = new StringFormat(StringFormatFlags.NoWrap)
+                {
+                    Alignment = StringAlignment.Near,
+                    LineAlignment = StringAlignment.Center,
+                    Trimming = StringTrimming.EllipsisCharacter,
+                };
+                var thRect = new RectangleF(px + 16f * sc, listTopY + 1f * sc, Math.Max(1f, pw - 32f * sc), 18f * sc);
+                g.DrawString($"Pensamiento: {_currentThought}", stepFont, thBrush, thRect, thSf);
+                listTopY += thoughtBannerH * sc;
+            }
             if (showStepsList && shownSteps > 0)
             {
                 int off = Math.Max(0, effectiveSteps.Count - shownSteps);
@@ -1500,18 +1564,20 @@ internal sealed partial class SkydiveHudWindow : IDisposable
                 for (int i = 0; i < shownSteps; i++)
                 {
                     var st = effectiveSteps[off + i];
-                    float ry = py + headerH + i * (18f * sc);
+                    float ry = listTopY + i * (18f * sc);
                     float dotR = 2.6f * sc;
                     bool active = st.State == "active";
+                    bool done = st.State == "done";
                     bool err = st.State == "error";
                     Color dotCol = err ? Color.FromArgb((int)(240 * effPillAlpha), 244, 63, 94)
                         : active ? Color.FromArgb((int)(245 * effPillAlpha), 66, 133, 244)
+                        : done ? Color.FromArgb((int)(225 * effPillAlpha), 52, 211, 153)
                         : Color.FromArgb((int)(185 * effPillAlpha), 148, 163, 184);
                     using var db = new SolidBrush(dotCol);
                     g.FillEllipse(db, px + 16f * sc, ry + (9f * sc) - dotR, dotR * 2f, dotR * 2f);
 
                     var lblRect = new RectangleF(px + 28f * sc, ry, Math.Max(1f, pw - 82f * sc), 18f * sc);
-                    using var lbr = new SolidBrush(Color.FromArgb((int)((active ? 240 : 175) * effPillAlpha), 226, 232, 240));
+                    using var lbr = new SolidBrush(Color.FromArgb((int)((active ? 245 : done ? 205 : 165) * effPillAlpha), 226, 232, 240));
                     g.DrawString(st.Label ?? "", stepFont, lbr, lblRect, leftSf);
 
                     if (st.ElapsedMs > 0)

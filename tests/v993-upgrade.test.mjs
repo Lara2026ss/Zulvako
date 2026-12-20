@@ -50,7 +50,7 @@ test("v9.9.3 pre-warmed shell + batch() + zero-friction personal guards", async 
     });
     assert.equal(rb.ok, true);
     assert.equal(rb.data?.result?.count, 2);
-    assert.equal(rb.data?.result?.ver, "10.0.1");
+    assert.equal(rb.data?.result?.ver, "10.0.2");
     assert.equal(rb.data?.result?.sh_ok, true);
 
     // Zero-friction personal guard: shutdown /s /t 30 with dry_run: true MUST NOT require confirmation
