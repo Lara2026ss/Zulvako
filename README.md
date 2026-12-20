@@ -1,13 +1,21 @@
-# Zalvryx Plus v10.0.0
+# Zalvryx Plus v10.0.1
 
 Servidor MCP unificado y modular (**Node.js 24 ESM + `.NET 10` Windows + Blender 5.x + Remotion 4 + FFmpeg**) que consolida **Zalvryx Host**, **Studio Suite**, **Pulse X Gemini Agent HUD**, **Gateway Remoto OAuth 2.1** y **Plugins ESM de Usuario** sobre 4 pilares diseñados para agentes ultrarrápidos, deterministas y de mínimo consumo de tokens:
 
-1. **Cloudflare Code Mode Turbo (`cloudflare` por defecto — 2 herramientas):** Expone solo **`search`** y **`execute`** en `tools/list` (**>90 % de ahorro** frente al modo `full`), con índice invertido precompilado ES/EN + `.d.ts`, shell PowerShell pre-calentado (`default_session`), caché LRU de scripts VM, ejecución paralela nativa `batch()`, sesiones efímeras (`state.*`), Chrome/Edge CDP aislado (`browser.*`), `JobManager` asíncrono (`jobs.*`) y sandbox `node:vm` blindado (`deliverInVm`).
+1. **Modo `compact` de 4 Herramientas por Defecto (`Search`, `Code`, `Terminal`, `Plus`):** Expone solo 4 herramientas limpias y ordenadas en `tools/list` (`>82 %` de ahorro frente a `full`) con acceso directo a búsqueda `.d.ts`, sandbox `node:vm`, terminal Windows pre-calentada y despachador directo a los 9 Mega-Dominios; manteniendo `ZALVRYX_TOOL_MODE=cloudflare` (2 tools: `search` + `execute`, `>90 %` de ahorro) y `full` (9 Mega-Dominios) como modos opt-in.
 2. **Política Personal sin Fricción (`personal` por defecto) + Hardening Selectivo:** Permite tareas cotidianas de PC (`shutdown /s /t 30`, `Restart-Computer`, `HKCU`, gestores de paquetes) sin bloqueos, reservando el desafío humano de 6 caracteres (`CRITICAL_RISK`) estrictamente para comandos catastróficos (`format`, `diskpart`, `bcdedit /delete`, `cipher /w`, `powershell -ec`, `irm|iex`, borrado de `C:\Windows`/`HKLM:\SYSTEM`, `git push --force main`).
 3. **Pulse X `v10.0.0` (Estrella Gemini Bézier Fiel + Percepción Semántica con Diff + Control 5 Vías):** Estrella oficial de Google Gemini con curvas cúbicas Bézier exactas y gradiente líquido de 4 colores + íconos de tarea vectoriales 3D-shaded ultracrisp + drawer diferenciado (`gemini_app` pensamientos vs `antigravity` pasos); comprensión semántica de Windows (`desktop.understand({ since_last: true })`) con UIA + OCR + `@1..@N` + diff semántico; y control libre ON/OFF desde **CLI, System Tray, Dashboard `/ui`, Hotkey global `Ctrl+Alt+Shift+P` y MCP (`desktop.hud()`)**.
 4. **Gateway Remoto OAuth 2.1 Endurecido + Blender 5.x HD + Video Director (Remotion 4):** MCP Streamable HTTP con headers anti-buffering (`X-Accel-Buffering: no`), recuperación clara `-32001` ante cortes de túnel, diagnóstico Flight Recorder en `/ui` (blindado `403` tras túnel), pipeline 3D obligatorio de 5 etapas (`score >= 85`), Remotion 4 + Auto-Foley `-14 LUFS` + `yt-dlp` y puente Roblox Studio modular.
 
 ---
+
+## Novedades v10.0.1
+- **Modo `compact` de 4 herramientas por defecto (`Search`, `Code`, `Terminal`, `Plus`):** nuevo default en STDIO y gateway remoto (`ZALVRYX_TOOL_MODE=compact`):
+  - **`Search`**: búsqueda tokenizada ES/EN + firmas `.d.ts` y ejemplos.
+  - **`Code`**: ejecución JS async en `node:vm` blindado (`deliverInVm`, `AbortSignal`, `batch()` paralelo y atajos de todos los dominios).
+  - **`Terminal`**: acceso directo a la terminal Windows pre-calentada (`run`, `exec_file`, `session`, `bg`, `job_status/logs/kill`, `shell: "cold"`).
+  - **`Plus`**: despachador directo `{ domain, action, args?, dry_run? }` hacia cualquiera de los 9 Mega-Dominios con `_runWithSecurity`, Flight Recorder, `closest_actions` y `_mcp_images`.
+  - Mantiene `ZALVRYX_TOOL_MODE=cloudflare` (`2` tools) y `full` (`9` tools) 100 % retrocompatibles como opt-in.
 
 ## Novedades v10.0.0
 - **Identidad Visual Fiel a Gemini Agent (`Hud3DIconRenderer.cs`, `HudPillRenderer.cs`):** estrella oficial de 4 puntas con curvas cúbicas Bézier exactas (`CreateOfficialGeminiStarPath`), gradiente líquido animado de 4 colores de Google (`#4285F4`, `#24C1E0`, `#9B72CB`, `#D96570`), íconos vectoriales 3D-shaded ultracrisp para las 15 familias de tareas, morphing *squash-and-stretch* con barrido especular y drawer interactivo diferenciado (`PENSAMIENTOS · GEMINI APP` vs `PASOS ACTIVOS · ANTIGRAVITY`), manteniendo `0%` CPU en reposo, `WS_EX_NOACTIVATE` y `WDA_EXCLUDEFROMCAPTURE`.

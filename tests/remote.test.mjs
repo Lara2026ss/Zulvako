@@ -229,7 +229,7 @@ test("Remote Gateway: OAuth 2.1 (PRM, AS, DCR, PKCE S256, PIN + lockout, refresh
     });
     assert.equal(listRes.status, 200);
     const listRpc = parseSseOrJson(await listRes.text(), listRes.headers.get("content-type") || "");
-    assert.deepEqual(listRpc.result.tools.map((t) => t.name), ["search", "execute"]);
+    assert.deepEqual(listRpc.result.tools.map((t) => t.name), ["Search", "Code", "Terminal", "Plus"]);
 
     const callRes = await fetch(`${base}/mcp`, {
       method: "POST",
@@ -517,13 +517,13 @@ test("Fase B: terminal-ui, preflight --check-only, resilient tunnel backoff & ex
   // Preflight check-only contract
   const pre = await runPreflight({ port: 0, tunnel: "none" });
   assert.equal(pre.ok, true);
-  assert.equal(pre.version, "10.0.0");
+  assert.equal(pre.version, "10.0.1");
   assert.ok(Array.isArray(pre.checks) && pre.checks.length >= 6);
 
   // Extended _buildAdminStatus metadata (no secrets leaked)
   const gw = new RemoteGateway({ port: 0 });
   const st = gw._buildAdminStatus();
-  assert.equal(st.version, "10.0.0");
+  assert.equal(st.version, "10.0.1");
   assert.equal(typeof st.uptimeSec, "number");
   assert.equal(typeof st.toolMode, "string");
   assert.ok(st.stats && typeof st.stats.callsTotal === "number");

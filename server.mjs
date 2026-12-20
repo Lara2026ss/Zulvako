@@ -115,7 +115,7 @@ const PLUS_PROMPTS = [
 export function createZalvryxMcpServer(kernel, options = {}) {
   const isRemote = Boolean(options.isRemote);
   const clientSource = String(options.source || (isRemote ? "gemini_app" : "antigravity"));
-  const toolMode = options.toolMode || (isRemote ? process.env.ZALVRYX_REMOTE_TOOL_MODE || "cloudflare" : undefined);
+  const toolMode = options.toolMode || (isRemote ? process.env.ZALVRYX_REMOTE_TOOL_MODE || process.env.ZALVRYX_TOOL_MODE || "compact" : undefined);
   const getRemotePolicy = typeof options.remotePolicy === "function" ? options.remotePolicy : () => options.remotePolicy || null;
   const isPaused = typeof options.isPaused === "function" ? options.isPaused : () => Boolean(options.isPaused);
   const getDefaultSessionId =
@@ -181,6 +181,8 @@ export function createZalvryxMcpServer(kernel, options = {}) {
         onProgress,
         onLog: emitLog,
         isRemote,
+        source: clientSource,
+        sessionId: getDefaultSessionId() || (isRemote ? null : "stdio_default_session"),
         remotePolicy: getRemotePolicy(),
         isPaused,
         defaultSessionId: getDefaultSessionId() || (isRemote ? null : "stdio_default_session"),
@@ -275,7 +277,7 @@ export function createZalvryxMcpServer(kernel, options = {}) {
         uri: "zalvryx://plus/overview",
         name: "Zalvryx Plus Overview",
         mimeType: "application/json",
-        description: `Arquitectura unificada de ${PLUS_PRODUCT_NAME} v${PLUS_VERSION} (modo ${process.env.ZALVRYX_TOOL_MODE || "cloudflare"}, Pulse X + OCR, JobManager y 9 Mega-Dominios).`,
+        description: `Arquitectura unificada de ${PLUS_PRODUCT_NAME} v${PLUS_VERSION} (modo ${process.env.ZALVRYX_TOOL_MODE || "compact"}, Pulse X + OCR, JobManager y 9 Mega-Dominios).`,
       },
       {
         uri: "zalvryx://plus/recipes",
@@ -497,12 +499,13 @@ async function runSmokeCheck() {
         smoke: "PASS",
         product: PLUS_PRODUCT_NAME,
         version: PLUS_VERSION,
-        default_tool_mode: process.env.ZALVRYX_TOOL_MODE || "cloudflare",
+        default_tool_mode: process.env.ZALVRYX_TOOL_MODE || "compact",
         cloudflare_tools_count: cloudflareTools.length,
         cloudflare_tools: cloudflareTools.map((t) => t.name),
         cloudflare_est_tokens: Math.ceil(cloudflareChars / 4),
         compact_tools_count: compactTools.length,
         compact_tools: compactTools.map((t) => t.name),
+        compact_est_tokens: Math.ceil(compactChars / 4),
         full_tools_count: fullTools.length,
         tools_list_chars: {
           cloudflare: cloudflareChars,

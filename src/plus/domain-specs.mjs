@@ -7,7 +7,7 @@ import { SIMPLE_ACTIONS } from "./simple-actions.mjs";
 import { PULSE_X_ACTIONS } from "./pulse-x-domain.mjs";
 
 export const CLOUDFLARE_TOOL_NAMES = new Set(["search", "execute"]);
-export const COMPACT_TOOL_NAMES = new Set(["Code", "Workspace", "Video", "Guide"]);
+export const COMPACT_TOOL_NAMES = new Set(["Search", "Code", "Terminal", "Plus"]);
 
 export const PLUS_DOMAIN_SPECS = [
   {

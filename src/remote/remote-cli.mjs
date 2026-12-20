@@ -201,7 +201,7 @@ export async function runPreflight(opts = {}) {
       id: "policies",
       label: "Políticas MCP",
       status: "OK",
-      detail: `mode=${opts.toolMode || process.env.ZALVRYX_TOOL_MODE || "cloudflare"} | remote=${opts.remotePolicy || process.env.ZALVRYX_REMOTE_POLICY || "balanced"} | sec=${process.env.ZALVRYX_SECURITY_PROFILE || "personal"}`,
+      detail: `mode=${opts.toolMode || process.env.ZALVRYX_REMOTE_TOOL_MODE || process.env.ZALVRYX_TOOL_MODE || "compact"} | remote=${opts.remotePolicy || process.env.ZALVRYX_REMOTE_POLICY || "balanced"} | sec=${process.env.ZALVRYX_SECURITY_PROFILE || "personal"}`,
     },
   ];
 
@@ -314,7 +314,9 @@ async function main() {
   const printBanner = () => {
     console.log("\n" + ui.banner(`Zalvryx Plus v${VERSION}`, "Remote MCP Gateway (Gemini App iPhone & Web)"));
     console.log(ui.kv("Estado", `${gw.paused ? ui.badge("PAUSADO") : ui.badge("ACTIVO")} (${info.remotePolicy})`));
-    console.log(ui.kv("Tool Mode", `${opts.toolMode || process.env.ZALVRYX_REMOTE_TOOL_MODE || "cloudflare"} (2 tools)`));
+    const effMode = opts.toolMode || process.env.ZALVRYX_REMOTE_TOOL_MODE || process.env.ZALVRYX_TOOL_MODE || "compact";
+    const toolCountLabel = effMode === "cloudflare" ? "2 tools" : effMode === "full" ? "9 tools" : "4 tools";
+    console.log(ui.kv("Tool Mode", `${effMode} (${toolCountLabel})`));
     console.log(ui.kv("Túnel", `${tunnelRes.provider} ${ui.badge(gw.tunnelState)}${tunnelRes.fallbackLocal ? " (fallback local)" : ""}`));
     console.log(ui.kv("MCP Endpoint", ui.accent(getMcpUrl())));
     if (info.pin) {

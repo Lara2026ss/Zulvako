@@ -176,7 +176,7 @@ export class PlusKernel {
   }
 
   listTools(options = {}) {
-    const mode = String(options.mode || process.env.ZALVRYX_TOOL_MODE || "cloudflare").toLowerCase();
+    const mode = String(options.mode || process.env.ZALVRYX_TOOL_MODE || "compact").toLowerCase();
 
     if (mode === "cloudflare") {
       return [
@@ -212,34 +212,78 @@ export class PlusKernel {
       ];
     }
 
-    const isCompact = mode === "compact";
-    const allSpecs = [...this.domains.values()];
-    const specs = isCompact
-      ? allSpecs.filter((s) => COMPACT_TOOL_NAMES.has(s.name))
-      : allSpecs;
-
-    return specs.map((spec) => {
-      if (isCompact) {
-        const compactDesc = {
-          Code: "Code Mode (execute, search, describe, snippet, batch). Opera los 9 dominios y plugins con firmas .d.ts.",
-          Workspace: "Pulse X en 2º plano (pulse_run, pulse_see, pulse_act, pulse_service) + quick_read/quick_write + Orbit/LinkedIn.",
-          Video: "Video Director v7 (direct_video, video_run, render_vector, animate_overlay, compose_scene, edit_patch, j_l_cut, human_grade, human_audio_craft).",
-          Guide: "Catálogo, recetas, explain y doctor de Zalvryx Plus.",
-        }[spec.name] || spec.name;
-
-        return {
-          name: spec.name,
-          description: compactDesc,
+    if (mode === "compact") {
+      return [
+        {
+          name: "Search",
+          description: "Búsqueda tokenizada ES/EN + firmas .d.ts compactas + ejemplos sobre todas las acciones de los 9 Mega-Dominios, helpers y recetas.",
           inputSchema: {
             type: "object",
-            additionalProperties: true,
             properties: {
-              action: { type: "string", description: `Acción (${spec.simpleActions.slice(0, 8).join(", ")}${spec.simpleActions.length > 8 ? "..." : ""}).` },
-              args: { type: "object", additionalProperties: true },
+              query: { type: "string", description: "Palabras clave ES/EN (ej. 'understand windows', 'blender hd', 'editar video')." },
+              limit: { type: "number" },
+              include_dts: { type: "boolean" },
+              max_chars: { type: "number" },
             },
           },
-        };
-      }
+        },
+        {
+          name: "Code",
+          description: "Ejecución JS async en sandbox node:vm blindado (deliverInVm, AbortSignal, batch() paralelo) con atajos sh, pulse, desktop.*, video.*, blender.*, files.*, docs.*, browser.*, debug.*, state.*, jobs.*.",
+          inputSchema: {
+            type: "object",
+            required: ["code"],
+            properties: {
+              code: { type: "string", description: "Bloque JS async a ejecutar." },
+              timeout_ms: { type: "number" },
+              max_calls: { type: "number" },
+              max_output_chars: { type: "number" },
+              session_id: { type: "string" },
+            },
+          },
+        },
+        {
+          name: "Terminal",
+          description: "Terminal Windows local (PowerShell pre-calentada / cmd / jobs). Usala para el PC del usuario; si la tarea es aislada en tu propio sandbox Linux, puedes usar tu terminal nativa.",
+          inputSchema: {
+            type: "object",
+            properties: {
+              action: {
+                type: "string",
+                enum: ["run", "exec_file", "session", "bg", "list_sessions", "close_session", "job_status", "job_logs", "job_kill"],
+              },
+              cmd: { type: "string", description: "Comando a ejecutar en Windows." },
+              args: { type: "array", items: { type: "string" } },
+              cwd: { type: "string" },
+              session_id: { type: "string" },
+              shell: { type: "string", description: "'auto' | 'cold' | 'pwsh' | 'powershell' | 'cmd'." },
+              tail: { type: "number" },
+              timeout_ms: { type: "number" },
+              dry_run: { type: "boolean" },
+            },
+          },
+        },
+        {
+          name: "Plus",
+          description: "Despachador directo a cualquiera de los 9 Mega-Dominios (Workspace, Terminal, System, Web, Code, Blender, Video, RobloxStudio, Guide) sin envolverlo en JS de Code.",
+          inputSchema: {
+            type: "object",
+            required: ["domain", "action"],
+            properties: {
+              domain: { type: "string", description: "Workspace | Terminal | System | Web | Code | Blender | Video | RobloxStudio | Guide." },
+              action: { type: "string", description: "Acción exacta dentro del dominio." },
+              args: { type: "object", additionalProperties: true },
+              dry_run: { type: "boolean" },
+            },
+          },
+        },
+      ];
+    }
+
+    const allSpecs = [...this.domains.values()];
+    const specs = allSpecs;
+
+    return specs.map((spec) => {
 
       const allActions = this._collectActionsForSpec(spec);
       const sample = allActions.slice(0, 18).join(", ");
@@ -463,13 +507,94 @@ export class PlusKernel {
   }
 
   async execute(toolName, rawArgs = {}, ctx = {}) {
-    // Pure Cloudflare Code Mode top-level tools: `search` and `execute`
-    if (toolName === "search" || toolName === "execute") {
+    // Top-level compact & cloudflare shortcuts: `Search`/`search`, `execute`, and `Plus`
+    if (toolName === "search" || toolName === "Search" || toolName === "execute") {
       const { mergedParams, hostMeta } = this._extractActionAndParams(rawArgs);
-      if (toolName === "search") {
+      if (toolName === "search" || toolName === "Search") {
         return this._runWithSecurity("Code", "search", RiskLevel.READ, mergedParams, hostMeta, () => runCodeSearch(this, mergedParams), ctx);
       }
       return this._runWithSecurity("Code", "execute", RiskLevel.WRITE, mergedParams, hostMeta, () => runCodeMode(this, mergedParams, ctx), ctx);
+    }
+
+    if (toolName === "Plus") {
+      const domain = String(rawArgs?.domain || "").trim();
+      const action = String(rawArgs?.action || rawArgs?.operation || "").trim();
+      if (!domain || !this.domains.has(domain)) {
+        return buildStructuredError({
+          domain: "Plus",
+          action: domain || action || "unknown",
+          error_code: "NOT_FOUND",
+          message: domain
+            ? `Dominio desconocido '${domain}' en Plus. Usa: ${[...this.domains.keys()].join(", ")}`
+            : `Falta 'domain' en Plus. Usa: ${[...this.domains.keys()].join(", ")}`,
+          candidateActions: [...this.domains.keys()],
+        });
+      }
+      if (!action) {
+        return buildStructuredError({
+          domain,
+          action: "missing_action",
+          error_code: "INVALID_ARGUMENT",
+          message: `Falta 'action' para el dominio '${domain}' en Plus.`,
+          candidateActions: this._collectActionsForSpec(this.domains.get(domain)).slice(0, 20),
+        });
+      }
+      const { domain: _d, action: _a, operation: _o, args: nestedArgs, dry_run, ...rest } = rawArgs || {};
+      const forwarded = {
+        action,
+        ...(rest || {}),
+        ...(nestedArgs && typeof nestedArgs === "object" ? nestedArgs : {}),
+        ...(dry_run !== undefined ? { dry_run } : {}),
+      };
+      return this.execute(domain, forwarded, ctx);
+    }
+
+    if (toolName === "Terminal" && rawArgs && typeof rawArgs === "object") {
+      const normalized = { ...rawArgs };
+      if (normalized.cmd !== undefined && normalized.command === undefined) {
+        normalized.command = normalized.cmd;
+        delete normalized.cmd;
+      }
+      if (!normalized.action && !normalized.operation && (normalized.command || normalized.file)) {
+        normalized.action = "run";
+      }
+      const tAct = String(normalized.action || normalized.operation || "").trim().toLowerCase();
+      if (tAct === "session") normalized.action = "run_session";
+      if (tAct === "bg") {
+        const { mergedParams, hostMeta } = this._extractActionAndParams(normalized);
+        return this._runWithSecurity("Terminal", "bg", RiskLevel.WRITE, mergedParams, hostMeta, async () => {
+          const cmd = String(mergedParams.command || mergedParams.cmd || "").trim();
+          if (!cmd) {
+            return buildStructuredError({ domain: "Terminal", action: "bg", error_code: "INVALID_ARGUMENT", message: "Falta 'cmd' o 'command' para Terminal(action='bg')." });
+          }
+          const job = this.jobManager.start({
+            label: `Terminal.bg: ${cmd.slice(0, 60)}`,
+            domain: "Terminal",
+            action: "bg",
+            runner: async (jobCtx) => {
+              const r = await this.execute("Terminal", { action: "run", command: cmd, cwd: mergedParams.cwd, shell: mergedParams.shell, timeout_ms: mergedParams.timeout_ms }, { ...ctx, signal: jobCtx?.signal });
+              if (r?.data?.stdout) jobCtx?.log?.(String(r.data.stdout));
+              if (r?.data?.stderr) jobCtx?.log?.(String(r.data.stderr));
+              return r;
+            },
+          });
+          return { ok: true, success: true, domain: "Terminal", action: "bg", data: job, error: null };
+        }, ctx);
+      }
+      if (tAct === "job_status" || tAct === "job_logs" || tAct === "job_kill") {
+        const { mergedParams, hostMeta } = this._extractActionAndParams(normalized);
+        const jRisk = tAct === "job_kill" ? RiskLevel.WRITE : RiskLevel.READ;
+        return this._runWithSecurity("Terminal", tAct, jRisk, mergedParams, hostMeta, async () => {
+          const id = String(mergedParams.job_id || mergedParams.id || "").trim();
+          const res = tAct === "job_status"
+            ? (id ? this.jobManager.status(id) : { ok: true, jobs: this.jobManager.list() })
+            : tAct === "job_logs"
+            ? this.jobManager.logs(id)
+            : this.jobManager.cancel(id);
+          return { ok: res?.ok !== false, success: res?.ok !== false, domain: "Terminal", action: tAct, data: res, error: res?.ok === false ? { code: "NOT_FOUND", message: res.error || "Job no encontrado" } : null };
+        }, ctx);
+      }
+      rawArgs = normalized;
     }
 
     const spec = this.domains.get(toolName);

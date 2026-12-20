@@ -1,9 +1,9 @@
 ---
 name: zalvryx-agent-ops
-description: "High-speed runtime operation of Zalvryx Plus MCP v9.9.3 in Cloudflare 2-tool mode (search + execute), including pre-warmed PowerShell, batch() parallel execution, desktop.understand(), files.* surgical edits, jobs.*, and Gemini App remote sessions. Use when: operating Zalvryx_Plus tools for user tasks. Do NOT use when: refactoring Zalvryx source code (use zalvryx-core-dev) or modeling 3D assets (use blender-hd-mastery)."
+description: "High-speed runtime operation of Zalvryx Plus MCP v10.0.1 in 4-tool compact default (Search, Code, Terminal, Plus) or opt-in cloudflare 2-tool mode, including pre-warmed PowerShell, batch() parallel execution, desktop.understand(), files.* surgical edits, jobs.*, and Gemini App remote sessions. Use when: operating Zalvryx_Plus tools for user tasks. Do NOT use when: refactoring Zalvryx source code (use zalvryx-core-dev) or modeling 3D assets (use blender-hd-mastery)."
 ---
 
-# Zalvryx Agent Ops (v9.9.3)
+# Zalvryx Agent Ops (v10.0.1)
 
 ## Trigger & Scope
 

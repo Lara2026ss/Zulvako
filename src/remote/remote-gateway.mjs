@@ -246,7 +246,7 @@ export class RemoteGateway {
       ok: true,
       service: "zalvryx-plus-remote",
       version: VERSION,
-      toolMode: this.toolMode || process.env.ZALVRYX_REMOTE_TOOL_MODE || "cloudflare",
+      toolMode: this.toolMode || process.env.ZALVRYX_REMOTE_TOOL_MODE || process.env.ZALVRYX_TOOL_MODE || "compact",
       publicUrl: this.getPublicBaseUrl(),
       tunnelProvider: this.tunnelProvider,
       tunnelState: this.tunnelState,

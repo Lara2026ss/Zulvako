@@ -13,14 +13,17 @@ import { saveSnippet } from "../src/plus/snippet-store.mjs";
 const __dirname = path.dirname(fileURLToPath(import.meta.url));
 const ROOT = path.resolve(__dirname, "..");
 
-test("MCP Tool Modes: cloudflare (2 tools, >=90% smaller, <=350 tokens), compact (4) and full (9)", async () => {
+test("MCP Tool Modes: compact default (4 tools: Search, Code, Terminal, Plus), cloudflare (2, >=90% smaller) and full (9)", async () => {
   const { kernel } = await createPlusServer({ lazyRobloxBridge: true });
   try {
-    const cloudflare = kernel.listTools();
+    const defTools = kernel.listTools();
+    assert.deepEqual(defTools.map((t) => t.name), ["Search", "Code", "Terminal", "Plus"]);
+
+    const cloudflare = kernel.listTools({ mode: "cloudflare" });
     assert.deepEqual(cloudflare.map((t) => t.name), ["search", "execute"]);
 
     const compact = kernel.listTools({ mode: "compact" });
-    assert.deepEqual(compact.map((t) => t.name), ["Workspace", "Code", "Video", "Guide"]);
+    assert.deepEqual(compact.map((t) => t.name), ["Search", "Code", "Terminal", "Plus"]);
 
     const full = kernel.listTools({ mode: "full" });
     assert.deepEqual(full.map((t) => t.name), [
@@ -42,7 +45,7 @@ test("Guide, Workspace quick_read, Terminal and Web routing work cleanly", async
   try {
     const ov = await kernel.execute("Guide", { action: "overview" });
     assert.equal(ov.ok, true);
-    assert.equal(ov.data.version, "10.0.0");
+    assert.equal(ov.data.version, "10.0.1");
     assert.equal(ov.data.domains.length, 9);
 
     const exPulse = await kernel.execute("Guide", { action: "explain", operation: "pulse_run" });
@@ -91,7 +94,7 @@ test("MCP Protocol v7.3: Resources, Resource Templates (jobs/snippets), Prompts,
       assert.ok(uris.includes(u), `Missing resource ${u}`);
     }
     const ov = JSON.parse((await client.readResource({ uri: "zalvryx://plus/overview" })).contents[0].text);
-    assert.equal(ov.version, "10.0.0");
+    assert.equal(ov.version, "10.0.1");
     const sessRes = JSON.parse((await client.readResource({ uri: "zalvryx://sessions/active" })).contents[0].text);
     assert.equal(sessRes.ok, true);
     assert.ok(Array.isArray(sessRes.sessions));

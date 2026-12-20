@@ -1,9 +1,9 @@
 ---
 name: zalvryx-core-dev
-description: "Core architecture, development, modularization, security hardening, and release workflow for Zalvryx Plus v9.9.3 (Node.js 24 ESM + .NET 10 Win32). Use when: modifying server.mjs, src/plus/, host/src/, studio/src/, services/pulse-x-service/, or cutting releases. Do NOT use when: merely operating MCP tools on user tasks (use zalvryx-agent-ops) or modeling 3D assets (use blender-hd-mastery)."
+description: "Core architecture, development, modularization, security hardening, and release workflow for Zalvryx Plus v10.0.1 (Node.js 24 ESM + .NET 10 Win32). Use when: modifying server.mjs, src/plus/, host/src/, studio/src/, services/pulse-x-service/, or cutting releases. Do NOT use when: merely operating MCP tools on user tasks (use zalvryx-agent-ops) or modeling 3D assets (use blender-hd-mastery)."
 ---
 
-# Zalvryx Core Dev (v9.9.3)
+# Zalvryx Core Dev (v10.0.1)
 
 ## Trigger & Scope
 
@@ -22,7 +22,7 @@ Use this skill when designing, refactoring, securing, compiling, testing, or rel
 
 1. Inspect real files before editing. Check `git branch --show-current`, `git status -s`, and `package.json`.
 2. Preserve hard invariants:
-   - `ZALVRYX_TOOL_MODE=cloudflare` default (2 tools: `search` and `execute`, >= 90% `tools/list` reduction).
+   - `ZALVRYX_TOOL_MODE=compact` default (4 tools: `Search`, `Code`, `Terminal`, `Plus`) with opt-in `cloudflare` (2 tools, >= 90% `tools/list` reduction) and `full` (9 Mega-Domains).
    - `ZALVRYX_SECURITY_PROFILE=personal` default (`strict` opt-in) and `ZALVRYX_REMOTE_POLICY=balanced` default.
    - `deliverInVm`, `_runWithSecurity`, `validateSafePath`, `guards.mjs`, `redactor.mjs`, and `403` on `/ui` and `/admin/*` behind tunnel headers.
 3. For `.NET 10` changes in `services/pulse-x-service/`:

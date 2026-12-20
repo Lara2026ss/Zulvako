@@ -1,5 +1,13 @@
 # Changelog
 
+## [10.0.1] - 2026-12-20
+### Changed
+- **4-Tool `compact` Mode as New Default (`plus-kernel.mjs`, `domain-specs.mjs`, `server.mjs`, `remote-gateway.mjs`, `remote-cli.mjs`, `local-dashboard.mjs`, `guide-handler.mjs`):** `tools/list` now defaults to `compact` exposing exactly 4 clean tools: **`Search`**, **`Code`**, **`Terminal`** (pre-warmed Windows shell with `run`/`exec_file`/`session`/`bg`/`job_*`), and **`Plus`** (direct dispatcher `{ domain, action, args?, dry_run? }` across all 9 Mega-Domains with `_runWithSecurity`, Flight Recorder, `closest_actions`, and `_mcp_images`).
+- **Backwards Compatibility:** `ZALVRYX_TOOL_MODE=cloudflare` (2 tools: `search` + `execute`, `>90%` reduction) and `ZALVRYX_TOOL_MODE=full` (9 Mega-Domains) remain fully supported opt-in modes.
+
+### Added
+- **Tests (`tests/v1001-compact4.test.mjs`):** verifies default 4-tool `compact` (`["Search", "Code", "Terminal", "Plus"]`), live calls to all 4 tools (including `Plus` valid calls to `Guide.overview`, `Workspace`, `System` and clean error with `closest_actions` on invalid action), `cloudflare` & `full` opt-in parity, and `tools/list` char/token measurements across all 3 modes.
+
 ## [10.0.0] - 2026-12-20
 ### Added
 - **Gemini Agent-Faithful Pulse X HUD (`Hud3DIconRenderer.cs`, `HudPillRenderer.cs`, `Program.cs`):** mathematically exact cubic-Bezier 4-point official Google Gemini sparkle (`CreateOfficialGeminiStarPath`) with animated 4-color liquid gradient (`#4285F4`, `#24C1E0`, `#9B72CB`, `#D96570`), inner luminous bevel, curved top-left specular highlight, ultra-crisp 3D-shaded vector task icons across all 15 task families, area-preserving squash-and-stretch morphs with specular sweep, and interactive drawer headers differentiating `gemini_app` thoughts vs `antigravity` active steps (`hud_renderer: "gemini_bezier_v10"`).

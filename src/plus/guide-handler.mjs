@@ -352,7 +352,7 @@ export default {
         version: meta.version,
         node: process.version,
         security_profile: getSecurityProfile(),
-        tool_mode_default: process.env.ZALVRYX_TOOL_MODE || "cloudflare",
+        tool_mode_default: process.env.ZALVRYX_TOOL_MODE || "compact",
         host_domains: plusKernel.hostEngine.domains.size,
         studio_subdomains: plusKernel.studioKernel.subdomains.size,
         compressed_domains: plusKernel.domains.size,
