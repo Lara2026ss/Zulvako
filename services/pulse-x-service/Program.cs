@@ -51,7 +51,7 @@ internal static class Program
                 {
                     ok = true,
                     service = "ZalvryxPulseX",
-                    version = "9.7.1",
+                    version = "9.8.0",
                     engine = "pulse-x-skydive",
                     headless_default = true,
                     hud_supported = true,
@@ -73,7 +73,11 @@ internal static class Program
                 "/ref_act" => BackgroundDispatcher.ActOnRef(body, out _),
                 "/read_text" => UiaIndexerCache.ReadWindowText(body),
                 "/ocr" => await WindowsOcrEngine.ReadWindowTextOcrAsync(
-                    UiaIndexerCache.ResolveTargetHwnd(body),
+                    string.Equals(body["space"]?.GetValue<string>(), "screen", StringComparison.OrdinalIgnoreCase) &&
+                    body["hwnd"] == null &&
+                    string.IsNullOrWhiteSpace(body["window_title"]?.GetValue<string>() ?? body["window"]?.GetValue<string>() ?? "")
+                        ? IntPtr.Zero
+                        : UiaIndexerCache.ResolveTargetHwnd(body),
                     body["compact"]?.GetValue<bool>() ?? false,
                     body["include_words"]?.GetValue<bool>() ?? false,
                     body["include_text"]?.GetValue<bool>() ?? false,
@@ -115,6 +119,7 @@ internal static class Program
                 "/find_and_act" => BackgroundDispatcher.FindAndActBackground(body, out _),
                 "/batch" or "/pipeline" => await BackgroundDispatcher.ExecutePipelineAsync(body).ConfigureAwait(false),
                 "/hud/state" => BackgroundDispatcher.SetHudState(body),
+                "/hud/status" => BackgroundDispatcher.GetHudStatus(),
                 "/record/start" => ActionRecorder.Start(body, BackgroundDispatcher.GetHud()),
                 "/record/stop" => ActionRecorder.Stop(BackgroundDispatcher.GetHud()),
                 "/record/status" => ActionRecorder.Status(),

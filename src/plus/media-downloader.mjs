@@ -25,6 +25,32 @@ const FORMAT_MAP = Object.freeze({
 });
 
 const SAFE_LANG_RE = /^[a-zA-Z]{2,3}(?:-[a-zA-Z0-9]{2,8})?$/;
+const ALLOWED_COOKIE_BROWSERS = new Set(["chrome", "edge", "firefox"]);
+
+function appendCookieArgs(args, opts = {}) {
+  if (opts.cookies_from_browser !== undefined && opts.cookies_from_browser !== null && opts.cookies_from_browser !== "") {
+    const b = String(opts.cookies_from_browser).trim().toLowerCase();
+    if (!ALLOWED_COOKIE_BROWSERS.has(b)) {
+      throw new ZalvryxError(
+        ErrorCode.INVALID_ARGUMENT,
+        `cookies_from_browser inválido: '${b}'. Permitidos: chrome, edge, firefox.`
+      );
+    }
+    args.push("--cookies-from-browser", b);
+  } else if (opts.cookies_file) {
+    const safeCookiePath = validateSafePath(String(opts.cookies_file).trim(), { mustExist: true });
+    args.push("--cookies", safeCookiePath);
+  }
+  return args;
+}
+
+function formatYtDlpError(prefix, rawOutput) {
+  const clean = redactString(String(rawOutput || "").slice(-600));
+  if (/sign in to confirm you'?re not a bot|cookies-from-browser/i.test(clean)) {
+    return `${prefix}: ${clean} — Sugerencia: YouTube pidió verificación anti-bot; reintenta activando explícitamente cookies_from_browser: "chrome" o "edge" (o cookies_file válido).`;
+  }
+  return `${prefix}: ${clean}`;
+}
 
 export function getDefaultDownloadDir() {
   if (process.env.ZALVRYX_MEDIA_DIR) {
@@ -86,9 +112,12 @@ export function sanitizeTemplate(tmpl) {
   return raw;
 }
 
-export function buildYtDlpInfoArgs(url) {
+export function buildYtDlpInfoArgs(url, opts = {}) {
   const safeUrl = validateMediaUrl(url);
-  return ["-J", "--no-playlist", "--no-warnings", "--", safeUrl];
+  const args = ["-J", "--no-playlist", "--no-warnings"];
+  appendCookieArgs(args, opts);
+  args.push("--", safeUrl);
+  return args;
 }
 
 export function buildYtDlpDownloadArgs(url, opts = {}) {
@@ -124,6 +153,7 @@ export function buildYtDlpDownloadArgs(url, opts = {}) {
     if (opts.embed_subs) args.push("--embed-subs");
   }
 
+  appendCookieArgs(args, opts);
   args.push("-P", outDir, "-o", tmpl, "--", safeUrl);
   return { args, outDir, safeUrl, format: fmtKey in FORMAT_MAP ? fmtKey : "best" };
 }
@@ -227,12 +257,12 @@ export async function videoInfo(url, opts = {}) {
     );
   }
   const runner = opts._runProcess || runProcess;
-  const args = [...inv.prefixArgs, ...buildYtDlpInfoArgs(safeUrl)];
+  const args = [...inv.prefixArgs, ...buildYtDlpInfoArgs(safeUrl, opts)];
   const res = await runner(inv.exe, args, { timeoutMs: Math.min(Number(opts.timeout_ms || 30_000), 90_000) });
   if (res.code !== 0) {
     throw new ZalvryxError(
       ErrorCode.EXECUTION_ERROR,
-      `yt-dlp falló al obtener metadatos: ${redactString(String(res.stderr || res.stdout).slice(-500))}`
+      formatYtDlpError("yt-dlp falló al obtener metadatos", res.stderr || res.stdout)
     );
   }
   let meta;
@@ -299,7 +329,7 @@ export async function videoDownload(url, opts = {}, ctx = {}) {
   if (res.code !== 0) {
     throw new ZalvryxError(
       ErrorCode.EXECUTION_ERROR,
-      `yt-dlp falló al descargar: ${redactString(String(res.stderr || res.stdout).slice(-600))}`
+      formatYtDlpError("yt-dlp falló al descargar", res.stderr || res.stdout)
     );
   }
 
@@ -347,7 +377,7 @@ export async function videoSubtitles(url, opts = {}) {
       if (res.code !== 0) {
         throw new ZalvryxError(
           ErrorCode.EXECUTION_ERROR,
-          `No se pudieron descargar subtítulos (${lang}): ${redactString(String(res.stderr || res.stdout).slice(-400))}`
+          formatYtDlpError(`No se pudieron descargar subtítulos (${lang})`, res.stderr || res.stdout)
         );
       }
       return {

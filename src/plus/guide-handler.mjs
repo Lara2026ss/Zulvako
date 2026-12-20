@@ -228,16 +228,26 @@ export default {
         return { available: false, error: err.code || err.message };
       }
     };
-    const [python, ffmpeg, git, ytdlpRaw] = await Promise.all([
+    const [python, ffmpeg, git, ytdlpRaw, dotnetRaw] = await Promise.all([
       checkBin("python", ["--version"]),
       checkBin("ffmpeg", ["-version"]),
       checkBin("git", ["--version"]),
       checkBin("yt-dlp", ["--version"]),
+      checkBin("dotnet", ["--version"]),
     ]);
     let ytDlp = ytdlpRaw;
     if (!ytDlp.available && python.available) {
       const pyYt = await checkBin("python", ["-m", "yt_dlp", "--version"]);
       if (pyYt.available) ytDlp = { ...pyYt, via: "python -m yt_dlp" };
+    }
+    let dotnetInfo = dotnetRaw;
+    if (!dotnetInfo.available) {
+      const localAppDotnet = process.env.LOCALAPPDATA || path.join(os.homedir(), "AppData", "Local");
+      const fallbackDotnet = path.join(localAppDotnet, "Microsoft", "dotnet", "dotnet.exe");
+      if (fs.existsSync(fallbackDotnet)) {
+        const fb = await checkBin(fallbackDotnet, ["--version"]);
+        if (fb.available) dotnetInfo = { ...fb, path: fallbackDotnet, source: "localappdata" };
+      }
     }
     const pwsh = detectPwsh();
     let blenderInfo = await checkBin("blender", ["--version"]);
@@ -274,7 +284,7 @@ export default {
     }
 
     if (params.fix === true) {
-      const gc = cleanStaleTempArtifacts({ maxAgeHours: 0, rootDir: plusKernel.rootDir });
+      const gc = cleanStaleTempArtifacts({ maxAgeHours: params.max_age_hours ?? 6, rootDir: plusKernel.rootDir });
       actionsTaken.push({
         action: "clean_stale_temp_artifacts",
         removed_stage_count: gc.removed_stage_count,
@@ -312,6 +322,7 @@ export default {
           ffmpeg,
           git,
           yt_dlp: ytDlp,
+          dotnet: dotnetInfo,
           pwsh: pwsh.available
             ? { available: true, version: pwsh.version, path: pwsh.path }
             : { available: false, fallback: "powershell.exe 5.1" },

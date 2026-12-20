@@ -135,7 +135,11 @@ export function createDocumentsDomain() {
     inputSchema: z.object({
       path: z.string().min(1),
       title: z.string().default(""),
-      pages: z.array(z.string()).default([""]),
+      pages: z.array(z.string()).optional(),
+      text: z.string().optional(),
+      content: z.string().optional(),
+      body: z.string().optional(),
+      lines: z.array(z.string()).optional(),
       font_size: z.number().min(7).max(36).default(11),
     }).strict(),
     handler: async (args) => {
@@ -146,14 +150,20 @@ export function createDocumentsDomain() {
       const font = await pdf.embedFont(StandardFonts.Helvetica);
       const bold = await pdf.embedFont(StandardFonts.HelveticaBold);
 
-      for (let i = 0; i < args.pages.length; i++) {
+      const resolvedPages = Array.isArray(args.pages) && args.pages.length > 0
+        ? args.pages
+        : Array.isArray(args.lines) && args.lines.length > 0
+          ? [args.lines.join("\n")]
+          : [String(args.text ?? args.content ?? args.body ?? "")];
+
+      for (let i = 0; i < resolvedPages.length; i++) {
         const page = pdf.addPage([595.28, 841.89]);
         let y = 790;
         if (i === 0 && args.title) {
           page.drawText(args.title, { x: 50, y, size: args.font_size + 5, font: bold, color: rgb(0.05, 0.1, 0.2) });
           y -= (args.font_size + 5) * 2;
         }
-        const lines = String(args.pages[i] || "").split(/\r?\n/);
+        const lines = String(resolvedPages[i] || "").split(/\r?\n/);
         for (const ln of lines) {
           if (y < 50) break;
           page.drawText(ln.slice(0, 110), { x: 50, y, size: args.font_size, font, color: rgb(0.1, 0.1, 0.1) });
@@ -217,7 +227,8 @@ export function createDocumentsDomain() {
     risk: RiskLevel.WRITE,
     inputSchema: z.object({
       path: z.string().min(1),
-      rows: z.array(z.array(z.string())).optional(),
+      rows: z.array(z.array(z.union([z.string(), z.number(), z.boolean()]))).optional(),
+      mode: z.enum(["read", "write"]).optional(),
     }).strict(),
     handler: async (args) => {
       const p = validateSafePath(args.path, { mustExist: args.rows === undefined });

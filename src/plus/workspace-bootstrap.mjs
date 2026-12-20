@@ -149,6 +149,15 @@ export async function workspaceBootstrap(targetPath, opts = {}, deps = {}) {
     const pyYt = await probeBin("python", ["-m", "yt_dlp", "--version"]);
     if (pyYt.available) ytdlpInfo = { available: true, version: pyYt.version, via: "python -m yt_dlp" };
   }
+  let dotnetInfo = dotnet;
+  if (!dotnetInfo.available) {
+    const localApp = process.env.LOCALAPPDATA || path.join(process.env.USERPROFILE || "", "AppData", "Local");
+    const fallbackDotnet = path.join(localApp, "Microsoft", "dotnet", "dotnet.exe");
+    if (fs.existsSync(fallbackDotnet)) {
+      const fb = await probeBin(fallbackDotnet, ["--version"]);
+      if (fb.available) dotnetInfo = { ...fb, path: fallbackDotnet, source: "localappdata" };
+    }
+  }
 
   let pulseStatus = { available: false };
   if (typeof deps.getPulseStatus === "function") {
@@ -175,6 +184,7 @@ export async function workspaceBootstrap(targetPath, opts = {}, deps = {}) {
   return {
     ok: true,
     root,
+    truncated: Boolean(treeRes?.truncated),
     tree: treeRes?.tree || treeRes?.entries || treeRes,
     git: gitState,
     manifests: detectManifests(root),
@@ -186,7 +196,7 @@ export async function workspaceBootstrap(targetPath, opts = {}, deps = {}) {
       python,
       ffmpeg,
       yt_dlp: ytdlpInfo,
-      dotnet,
+      dotnet: dotnetInfo,
       blender,
       pulse_x: pulseStatus,
       cdp: cdpStatus,
@@ -239,9 +249,11 @@ export async function filesReadBatch(requests = [], opts = {}) {
         let startLine = 1;
         let endLine = lines.length;
 
-        if (r.start_line !== undefined || r.end_line !== undefined) {
-          startLine = Math.max(1, Number(r.start_line || 1));
-          endLine = r.end_line !== undefined ? Math.min(lines.length, Number(r.end_line)) : lines.length;
+        const reqStart = r.start_line ?? r.startLine ?? r.start;
+        const reqEnd = r.end_line ?? r.endLine ?? r.end;
+        if (reqStart !== undefined || reqEnd !== undefined) {
+          startLine = Math.max(1, Number(reqStart || 1));
+          endLine = reqEnd !== undefined ? Math.min(lines.length, Number(reqEnd)) : lines.length;
           content = lines.slice(startLine - 1, endLine).join("\n");
         }
 

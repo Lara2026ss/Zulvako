@@ -83,7 +83,7 @@ export class LocalDpapiVault {
 
     const newKey = crypto.randomBytes(32);
     const sealed = dpapiProtect(newKey);
-    const tmp = `${this.masterKeyPath}.tmp`;
+    const tmp = `${this.masterKeyPath}.${process.pid}.${crypto.randomBytes(4).toString("hex")}.tmp`;
     fs.writeFileSync(tmp, sealed.toString("base64"), "utf8");
     fs.renameSync(tmp, this.masterKeyPath);
     this._cachedKey = newKey;

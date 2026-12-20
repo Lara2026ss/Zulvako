@@ -92,7 +92,7 @@ test("Pulse X HTTP hardening (401/403/413), verb short-circuit, screenshot_on_fa
     assert.ok(fs.existsSync(failShot.data._mcp_images[0].path));
 
     // Windows.Media.Ocr endpoint
-    const ocrRes = await kernel.execute("Workspace", { action: "pulse_see", what: "ocr" });
+    const ocrRes = await kernel.execute("Workspace", { action: "pulse_see", what: "ocr", space: "screen" });
     assert.equal(ocrRes.ok, true);
     assert.equal(ocrRes.data.backend_used, "windows_media_ocr");
   } finally {
@@ -202,7 +202,7 @@ test("Pulse X Pro v8.5: /hud/state, multi-monitor capture, pulse_record lifecycl
     if (capScaled.data.path) fs.rmSync(capScaled.data.path, { force: true });
 
     // In-memory OCR with lines/words + compact flag
-    const ocrFull = await kernel.execute("Workspace", { action: "pulse_see", what: "ocr" });
+    const ocrFull = await kernel.execute("Workspace", { action: "pulse_see", what: "ocr", space: "screen" });
     assert.equal(ocrFull.ok, true);
     assert.equal(typeof ocrFull.data.capture_ms, "number");
     assert.equal(typeof ocrFull.data.ocr_ms, "number");
@@ -215,16 +215,19 @@ test("Pulse X Pro v8.5: /hud/state, multi-monitor capture, pulse_record lifecycl
       const ln = ocrFull.data.lines[0];
       for (const k of ["text", "cx", "cy", "x", "y", "width", "height"]) assert.ok(k in ln, `line.${k}`);
     }
-    const ocrWords = await kernel.execute("Workspace", { action: "pulse_see", what: "ocr", include_words: true, include_text: true });
+    const winListRes = await kernel.execute("Workspace", { action: "pulse_see", what: "windows" });
+    const fgWin = (winListRes.data?.windows || []).find((w) => w.is_foreground) || (winListRes.data?.windows || [])[0] || null;
+    const ocrWordsArgs = fgWin ? { hwnd: fgWin.hwnd } : { space: "screen" };
+    const ocrWords = await kernel.execute("Workspace", { action: "pulse_see", what: "ocr", ...ocrWordsArgs, include_words: true, include_text: true });
     assert.equal(ocrWords.ok, true);
     assert.ok(Array.isArray(ocrWords.data.words));
     assert.equal(typeof ocrWords.data.text, "string");
 
     // Normalización de diacríticos / fuzzy en find_target (usa una palabra real visible; se omite si la pantalla no tiene texto)
     const sample = (ocrWords.data.words || []).find((w) => /^[A-Za-z]{6,}$/.test(w.text));
-    if (sample) {
+    if (sample && fgWin) {
       const mutated = sample.text.toUpperCase().replace(/A/g, "Á").replace(/E/g, "É");
-      const ft = await kernel.execute("Workspace", { action: "pulse_see", what: "find_target", query: mutated });
+      const ft = await kernel.execute("Workspace", { action: "pulse_see", what: "find_target", query: mutated, hwnd: fgWin.hwnd });
       assert.equal(ft.ok, true, "find_target debe tolerar mayúsculas/tildes");
       assert.equal(typeof ft.data.center.x, "number");
     }
@@ -351,7 +354,7 @@ test("Pulse X Pro v8.5: /hud/state, multi-monitor capture, pulse_record lifecycl
     assert.ok(guiRes.parsed.gui_open);
     assert.equal(guiRes.full.day_phase, "gui_open");
 
-    const ocrCompact = await kernel.execute("Workspace", { action: "pulse_see", what: "ocr", compact: true });
+    const ocrCompact = await kernel.execute("Workspace", { action: "pulse_see", what: "ocr", space: "screen", compact: true });
     assert.equal(ocrCompact.ok, true);
     assert.ok(Array.isArray(ocrCompact.data.lines));
     assert.ok(Array.isArray(ocrCompact.data.boxes));

@@ -14,7 +14,7 @@ test("Assets inventory: exact embedded icons (.png) and sounds (.wav) counts", (
   const icons = fs.readdirSync(iconsDir).filter((f) => f.endsWith(".png"));
   const sounds = fs.readdirSync(soundsDir).filter((f) => f.endsWith(".wav"));
   assert.equal(icons.length, 36, `Expected 36 PNG sprites, found ${icons.length}`);
-  assert.equal(sounds.length, 48, `Expected 48 WAV sounds (3 base + 4 morph + 35 per-icon/object sfx + 6 ambient loops), found ${sounds.length}`);
+  assert.equal(sounds.length, 50, `Expected 50 WAV sounds (3 base + 4 morph + 37 per-icon/object sfx + 6 ambient loops, incl. sfx_click & sfx_detransform), found ${sounds.length}`);
   for (const sfx of [
     "spawn.wav", "done.wav", "sfx_despawn.wav",
     "morph_1.wav", "morph_2.wav", "morph_3.wav", "morph_4.wav",

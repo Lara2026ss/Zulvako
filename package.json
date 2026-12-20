@@ -1,7 +1,7 @@
 {
   "name": "zalvryx-plus",
-  "version": "9.7.1",
-  "description": "Zalvryx Plus v9.7.1 — Unified Modular MCP Server for Gemini App (Clean Search Ranking, Hardened PowerShell -ec/-enc/-EncodedCommand, Persistent UTF-8 PowerShell + execFile Fast-Path, yt-dlp Verified Downloader, files.applyAndCheck/findAndReplaceBatch, Polyphonic 48-SFX 3D HUD, Chrome/Edge CDP, Blender 5.x Pro, Remote OAuth 2.1 Gateway, Pure Cloudflare Code Mode).",
+  "version": "9.8.0",
+  "description": "Zalvryx Plus v9.8.0 — Unified Modular MCP Server for Gemini App (Modern Pulse X HUD + 50 SFX Polyphonic Mixer, Modular C#/Node Core, Remote Session Source Tracking, Refined Search Ranking, Hardened PowerShell, yt-dlp, Batch Edits, Chrome/Edge CDP, Blender 5.x Pro, Pure Cloudflare Code Mode).",
   "type": "module",
   "main": "server.mjs",
   "bin": {

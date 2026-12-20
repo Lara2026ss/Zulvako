@@ -20,6 +20,9 @@ internal static class HudAudioMixer
 
     private static readonly object Sync = new();
     private static readonly Dictionary<string, short[]> PcmCache = new(StringComparer.OrdinalIgnoreCase);
+    private static readonly Dictionary<string, long> LastPlayTicks = new(StringComparer.OrdinalIgnoreCase);
+    private static float _masterVolume = 1.0f;
+    private static volatile bool _muted;
 
     private sealed class Voice
     {
@@ -120,6 +123,35 @@ internal static class HudAudioMixer
         }
     }
 
+    public static float MasterVolume => _masterVolume;
+    public static bool IsMuted => _muted || _disabled;
+
+    public static void SetMasterVolume(float volume)
+    {
+        _masterVolume = Math.Clamp(volume, 0f, 1.5f);
+    }
+
+    public static void SetMuted(bool muted)
+    {
+        _muted = muted;
+        if (muted) StopLoop();
+    }
+
+    public static string ResolveEventKey(string eventName)
+    {
+        if (string.IsNullOrWhiteSpace(eventName)) return null;
+        string ev = eventName.Trim().ToLowerInvariant();
+        return ev switch
+        {
+            "spawn" => "spawn",
+            "despawn" => "sfx_despawn",
+            "detransform" or "morph_out" => HasSound("sfx_detransform") ? "sfx_detransform" : "sfx_despawn",
+            "click" => HasSound("sfx_click") ? "sfx_click" : "sfx_tasks",
+            "done" => "done",
+            _ => ev,
+        };
+    }
+
     public static bool HasSound(string key)
     {
         if (string.IsNullOrEmpty(key)) return false;
@@ -129,12 +161,16 @@ internal static class HudAudioMixer
         }
     }
 
-    public static void PlayOneShot(string key, float volume = 0.72f, int delayMs = 0)
+    public static void PlayOneShot(string key, float volume = 0.72f, int delayMs = 0, int cooldownMs = 70)
     {
-        if (_disabled || string.IsNullOrEmpty(key)) return;
+        if (_disabled || _muted || string.IsNullOrEmpty(key)) return;
         lock (Sync)
         {
             if (!PcmCache.TryGetValue(key, out var pcm) || pcm.Length == 0) return;
+            long nowTicks = Environment.TickCount64;
+            if (cooldownMs > 0 && LastPlayTicks.TryGetValue(key, out long lastTick) && (nowTicks - lastTick) < cooldownMs)
+                return;
+            LastPlayTicks[key] = nowTicks;
 
             // Keep voice count bounded (drop oldest one-shot if saturated)
             int oneShots = 0;
@@ -157,7 +193,7 @@ internal static class HudAudioMixer
                 Samples = pcm,
                 Position = 0,
                 DelaySamples = Math.Max(0, (int)(SampleRate * (delayMs / 1000.0))),
-                Volume = Math.Clamp(volume, 0f, 1.0f),
+                Volume = Math.Clamp(volume * _masterVolume, 0f, 1.0f),
                 IsLoop = false,
                 FadeGain = 1f,
                 FadeStep = 0f,
@@ -378,6 +414,7 @@ internal static class HudAudioMixer
         if (wav[0] != 'R' || wav[1] != 'I' || wav[2] != 'F' || wav[3] != 'F') return null;
         int pos = 12;
         int channels = 1;
+        int sourceSampleRate = SampleRate;
         int bitsPerSample = 16;
         int dataOffset = -1;
         int dataLen = 0;
@@ -393,6 +430,7 @@ internal static class HudAudioMixer
             if (chunkId == 0x20746D66 && chunkSize >= 16)
             {
                 channels = BitConverter.ToInt16(wav, pos + 2);
+                sourceSampleRate = BitConverter.ToInt32(wav, pos + 4);
                 bitsPerSample = BitConverter.ToInt16(wav, pos + 14);
             }
             // "data" = 0x61746164
@@ -405,13 +443,13 @@ internal static class HudAudioMixer
             pos += chunkSize + (chunkSize & 1);
         }
 
-        if (dataOffset < 0 || dataLen <= 0 || bitsPerSample != 16 || channels < 1) return null;
+        if (dataOffset < 0 || dataLen <= 0 || bitsPerSample != 16 || channels < 1 || sourceSampleRate <= 0) return null;
 
         int frames = dataLen / (2 * channels);
-        var outSamples = new short[frames];
+        var mono = new short[frames];
         if (channels == 1)
         {
-            Buffer.BlockCopy(wav, dataOffset, outSamples, 0, frames * 2);
+            Buffer.BlockCopy(wav, dataOffset, mono, 0, frames * 2);
         }
         else
         {
@@ -420,9 +458,26 @@ internal static class HudAudioMixer
                 int sum = 0;
                 for (int c = 0; c < channels; c++)
                     sum += BitConverter.ToInt16(wav, dataOffset + (i * channels + c) * 2);
-                outSamples[i] = (short)(sum / channels);
+                mono[i] = (short)(sum / channels);
             }
         }
-        return outSamples;
+
+        if (sourceSampleRate == SampleRate || frames < 2)
+            return mono;
+
+        // Linear resample to mixer SampleRate so non-22050Hz WAVs never pitch-shift
+        double ratio = (double)sourceSampleRate / SampleRate;
+        int targetLen = Math.Max(1, (int)Math.Round(frames / ratio));
+        var resampled = new short[targetLen];
+        for (int i = 0; i < targetLen; i++)
+        {
+            double srcPos = i * ratio;
+            int idx = (int)srcPos;
+            if (idx >= frames - 1) { resampled[i] = mono[frames - 1]; continue; }
+            double frac = srcPos - idx;
+            double v = mono[idx] + (mono[idx + 1] - mono[idx]) * frac;
+            resampled[i] = (short)Math.Clamp((int)Math.Round(v), short.MinValue, short.MaxValue);
+        }
+        return resampled;
     }
 }

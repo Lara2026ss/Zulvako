@@ -182,6 +182,11 @@ function buildUsageExample(domainName, actionName) {
   if (domainName === "Video" && actionName === "direct_video") return 'await video.direct({ style: "editorial-explainer", preview: true, scenes: [...] })';
   if (domainName === "Video" && actionName === "video_run") return 'await video.run("return await video.direct(...)")';
   if (domainName === "System" && actionName === "get_telemetry") return 'await zalvryx.System.get_telemetry({})';
+  if (actionName.startsWith(`${domainName}.`)) {
+    const inner = actionName.slice(domainName.length + 1);
+    const innerAccess = /^[a-zA-Z_$][a-zA-Z0-9_$]*$/.test(inner) ? `.${inner}` : `[${JSON.stringify(inner)}]`;
+    return `await zalvryx.${domainName}${innerAccess}({})`;
+  }
   const access = /^[a-zA-Z_$][a-zA-Z0-9_$]*$/.test(actionName) ? `.${actionName}` : `[${JSON.stringify(actionName)}]`;
   return `await zalvryx.${domainName}${access}({})`;
 }
@@ -381,17 +386,21 @@ function scoreEntry(entry, rawNorm, tokens, expanded) {
 
   if (score > 0) {
     if (entry.kind === "helper") score += 12;
-    else if (entry.kind === "simple") {
-      // Penalize generic cache/pulse utilities when query doesn't ask for them
-      const actLow = normalizeText(entry.action);
-      const isNoiseCache = actLow.includes("cache_clear") || actLow.includes("cache_stats");
-      const isNoisePulse = actLow.startsWith("pulse_");
-      const wantsCache = rawNorm.includes("cache");
-      const wantsPulse = rawNorm.includes("pulse") || rawNorm.includes("pantalla") || rawNorm.includes("click") || rawNorm.includes("screen");
-      if (isNoiseCache && !wantsCache) score -= 24;
-      else if (isNoisePulse && !wantsPulse) score -= 22;
-      else score += 10;
-    }
+    else if (entry.kind === "simple") score += 10;
+
+    const actLow = normalizeText(entry.action);
+    const domLow = normalizeText(entry.domain);
+    const wantsCache = rawNorm.includes("cache");
+    const wantsPulse = rawNorm.includes("pulse") || rawNorm.includes("pantalla") || rawNorm.includes("click") || rawNorm.includes("screen");
+    const wantsPdf = rawNorm.includes("pdf");
+    const wantsRoblox = rawNorm.includes("roblox") || rawNorm.includes("luau") || rawNorm.includes("studio");
+    const wantsVoiceOrTiktok = rawNorm.includes("voz") || rawNorm.includes("voice") || rawNorm.includes("tts") || rawNorm.includes("tiktok") || rawNorm.includes("short");
+
+    if ((actLow.includes("cache_clear") || actLow.includes("cache_stats")) && !wantsCache) score -= 34;
+    if (actLow.startsWith("pulse_") && !wantsPulse) score -= 32;
+    if (actLow.includes("pdf_merge") && !wantsPdf) score -= 40;
+    if ((actLow.includes("voice_synthesize") || actLow.includes("build_tiktok_short")) && !wantsVoiceOrTiktok) score -= 40;
+    if (domLow === "robloxstudio" && !wantsRoblox) score -= 35;
   }
 
   return score;
@@ -405,7 +414,7 @@ export function searchCatalogDts(plusKernel, query = "", optionsOrLimit = 25) {
   const expanded = expandTokens(tokens);
   const cap = Math.max(1, Math.min(Number(opts.limit) || 15, 60));
   const includeDts = opts.include_dts !== false;
-  const maxChars = Math.max(400, Math.min(Number(opts.max_chars) || 6400, 12000));
+  const maxChars = Math.max(400, Math.min(Number(opts.max_chars) || 12000, 24000));
 
   const index = buildSearchIndex(plusKernel);
   const scored = [];
@@ -433,7 +442,8 @@ export function searchCatalogDts(plusKernel, query = "", optionsOrLimit = 25) {
   if (includeDts) {
     const lines = ["// Runtime execute(): sh(), pulse(), desktop.*, video.*, files.*, help(), snippets.*, zalvryx.<Domain>.<action>(args)"];
     let chars = lines[0].length;
-    for (const { entry } of top) {
+    const dtsCap = opts.dts_limit ? Number(opts.dts_limit) : (maxChars <= 3600 ? 4 : 8);
+    for (const { entry } of top.slice(0, dtsCap)) {
       const sig = entry.staticDts || buildActionDtsLine(plusKernel, entry.domain, entry.action);
       if (!sig) continue;
       const compactSig = sig.replace(/\n/g, " ");
@@ -442,6 +452,9 @@ export function searchCatalogDts(plusKernel, query = "", optionsOrLimit = 25) {
         : `${entry.domain}.${entry.action}`;
       const block = `// ${displayName}  Ex: ${entry.example}\n${compactSig}`;
       if (chars + block.length + 1 > maxChars && lines.length > 1) {
+        if (block.length > maxChars * 0.45 && lines.length >= 3) {
+          continue;
+        }
         dtsTruncated = true;
         break;
       }

@@ -16,7 +16,7 @@ using ZalvryxPulseX.Uia;
 
 namespace ZalvryxPulseX.Input;
 
-internal static class BackgroundDispatcher
+internal static partial class BackgroundDispatcher
 {
     private static readonly object InputLock = new();
     private static readonly SkydiveHudWindow Hud = new();
@@ -26,173 +26,69 @@ internal static class BackgroundDispatcher
 
     private static bool IsModifierVk(ushort vk) => vk == 0x10 || vk == 0x11 || vk == 0x12 || vk == 0x5B;
 
-    private static void MovePhysicalCursor(int screenX, int screenY, bool emitMicroDelta = false)
-    {
-        Win32.SetCursorPos(screenX, screenY);
-        int vx = Win32.GetSystemMetrics(Win32.SM_XVIRTUALSCREEN);
-        int vy = Win32.GetSystemMetrics(Win32.SM_YVIRTUALSCREEN);
-        int vw = Math.Max(1, Win32.GetSystemMetrics(Win32.SM_CXVIRTUALSCREEN));
-        int vh = Math.Max(1, Win32.GetSystemMetrics(Win32.SM_CYVIRTUALSCREEN));
-        int normX = Math.Clamp((int)Math.Round(((screenX - vx) * 65535.0) / Math.Max(1, vw - 1)), 0, 65535);
-        int normY = Math.Clamp((int)Math.Round(((screenY - vy) * 65535.0) / Math.Max(1, vh - 1)), 0, 65535);
-        int sz = Marshal.SizeOf<Win32.INPUT>();
-        var mv = new Win32.INPUT { type = Win32.INPUT_MOUSE };
-        mv.u.mi.dx = normX;
-        mv.u.mi.dy = normY;
-        mv.u.mi.dwFlags = Win32.MOUSEEVENTF_MOVE | Win32.MOUSEEVENTF_ABSOLUTE | Win32.MOUSEEVENTF_VIRTUALDESK;
-        Win32.SendInput(1, new[] { mv }, sz);
-
-        if (emitMicroDelta)
-        {
-            var m1 = new Win32.INPUT { type = Win32.INPUT_MOUSE };
-            m1.u.mi.dx = 1; m1.u.mi.dy = 0; m1.u.mi.dwFlags = Win32.MOUSEEVENTF_MOVE;
-            var m2 = new Win32.INPUT { type = Win32.INPUT_MOUSE };
-            m2.u.mi.dx = -1; m2.u.mi.dy = 0; m2.u.mi.dwFlags = Win32.MOUSEEVENTF_MOVE;
-            Win32.SendInput(1, new[] { m1 }, sz);
-            Thread.Sleep(4);
-            Win32.SendInput(1, new[] { m2 }, sz);
-        }
-    }
-
-    public static object GetCursorState(IntPtr targetHwnd = default, string space = null)
-    {
-        Win32.GetCursorPos(out var cur);
-        IntPtr fg = Win32.GetForegroundWindow();
-        IntPtr refHwnd = targetHwnd != IntPtr.Zero ? targetHwnd : fg;
-
-        int winRelX = cur.X;
-        int winRelY = cur.Y;
-        int winW = 1920, winH = 1080;
-        bool hasWinRect = false;
-        string refTitle = "";
-        if (refHwnd != IntPtr.Zero)
-        {
-            if (Win32.GetWindowRect(refHwnd, out var wr) && wr.Width > 0 && wr.Height > 0)
-            {
-                winRelX = cur.X - wr.left;
-                winRelY = cur.Y - wr.top;
-                winW = wr.Width;
-                winH = wr.Height;
-                hasWinRect = true;
-            }
-            var tsb = new System.Text.StringBuilder(256);
-            if (Win32.GetWindowText(refHwnd, tsb, tsb.Capacity) > 0) refTitle = tsb.ToString();
-        }
-        int windowNx = Math.Clamp((int)Math.Round(winRelX * 1000.0 / Math.Max(1, winW)), 0, 1000);
-        int windowNy = Math.Clamp((int)Math.Round(winRelY * 1000.0 / Math.Max(1, winH)), 0, 1000);
-
-        var clientPt = new Win32.POINT(cur.X, cur.Y);
-        if (refHwnd != IntPtr.Zero) Win32.ScreenToClient(refHwnd, ref clientPt);
-
-        float dpiScale = 1.0f;
-        int monitorIndex = 0;
-        var prim = System.Windows.Forms.Screen.PrimaryScreen;
-        int spaceX = prim?.Bounds.Left ?? 0;
-        int spaceY = prim?.Bounds.Top ?? 0;
-        int spaceW = Math.Max(1, prim?.Bounds.Width ?? 1920);
-        int spaceH = Math.Max(1, prim?.Bounds.Height ?? 1080);
-
-        try
-        {
-            IntPtr hMon = Win32.MonitorFromPoint(cur, Win32.MONITOR_DEFAULTTONEAREST);
-            if (hMon != IntPtr.Zero && Win32.GetDpiForMonitor(hMon, Win32.MDT_EFFECTIVE_DPI, out uint dpiX, out _) == 0 && dpiX >= 96)
-                dpiScale = dpiX / 96.0f;
-            var screens = System.Windows.Forms.Screen.AllScreens;
-            for (int i = 0; i < screens.Length; i++)
-            {
-                if (screens[i].Bounds.Contains(cur.X, cur.Y)) { monitorIndex = i; break; }
-            }
-        }
-        catch { }
-
-        // Unified space contract: default "screen" unless caller explicitly asks for "window" / "working_area"
-        // or passes an explicit targetHwnd with no space override.
-        string effSpace = string.IsNullOrWhiteSpace(space)
-            ? (targetHwnd != IntPtr.Zero ? "window" : "screen")
-            : space.Trim().ToLowerInvariant();
-
-        if (effSpace == "window" && hasWinRect && refHwnd != IntPtr.Zero && Win32.GetWindowRect(refHwnd, out var nwr))
-        {
-            spaceX = nwr.left;
-            spaceY = nwr.top;
-            spaceW = Math.Max(1, nwr.Width);
-            spaceH = Math.Max(1, nwr.Height);
-        }
-        else if (effSpace == "working_area" && prim != null)
-        {
-            spaceX = prim.WorkingArea.Left;
-            spaceY = prim.WorkingArea.Top;
-            spaceW = Math.Max(1, prim.WorkingArea.Width);
-            spaceH = Math.Max(1, prim.WorkingArea.Height);
-        }
-        else
-        {
-            effSpace = "screen";
-        }
-
-        int nx = Math.Clamp((int)Math.Round((cur.X - spaceX) * 1000.0 / spaceW), 0, 1000);
-        int ny = Math.Clamp((int)Math.Round((cur.Y - spaceY) * 1000.0 / spaceH), 0, 1000);
-
-        return new
-        {
-            ok = true,
-            x = cur.X,
-            y = cur.Y,
-            nx,
-            ny,
-            space = effSpace,
-            space_rect = new { x = spaceX, y = spaceY, w = spaceW, h = spaceH },
-            window_rel_x = winRelX,
-            window_rel_y = winRelY,
-            window_nx = windowNx,
-            window_ny = windowNy,
-            client_rel_x = clientPt.X,
-            client_rel_y = clientPt.Y,
-            hwnd = (long)refHwnd,
-            window_title = refTitle,
-            foreground_hwnd = (long)fg,
-            target_hwnd = (long)refHwnd,
-            monitor_index = monitorIndex,
-            dpi_scale = Math.Round(dpiScale, 2),
-            virtual_screen = new
-            {
-                x = Win32.GetSystemMetrics(Win32.SM_XVIRTUALSCREEN),
-                y = Win32.GetSystemMetrics(Win32.SM_YVIRTUALSCREEN),
-                width = Win32.GetSystemMetrics(Win32.SM_CXVIRTUALSCREEN),
-                height = Win32.GetSystemMetrics(Win32.SM_CYVIRTUALSCREEN)
-            }
-        };
-    }
-
-    public static object FocusWindow(JsonObject b)
-    {
-        IntPtr hwnd = UiaIndexerCache.ResolveTargetHwnd(b);
-        if (hwnd == IntPtr.Zero)
-            return new { ok = false, error_code = "WINDOW_NOT_FOUND", error = "No se encontró ventana objetivo para enfocar." };
-        bool ok;
-        lock (InputLock)
-        {
-            ok = Win32.EnsureForegroundWindow(hwnd);
-            if (ok) Thread.Sleep(30);
-        }
-        return new { ok, hwnd = (long)hwnd, foreground_hwnd = (long)Win32.GetForegroundWindow() };
-    }
     public static SkydiveHudWindow GetHud() => Hud;
     public static void DisposeHud() => Hud.Dispose();
+    public static object GetHudStatus() => Hud.GetStatusSnapshot();
+
     public static object SetHudState(JsonObject b)
     {
         string state = b["state"]?.GetValue<string>() ?? "idle";
         string label = b["label"]?.GetValue<string>() ?? "Zalvryx Plus";
         string icon = b["icon"]?.GetValue<string>() ?? "";
+        string source = b["source"]?.GetValue<string>() ?? "";
+        string srcLow = source.Trim().ToLowerInvariant();
         bool isRemote = (b["is_remote"]?.GetValue<bool>() ?? false)
-            || string.Equals(b["source"]?.GetValue<string>(), "remote", StringComparison.OrdinalIgnoreCase);
+            || srcLow is "remote" or "gemini_app" or "gemini";
         long hwndVal = b["hwnd"]?.GetValue<long>() ?? 0;
         int ttlMs = b["ttl_ms"]?.GetValue<int>() ?? 15000;
         int agents = b["agents"]?.GetValue<int>() ?? 1;
         bool? pillHidden = b["pill_hidden"] != null ? b["pill_hidden"].GetValue<bool>() : null;
         bool? stayStandby = b["stay_standby"] != null ? b["stay_standby"].GetValue<bool>() : null;
         int? standbyMs = b["standby_ms"] != null ? b["standby_ms"].GetValue<int>() : null;
-        return Hud.SetHudState(state, label, isRemote, new IntPtr(hwndVal), ttlMs, icon, agents, pillHidden, stayStandby, standbyMs);
+
+        if (b["sound_muted"] != null)
+            ZalvryxPulseX.Overlay.HudAudioMixer.SetMuted(b["sound_muted"].GetValue<bool>());
+        if (b["sound_volume"] != null)
+            ZalvryxPulseX.Overlay.HudAudioMixer.SetMasterVolume((float)b["sound_volume"].GetValue<double>());
+
+        List<HudStepEntry> externalSteps = null;
+        if (b["steps"] is JsonArray stepsArr)
+        {
+            externalSteps = new List<HudStepEntry>(Math.Min(6, stepsArr.Count));
+            foreach (var node in stepsArr)
+            {
+                if (node is JsonObject so)
+                {
+                    string sl = so["label"]?.GetValue<string>() ?? "";
+                    if (string.IsNullOrWhiteSpace(sl)) continue;
+                    externalSteps.Add(new HudStepEntry
+                    {
+                        Label = sl.Length > 80 ? sl[..77] + "..." : sl,
+                        State = so["state"]?.GetValue<string>() ?? "active",
+                        ElapsedMs = so["elapsed_ms"]?.GetValue<long>() ?? 0
+                    });
+                    if (externalSteps.Count >= 6) break;
+                }
+            }
+        }
+        else if (b["thoughts"] is JsonArray thoughtsArr)
+        {
+            externalSteps = new List<HudStepEntry>(Math.Min(6, thoughtsArr.Count));
+            foreach (var node in thoughtsArr)
+            {
+                string tl = node?.GetValue<string>() ?? "";
+                if (string.IsNullOrWhiteSpace(tl)) continue;
+                externalSteps.Add(new HudStepEntry
+                {
+                    Label = tl.Length > 80 ? tl[..77] + "..." : tl,
+                    State = "done",
+                    ElapsedMs = 0
+                });
+                if (externalSteps.Count >= 6) break;
+            }
+        }
+
+        return Hud.SetHudState(state, label, isRemote, new IntPtr(hwndVal), ttlMs, icon, agents, pillHidden, stayStandby, standbyMs, source, externalSteps);
     }
 
     private static readonly Dictionary<string, ushort> VkMap = new(StringComparer.OrdinalIgnoreCase)
@@ -241,7 +137,8 @@ internal static class BackgroundDispatcher
         if (string.IsNullOrEmpty(exe)) return new { ok = false, error = "Falta 'exe' (ej. 'calc.exe' o 'notepad.exe')." };
         string args = b["args"]?.GetValue<string>() ?? "";
         string waitTitle = (b["wait_title"]?.GetValue<string>() ?? b["window_title"]?.GetValue<string>() ?? "").Trim();
-        int timeoutMs = Math.Clamp(b["timeout_ms"]?.GetValue<int>() ?? 7000, 200, 30000);
+        int timeoutMs = Math.Clamp(b["wait_ms"]?.GetValue<int>() ?? b["timeout_ms"]?.GetValue<int>() ?? 7000, 200, 30000);
+        string exeBase = System.IO.Path.GetFileNameWithoutExtension(exe);
         bool background = b["background"]?.GetValue<bool>() ?? true;
 
         var sw = Stopwatch.StartNew();
@@ -272,7 +169,7 @@ internal static class BackgroundDispatcher
                         foundTitle = (string)w["title"];
                         break;
                     }
-                    if ((pid > 0 && wPid == pid) || (!beforeHwnds.Contains(hw) && (wProc.Equals("ApplicationFrameHost", StringComparison.OrdinalIgnoreCase) || wProc.Contains("Calculator", StringComparison.OrdinalIgnoreCase))))
+                    if ((pid > 0 && wPid == pid) || (!beforeHwnds.Contains(hw) && ((!string.IsNullOrEmpty(exeBase) && wProc.Equals(exeBase, StringComparison.OrdinalIgnoreCase)) || wProc.Equals("ApplicationFrameHost", StringComparison.OrdinalIgnoreCase) || wProc.Contains("Calculator", StringComparison.OrdinalIgnoreCase))))
                     {
                         foundHwnd = hw;
                         foundTitle = (string)w["title"];
@@ -1267,33 +1164,87 @@ internal static class BackgroundDispatcher
                 Thread.Sleep(15);
             }
 
-            int sz = Marshal.SizeOf<Win32.INPUT>();
-            var batch = new List<Win32.INPUT>(128);
-            void Flush()
+            bool useClipboardMode = (b["mode"]?.GetValue<string>() == "clipboard") || text.Contains('\n') || text.Contains('\r') || text.Length > 24;
+            if (useClipboardMode)
             {
-                if (batch.Count == 0) return;
-                Win32.SendInput((uint)batch.Count, batch.ToArray(), sz);
-                batch.Clear();
+                string staError = null;
+                bool clipboardRestored = false;
+                var sta = new Thread(() =>
+                {
+                    string prevText = null;
+                    bool hadPrevText = false;
+                    try
+                    {
+                        if (System.Windows.Forms.Clipboard.ContainsText())
+                        {
+                            prevText = System.Windows.Forms.Clipboard.GetText(System.Windows.Forms.TextDataFormat.UnicodeText);
+                            hadPrevText = true;
+                        }
+                        string normalized = text.Replace("\r\n", "\n").Replace("\n", "\r\n");
+                        System.Windows.Forms.Clipboard.SetText(normalized, System.Windows.Forms.TextDataFormat.UnicodeText);
+                        Thread.Sleep(25);
+                        SendKeyCombo(0x11, (ushort)'V');
+                        Thread.Sleep(110);
+                        if (b["submit"]?.GetValue<bool>() == true)
+                        {
+                            Thread.Sleep(25);
+                            SendKeyCombo(0x0D);
+                            Thread.Sleep(40);
+                        }
+                    }
+                    catch (Exception ex)
+                    {
+                        staError = ex.Message;
+                    }
+                    finally
+                    {
+                        if (hadPrevText && prevText != null)
+                        {
+                            try
+                            {
+                                System.Windows.Forms.Clipboard.SetText(prevText, System.Windows.Forms.TextDataFormat.UnicodeText);
+                                clipboardRestored = true;
+                            }
+                            catch { }
+                        }
+                    }
+                });
+                sta.SetApartmentState(ApartmentState.STA);
+                sta.IsBackground = true;
+                sta.Start();
+                sta.Join(4000);
+                if (staError == null)
+                {
+                    return new { ok = true, chars = text.Length, hwnd = (long)targetHwnd, backend_used = "hybrid_clipboard_unicode_paste", clipboard_restored = clipboardRestored };
+                }
             }
 
+            int sz = Marshal.SizeOf<Win32.INPUT>();
             foreach (char ch in text)
             {
-                if (EscKillSwitch.IsEscapePressed()) { Flush(); return new { ok = false, aborted = true, error = "Abortado por Esc." }; }
+                if (EscKillSwitch.IsEscapePressed()) { return new { ok = false, aborted = true, error = "Abortado por Esc." }; }
                 if (ch == '\r') continue;
+                Win32.INPUT[] pair;
                 if (ch == '\n' || ch == '\t')
                 {
                     ushort vk = ch == '\n' ? (ushort)0x0D : (ushort)0x09;
-                    batch.Add(new Win32.INPUT { type = Win32.INPUT_KEYBOARD, u = new Win32.INPUT_UNION { ki = new Win32.KEYBDINPUT { wVk = vk } } });
-                    batch.Add(new Win32.INPUT { type = Win32.INPUT_KEYBOARD, u = new Win32.INPUT_UNION { ki = new Win32.KEYBDINPUT { wVk = vk, dwFlags = Win32.KEYEVENTF_KEYUP } } });
+                    pair = new[]
+                    {
+                        new Win32.INPUT { type = Win32.INPUT_KEYBOARD, u = new Win32.INPUT_UNION { ki = new Win32.KEYBDINPUT { wVk = vk } } },
+                        new Win32.INPUT { type = Win32.INPUT_KEYBOARD, u = new Win32.INPUT_UNION { ki = new Win32.KEYBDINPUT { wVk = vk, dwFlags = Win32.KEYEVENTF_KEYUP } } }
+                    };
                 }
                 else
                 {
-                    batch.Add(new Win32.INPUT { type = Win32.INPUT_KEYBOARD, u = new Win32.INPUT_UNION { ki = new Win32.KEYBDINPUT { wScan = ch, dwFlags = Win32.KEYEVENTF_UNICODE } } });
-                    batch.Add(new Win32.INPUT { type = Win32.INPUT_KEYBOARD, u = new Win32.INPUT_UNION { ki = new Win32.KEYBDINPUT { wScan = ch, dwFlags = Win32.KEYEVENTF_UNICODE | Win32.KEYEVENTF_KEYUP } } });
+                    pair = new[]
+                    {
+                        new Win32.INPUT { type = Win32.INPUT_KEYBOARD, u = new Win32.INPUT_UNION { ki = new Win32.KEYBDINPUT { wScan = ch, dwFlags = Win32.KEYEVENTF_UNICODE } } },
+                        new Win32.INPUT { type = Win32.INPUT_KEYBOARD, u = new Win32.INPUT_UNION { ki = new Win32.KEYBDINPUT { wScan = ch, dwFlags = Win32.KEYEVENTF_UNICODE | Win32.KEYEVENTF_KEYUP } } }
+                    };
                 }
-                if (batch.Count >= 120) Flush();
+                Win32.SendInput((uint)pair.Length, pair, sz);
+                Thread.Sleep(2);
             }
-            Flush();
 
             if (b["submit"]?.GetValue<bool>() == true)
             {
@@ -1301,7 +1252,7 @@ internal static class BackgroundDispatcher
                 SendKeyCombo(0x0D);
             }
 
-            return new { ok = true, chars = text.Length, hwnd = (long)targetHwnd, backend_used = "instant_sendinput_unicode_batch" };
+            return new { ok = true, chars = text.Length, hwnd = (long)targetHwnd, backend_used = "instant_sendinput_unicode_paced" };
         }
     }
 

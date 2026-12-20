@@ -11,6 +11,7 @@ import fs from "node:fs";
 import os from "node:os";
 import path from "node:path";
 import { validateSafePath } from "../../host/src/security/guards.mjs";
+import { applyAndCheckFilesImpl, findAndReplaceBatchFilesImpl } from "./file-edit/batch-ops.mjs";
 
 const SKIP_DIRS = new Set([
   "node_modules", ".git", "bin", "obj", "artifacts", "dist", "build", ".next", "__pycache__",
@@ -568,6 +569,7 @@ export function patchFileText(params = {}) {
     lines_before: meta.norm.split("\n").length,
     lines_after: updatedNorm.split("\n").length,
     hash_short: sha256Short(finalBuf),
+    diff,
     diff_text: diff,
     ...(syntaxCheck ? { syntax: syntaxCheck } : {}),
   };
@@ -952,140 +954,70 @@ export function diffFileLines(params = {}) {
  * High-level multi-file edit + syntax verification in 1 MCP call (atomic rollback on any error).
  */
 export function applyAndCheckFiles(params = {}) {
-  const edits = Array.isArray(params.edits) ? params.edits : [];
-  if (edits.length === 0) {
-    return { ok: false, error: "edits debe ser un arreglo no vacío de { path, old_text, new_text }." };
-  }
-  const dryRun = params.dry_run === true;
-  const atomic = params.atomic !== false;
-  const verifySyntax = params.verify_syntax !== false;
-
-  const patchRes = multiPatchFiles({ edits, dry_run: dryRun, atomic, verify_syntax: verifySyntax });
-  if (!patchRes || patchRes.ok === false) {
-    return {
-      ok: false,
-      rolled_back: Boolean(patchRes?.rolled_back ?? atomic),
-      error: patchRes?.error || "multiPatch falló",
-      details: patchRes,
-    };
-  }
-
-  const changedFiles = (patchRes.results || patchRes.files || [])
-    .map((r) => r.path)
-    .filter(Boolean);
-  const uniqueFiles = [...new Set(changedFiles)];
-  const syntaxRes = (!dryRun && verifySyntax && uniqueFiles.length > 0)
-    ? checkFilesSyntax({ paths: uniqueFiles })
-    : { ok: true, results: [] };
-
-  if (syntaxRes && syntaxRes.ok === false && atomic && !dryRun) {
-    for (const f of uniqueFiles) {
-      try { undoLastEdit({ path: f }); } catch {}
-    }
-    return {
-      ok: false,
-      rolled_back: true,
-      changed_files: [],
-      syntax_checks: syntaxRes.results || [],
-      error: "Falló checkSyntax tras aplicar los cambios; se revirtieron todos los archivos.",
-    };
-  }
-
-  return {
-    ok: true,
-    dry_run: dryRun,
-    changed_files: uniqueFiles,
-    diff_summary: (patchRes.results || []).map((r) => ({ path: r.path, replacements: r.replacements ?? 1, hash_short: r.hash_after || r.hash_short })),
-    syntax_checks: syntaxRes.results || [],
-    undo_available: !dryRun && uniqueFiles.length > 0,
-    hashes: Object.fromEntries((patchRes.results || []).map((r) => [r.path, r.hash_after || r.hash_short || null])),
-  };
+  return applyAndCheckFilesImpl(params, { multiPatchFiles, checkFilesSyntax, undoLastEdit });
 }
 
 /**
  * Controlled batch find-and-replace across a directory (defaults to dry_run: true).
  */
 export function findAndReplaceBatchFiles(params = {}) {
-  const rawDir = String(params.dir || params.path || ".").trim();
-  const safeDir = validateSafePath(rawDir, { mustExist: true });
-  const findStr = String(params.find ?? "");
-  if (!findStr) return { ok: false, error: "Parámetro 'find' requerido." };
-  const replaceStr = String(params.replace ?? "");
-  const dryRun = params.dry_run !== false; // dry_run: true by default!
-  const isRegex = params.regex === true;
-  const maxFiles = Math.max(1, Math.min(Number(params.max_files) || 50, 200));
-  const extFilter = params.ext
-    ? String(params.ext).toLowerCase().split(",").map((s) => s.trim().replace(/^\.?/, ".")).filter(Boolean)
-    : null;
+  return findAndReplaceBatchFilesImpl(params, { validateSafePath, multiPatchFiles, sha256Short });
+}
 
-  let rx;
-  try {
-    rx = isRegex ? new RegExp(findStr, "g") : new RegExp(findStr.replace(/[.*+?^${}()|[\]\\]/g, "\\$&"), "g");
-  } catch (err) {
-    return { ok: false, error: `Expresión regular inválida: ${err.message}` };
+/**
+ * Safely deletes a temporary directory inside os.tmpdir() whose basename starts with 'zalvryx_'.
+ * Refuses os.tmpdir() root, paths outside os.tmpdir(), non-zalvryx_ prefixes, and symlinks escaping tmpdir.
+ */
+export function removeTempDir(params = {}) {
+  const raw = typeof params === "string" ? params : (params.path || params.dir || params.dir_path || "");
+  const targetStr = String(raw || "").trim();
+  if (!targetStr) {
+    return { ok: false, error: "Se requiere 'path' (directorio temporal zalvryx_* dentro de os.tmpdir())." };
   }
+  const tmpBase = path.resolve(os.tmpdir());
+  const tmpReal = fs.existsSync(tmpBase) ? fs.realpathSync(tmpBase) : tmpBase;
+  const resolved = path.resolve(targetStr);
+  const rel = path.relative(tmpBase, resolved);
+  const isChildOfTmp = rel && !rel.startsWith("..") && !path.isAbsolute(rel);
+  const baseName = path.basename(resolved);
 
-  const ignored = new Set(["node_modules", ".git", "bin", "obj", ".remotion", "dist", "artifacts", ".zalvryx_backups"]);
-  const matchedFiles = [];
-
-  function walk(dir) {
-    if (matchedFiles.length >= maxFiles) return;
-    let entries = [];
-    try { entries = fs.readdirSync(dir, { withFileTypes: true }); } catch { return; }
-    for (const ent of entries) {
-      if (matchedFiles.length >= maxFiles) break;
-      if (ignored.has(ent.name)) continue;
-      const full = path.join(dir, ent.name);
-      if (ent.isDirectory()) {
-        walk(full);
-      } else if (ent.isFile()) {
-        if (extFilter && !extFilter.includes(path.extname(ent.name).toLowerCase())) continue;
-        let text;
-        try {
-          const stat = fs.statSync(full);
-          if (stat.size > 1_500_000) continue;
-          text = fs.readFileSync(full, "utf8");
-        } catch { continue; }
-        if (text.includes("\0")) continue;
-        const hits = text.match(rx);
-        if (hits && hits.length > 0) {
-          matchedFiles.push({
-            path: full,
-            matches: hits.length,
-            next_text: text.replace(rx, replaceStr),
-            hash_short: sha256Short(text),
-          });
-        }
-      }
-    }
-  }
-
-  walk(safeDir);
-
-  if (dryRun) {
+  if (!isChildOfTmp || resolved.toLowerCase() === tmpBase.toLowerCase()) {
     return {
-      ok: true,
-      dry_run: true,
-      total_files: matchedFiles.length,
-      total_matches: matchedFiles.reduce((a, b) => a + b.matches, 0),
-      files: matchedFiles.map((f) => ({ path: f.path, matches: f.matches, hash_short: f.hash_short })),
+      ok: false,
+      code: "SECURITY_VIOLATION",
+      error: `removeTempDir bloqueado: la ruta '${resolved}' debe ser un subdirectorio dentro de os.tmpdir().`,
     };
   }
-
-  const edits = matchedFiles.map((f) => ({
-    path: f.path,
-    old_text: fs.readFileSync(f.path, "utf8"),
-    new_text: f.next_text,
-    expected_hash: f.hash_short,
-  }));
-  const applied = edits.length > 0 ? multiPatchFiles({ edits, dry_run: false, atomic: true, verify_syntax: false }) : { ok: true, results: [] };
-  return {
-    ok: Boolean(applied.ok),
-    dry_run: false,
-    total_files: matchedFiles.length,
-    total_matches: matchedFiles.reduce((a, b) => a + b.matches, 0),
-    changed_files: matchedFiles.map((f) => f.path),
-    undo_available: matchedFiles.length > 0 && Boolean(applied.ok),
-    error: applied.ok ? null : applied.error,
-  };
+  if (!baseName.toLowerCase().startsWith("zalvryx_")) {
+    return {
+      ok: false,
+      code: "SECURITY_VIOLATION",
+      error: `removeTempDir bloqueado: el nombre del directorio '${baseName}' debe iniciar con 'zalvryx_'.`,
+    };
+  }
+  if (!fs.existsSync(resolved)) {
+    return { ok: true, removed: false, existed: false, path: resolved };
+  }
+  const stat = fs.lstatSync(resolved);
+  if (stat.isSymbolicLink()) {
+    return {
+      ok: false,
+      code: "SECURITY_VIOLATION",
+      error: "removeTempDir bloqueado: no se permite eliminar symlinks directamente.",
+    };
+  }
+  if (!stat.isDirectory()) {
+    return { ok: false, code: "INVALID_ARGUMENT", error: `La ruta no es un directorio: '${resolved}'.` };
+  }
+  const targetReal = fs.realpathSync(resolved);
+  const realRel = path.relative(tmpReal, targetReal);
+  if (!realRel || realRel.startsWith("..") || path.isAbsolute(realRel)) {
+    return {
+      ok: false,
+      code: "SECURITY_VIOLATION",
+      error: "removeTempDir bloqueado: la ruta real resuelve fuera de os.tmpdir().",
+    };
+  }
+  fs.rmSync(targetReal, { recursive: true, force: true });
+  return { ok: true, removed: true, existed: true, path: targetReal };
 }

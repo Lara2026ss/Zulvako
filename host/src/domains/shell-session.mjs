@@ -40,9 +40,11 @@ export function applyTailGrep(text, { tail = null, grep = null } = {}) {
     out = out.split(/\r?\n/).filter((line) => rx.test(line)).join("\n");
   }
   if (tail && Number.isFinite(Number(tail)) && Number(tail) > 0) {
-    const lines = out.split(/\r?\n/);
+    const lines = out.replace(/(?:\r?\n)+$/, "").split(/\r?\n/);
     if (lines.length > Number(tail)) {
       out = lines.slice(lines.length - Number(tail)).join("\n");
+    } else {
+      out = lines.join("\n");
     }
   }
   return out;

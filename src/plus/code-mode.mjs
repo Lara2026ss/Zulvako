@@ -33,96 +33,21 @@ import {
   findAndReplaceBatchFiles,
   checkFilesSyntax,
   undoLastEdit,
+  removeTempDir,
 } from "./file-edit-helpers.mjs";
 import { RiskLevel } from "../../host/src/contracts.mjs";
 import { blenderFromImage, blenderInspect, blenderExport, blenderPreview } from "./blender-pro.mjs";
 import { SessionStore } from "./session-store.mjs";
 import { workspaceBootstrap, filesReadBatch } from "./workspace-bootstrap.mjs";
 
-function appendSandboxHint(rawMsg) {
-  const s = String(rawMsg || "");
-  if (/setTimeout is not defined|setInterval is not defined/.test(s)) {
-    return `${s} — usa \`await sleep(ms)\` (helper seguro del sandbox, sin PowerShell).`;
-  }
-  if (/fetch is not defined/.test(s)) {
-    return `${s} — usa \`zalvryx.Web.*\` o \`browser.*\` dentro del sandbox.`;
-  }
-  if (/require is not defined/.test(s)) {
-    return `${s} — no hay require() en el sandbox; usa \`files.*\`, \`sh()\`, \`desktop.*\`, \`browser.*\` o \`zalvryx.<Dominio>.<accion>()\`.`;
-  }
-  if (/\bfs is not defined/.test(s)) {
-    return `${s} — usa \`files.read/write/list/exists/readLines/patch/editLines/insertLines/deleteLines/diff/grep\`.`;
-  }
-  if (/\b(process|child_process) is not defined/.test(s)) {
-    return `${s} — usa \`sh("comando")\` o \`zalvryx.System.*\`.`;
-  }
-  return s;
-}
-
-function levenshtein(a, b) {
-  const s = String(a || "").toLowerCase();
-  const t = String(b || "").toLowerCase();
-  const m = s.length;
-  const n = t.length;
-  if (!m) return n;
-  if (!n) return m;
-  const dp = Array.from({ length: m + 1 }, (_, i) => i);
-  for (let j = 1; j <= n; j++) {
-    let prev = dp[0];
-    dp[0] = j;
-    for (let i = 1; i <= m; i++) {
-      const tmp = dp[i];
-      dp[i] = s[i - 1] === t[j - 1] ? prev : 1 + Math.min(prev, dp[i], dp[i - 1]);
-      prev = tmp;
-    }
-  }
-  return dp[m];
-}
-
-function suggestClosest(needle, candidates, maxResults = 3) {
-  return [...candidates]
-    .map((c) => ({ c, d: levenshtein(needle, c) }))
-    .sort((x, y) => x.d - y.d)
-    .slice(0, maxResults)
-    .filter((x) => x.d <= Math.max(4, Math.floor(String(needle).length * 0.7)))
-    .map((x) => x.c);
-}
-
-function shapeOutput(value, maxChars = 16000) {
-  const redacted = redactData(value === undefined ? null : value);
-  const raw = JSON.stringify(redacted);
-  if (!raw || raw.length <= maxChars) {
-    // Normalize VM-realm arrays/objects to plain host-realm prototypes safely
-    const hostNormalized = raw ? JSON.parse(raw) : null;
-    return { shaped: hostNormalized, truncated: false, output_chars: raw ? raw.length : 4 };
-  }
-  const preview = raw.slice(0, Math.max(256, maxChars - 280));
-  const summary = Array.isArray(redacted)
-    ? { root_type: "array", length: redacted.length }
-    : redacted && typeof redacted === "object"
-    ? { root_type: "object", keys: Object.keys(redacted).slice(0, 20) }
-    : { root_type: typeof redacted };
-  return {
-    shaped: {
-      _truncated: true,
-      original_chars: raw.length,
-      max_output_chars: maxChars,
-      summary,
-      preview,
-      hint: "Usa filtros más específicos, compact: true o devuelve solo los campos necesarios para ahorrar tokens.",
-    },
-    truncated: true,
-    output_chars: maxChars,
-  };
-}
-
-function extractUserLine(err, headerLines = 2) {
-  const stack = String(err?.stack || "");
-  const m = stack.match(/zalvryx-code-mode\.mjs:(\d+)(?::(\d+))?/);
-  if (!m) return null;
-  const line = Math.max(1, Number(m[1]) - headerLines);
-  return { line, column: m[2] ? Number(m[2]) : null };
-}
+import {
+  appendSandboxHint,
+  suggestClosest,
+  shapeOutput,
+  extractUserLine,
+} from "./code-mode/output-shaping.mjs";
+import { createImageCollector } from "./code-mode/image-extractor.mjs";
+import { VM_PREFIX, VM_SUFFIX } from "./code-mode/sdk-facades.mjs";
 
 export async function runCodeMode(plusKernel, params = {}, ctx = {}) {
   const code = String(params.code || params.script || "").trim();
@@ -140,14 +65,18 @@ export async function runCodeMode(plusKernel, params = {}, ctx = {}) {
   const maxCalls = Math.min(Math.max(Number(params.max_calls || 80), 1), 500);
   const compactMode = Boolean(params.compact);
   const maxOutputChars = Math.min(Math.max(Number(params.max_output_chars || (compactMode ? 6_000 : 16_000)), 500), 64_000);
-  const sessionId = params.session_id ? String(params.session_id).trim() : null;
+  const explicitSessionId = params.session_id ? String(params.session_id).trim() : null;
+  const sessionId =
+    explicitSessionId ||
+    (ctx?.defaultSessionId ? String(ctx.defaultSessionId).trim() : null) ||
+    (ctx?.mcpSessionId ? String(ctx.mcpSessionId).trim() : null) ||
+    null;
   const ephemeralStore = sessionId ? null : new SessionStore({ ttlMs: 60_000, maxSessions: 1 });
   const activeSessionStore = sessionId ? plusKernel.sessionStore : ephemeralStore;
   const effectiveSessionId = sessionId || "__ephemeral_turn__";
 
   const logs = [];
-  const collectedImages = [];
-  const seenImageKeys = new Set();
+  const { collectedImages, extractAndStripMcpImages, collectImagesFromEnvelope } = createImageCollector();
   let callCount = 0;
   let internalCallCount = 0;
   const MAX_INTERNAL_CALLS = 400;
@@ -171,65 +100,6 @@ export async function runCodeMode(plusKernel, params = {}, ctx = {}) {
     };
   }
 
-  const MAX_IMAGES_PER_EXEC = 4;
-  const MAX_IMAGE_SCAN_DEPTH = 8;
-
-  function normalizeImageKey(img) {
-    if (typeof img?.path === "string" && img.path.trim()) {
-      const resolved = path.resolve(img.path.trim());
-      return process.platform === "win32" ? resolved.toLowerCase() : resolved;
-    }
-    if (typeof img?.data === "string" && img.data.length > 0) {
-      return `b64:${img.data.length}:${img.data.slice(0, 64)}`;
-    }
-    return "";
-  }
-
-  function extractAndStripMcpImages(value, { collect = true, depth = 0, seen = new WeakSet() } = {}) {
-    if (!value || typeof value !== "object") return value;
-    if (depth > MAX_IMAGE_SCAN_DEPTH) return value;
-    if (seen.has(value)) return value;
-    seen.add(value);
-
-    if (Array.isArray(value)) {
-      let mutated = false;
-      const out = value.map((item) => {
-        const next = extractAndStripMcpImages(item, { collect, depth: depth + 1, seen });
-        if (next !== item) mutated = true;
-        return next;
-      });
-      return mutated ? out : value;
-    }
-
-    let mutated = false;
-    const hasImages = Object.prototype.hasOwnProperty.call(value, "_mcp_images");
-    if (hasImages) {
-      mutated = true;
-      if (collect && Array.isArray(value._mcp_images)) {
-        for (const img of value._mcp_images) {
-          if (collectedImages.length >= MAX_IMAGES_PER_EXEC) break;
-          if (!img || typeof img !== "object") continue;
-          const key = normalizeImageKey(img);
-          if (!key || seenImageKeys.has(key)) continue;
-          seenImageKeys.add(key);
-          collectedImages.push(img);
-        }
-      }
-    }
-
-    const out = {};
-    for (const [k, v] of Object.entries(value)) {
-      if (k === "_mcp_images") continue;
-      const next = extractAndStripMcpImages(v, { collect, depth: depth + 1, seen });
-      if (next !== v) mutated = true;
-      out[k] = next;
-    }
-    return mutated ? out : value;
-  }
-
-  function collectImagesFromEnvelope(res) {
-    return extractAndStripMcpImages(res, { collect: true });
-  }
 
   // Isolated VM Context with codeGeneration disabled (blocks eval / new Function inside VM)
   const context = vm.createContext(Object.create(null), {
@@ -511,7 +381,18 @@ export async function runCodeMode(plusKernel, params = {}, ctx = {}) {
           const jm = plusKernel.jobManager;
           if (!jm) throw new Error("JobManager no disponible.");
           res = jm.start(
-            ({ signal }) => plusKernel.execute("Terminal", { action: "run", ...parsedArgs }, { ...execCtx, signal }),
+            async ({ signal, log }) => {
+              const out = await plusKernel.execute("Terminal", { action: "run", ...parsedArgs }, { ...execCtx, signal });
+              const d = out?.data || out || {};
+              const stdoutLines = String(d.stdout || "").split(/\r?\n/).filter((l) => l.length > 0);
+              for (const ln of stdoutLines.slice(-150)) log(ln);
+              const stderrLines = String(d.stderr || "").split(/\r?\n/).filter((l) => l.length > 0);
+              for (const ln of stderrLines.slice(-50)) log(`[stderr] ${ln}`);
+              if (out?.error) {
+                log(`[error] ${typeof out.error === "string" ? out.error : (out.error.message || JSON.stringify(out.error))}`);
+              }
+              return out;
+            },
             { label: `sh.bg: ${String(parsedArgs.command || "").slice(0, 48)}`, domain: "Terminal", action: "run" }
           );
         } else if (name === "sh.pipeline") {
@@ -595,6 +476,8 @@ export async function runCodeMode(plusKernel, params = {}, ctx = {}) {
           res = await plusKernel._runWithSecurity("Workspace", "files_check_syntax", RiskLevel.READ, parsedArgs, execCtx?.hostMeta || {}, async () => checkFilesSyntax(parsedArgs), execCtx);
         } else if (name === "files.undoLast") {
           res = await plusKernel._runWithSecurity("Workspace", "files_undo_last", RiskLevel.WRITE, parsedArgs, execCtx?.hostMeta || {}, async () => undoLastEdit(parsedArgs), execCtx);
+        } else if (name === "files.removeTempDir") {
+          res = await plusKernel._runWithSecurity("Workspace", "files_remove_temp_dir", RiskLevel.WRITE, parsedArgs, execCtx?.hostMeta || {}, async () => removeTempDir(parsedArgs), execCtx);
         } else if (name === "blender.status") {
           res = await plusKernel.execute("Blender", { action: "status", args: parsedArgs }, execCtx);
         } else if (name === "blender.run") {
@@ -615,7 +498,7 @@ export async function runCodeMode(plusKernel, params = {}, ctx = {}) {
           const knownShortcuts = [
             "files.read", "files.write", "files.list", "files.exists", "files.readLines", "files.patch",
             "files.multiPatch", "files.editLines", "files.insertLines", "files.deleteLines", "files.diff",
-            "files.grep", "files.tree", "files.outline", "files.readSymbol", "files.checkSyntax", "files.undoLast",
+            "files.grep", "files.tree", "files.outline", "files.readSymbol", "files.checkSyntax", "files.undoLast", "files.removeTempDir",
             "blender.status", "blender.run", "blender.fromImage", "blender.inspect", "blender.export", "blender.preview", "help", "snippets",
           ];
           const didYouMean = suggestClosest(name, knownShortcuts);
@@ -641,598 +524,9 @@ export async function runCodeMode(plusKernel, params = {}, ctx = {}) {
     }
   }
 
-  // Construct SDK, Proxy, Promise, Error, and JSON.parse 100% INSIDE the VM realm
-  const vmPrefix = `(function(__bridgeCall, __hostLog) {
-    const _Promise = Promise;
-    const _Error = Error;
-    const _parse = JSON.parse;
-    const _stringify = JSON.stringify;
-    const _Proxy = Proxy;
-    const _Set = Set;
 
-    function invoke(kind, a, b, payload) {
-      return new _Promise((resolve, reject) => {
-        __bridgeCall(
-          kind,
-          String(a ?? ""),
-          String(b ?? ""),
-          payload === undefined ? "{}" : _stringify(payload),
-          (jsonStr) => {
-            try { resolve(_parse(jsonStr)); } catch (e) { reject(new _Error(String(e))); }
-          },
-          (errStr) => reject(new _Error(String(errStr)))
-        );
-      });
-    }
-    function invokeInternal(kind, a, b, payload) {
-      return invoke("internal:" + kind, a, b, payload);
-    }
-
-    const zalvryx = new _Proxy({}, {
-      get(_t, dom) {
-        const d = String(dom);
-        return new _Proxy({}, {
-          get(_t2, act) {
-            const a = String(act);
-            return (args = {}) => invoke("zalvryx", d, a, args);
-          }
-        });
-      }
-    });
-
-    const plugins = new _Proxy({}, {
-      get(_t, plugName) {
-        const p = String(plugName);
-        return new _Proxy({}, {
-          get(_t2, act) {
-            const a = String(act);
-            return (args = {}) => invoke("plugin", p, a, args);
-          }
-        });
-      }
-    });
-
-    const _mouseArgs = (op, x, y, opts) => {
-      const extra = (o) => (o && typeof o === "object" && !Array.isArray(o) ? o : {});
-      if (x === undefined || x === null) return { op, ...extra(y), ...extra(opts) };
-      if (typeof x === "object") return { op, ...extra(x), ...extra(y) };
-      if (typeof x === "string") return { op, button: x, ...extra(y) };
-      if (typeof x === "number" && typeof y === "number") return { op, x, y, ...extra(opts) };
-      throw new _Error("desktop.mouse." + op + ": firma inválida. Usa (x, y, opts?) | (opts?) usando el cursor actual | ('left'|'right'|'middle', opts?).");
-    };
-    const desktop = {
-      status: () => invoke("desktop", "status", "", {}),
-      windows: (titleFilter = "") => invoke("desktop", "windows", "", { titleFilter }),
-      launch: (exe, opts = {}) => invoke("desktop", "launch", "", { exe, ...opts }),
-      focus: (selector, opts = {}) => invoke("desktop", "focus", "", typeof selector === "number" ? { hwnd: selector, ...opts } : typeof selector === "string" ? { window_title: selector, ...opts } : { ...(selector || {}), ...opts }),
-      close: (selector, opts = {}) => invoke("desktop", "close", "", typeof selector === "number" ? { hwnd: selector, ...opts } : typeof selector === "string" ? { window_title: selector, ...opts } : { ...(selector || {}), ...opts }),
-      captureScreen: (opts = {}) => invoke("desktop", "captureScreen", "", opts),
-      viewImage: (p, opts = {}) => invoke("desktop", "viewImage", "", typeof p === "string" ? { path: p, ...(opts || {}) } : (p || {})),
-      inspectImage: (p, opts = {}) => invoke("desktop", "viewImage", "", typeof p === "string" ? { path: p, ...(opts || {}) } : (p || {})),
-      ocr: (opts = {}) => invoke("desktop", "ocr", "", typeof opts === "string" ? { window_title: opts } : (opts || {})),
-      scanRegions: (opts = {}) => invoke("desktop", "scanRegions", "", typeof opts === "string" ? { preset: opts } : (opts || {})),
-      see: (opts = {}) => invoke("desktop", "see", "", typeof opts === "string" ? { window_title: opts } : (opts || {})),
-      pastePrompt: (opts = {}) => invoke("desktop", "pastePrompt", "", typeof opts === "string" ? { text: opts } : (opts || {})),
-      typeInstant: (textOrOpts, opts = {}) => invoke("desktop", "typeInstant", "", typeof textOrOpts === "string" ? { text: textOrOpts, ...(opts || {}) } : (textOrOpts || {})),
-      sendKeys: (keys, opts = {}) => invoke("desktop", "sendKeys", "", { keys, ...(opts || {}) }),
-      hotkey: (keys, opts = {}) => invoke("desktop", "sendKeys", "", { keys, ...(opts || {}) }),
-      clickText: (text, opts = {}) => invoke("desktop", "clickText", "", typeof text === "string" ? { text, ...(opts || {}) } : (text || {})),
-      findTarget: (query, opts = {}) => invoke("desktop", "findTarget", "", typeof query === "string" ? { query, ...(opts || {}) } : (query || {})),
-      mouse: {
-        pos: (opts = {}) => invoke("desktop", "mouse", "", { op: "cursor_position", ...(opts || {}) }),
-        position: (opts = {}) => invoke("desktop", "mouse", "", { op: "cursor_position", ...(opts || {}) }),
-        move: (x, y, opts = {}) => invoke("desktop", "mouse", "", { op: "mouse_move", x, y, ...(opts || {}) }),
-        moveRelative: (dx, dy, opts = {}) => invoke("desktop", "mouse", "", { op: "mouse_move_relative", dx, dy, ...(opts || {}) }),
-        click: (x, y, opts = {}) => invoke("desktop", "mouse", "", _mouseArgs("click", x, y, opts)),
-        doubleClick: (x, y, opts = {}) => invoke("desktop", "mouse", "", _mouseArgs("double_click", x, y, opts)),
-        rightClick: (x, y, opts = {}) => invoke("desktop", "mouse", "", _mouseArgs("right_click", x, y, opts)),
-        middleClick: (x, y, opts = {}) => invoke("desktop", "mouse", "", _mouseArgs("middle_click", x, y, opts)),
-        down: (button = "left", x, y, opts = {}) => invoke("desktop", "mouse", "", { op: "mouse_down", button, ...(x !== undefined ? { x } : {}), ...(y !== undefined ? { y } : {}), ...(opts || {}) }),
-        up: (button = "left", x, y, opts = {}) => invoke("desktop", "mouse", "", { op: "mouse_up", button, ...(x !== undefined ? { x } : {}), ...(y !== undefined ? { y } : {}), ...(opts || {}) }),
-        drag: (fromX, fromY, toX, toY, opts = {}) => invoke("desktop", "mouse", "", { op: "mouse_drag", from_x: fromX, from_y: fromY, to_x: toX, to_y: toY, ...(opts || {}) }),
-        hold: (opts = {}) => invoke("desktop", "mouse", "", { op: "mouse_hold", ...(opts || {}) }),
-        wheel: (delta = -360, opts = {}) => invoke("desktop", "mouse", "", { op: "mouse_wheel", delta, ...(opts || {}) }),
-      },
-      keys: {
-        hold: (key, opts = {}) => invoke("desktop", "keys", "", typeof key === "string" ? { op: "key_hold", key, ...(opts || {}) } : { op: "key_hold", ...(key || {}) }),
-        cancelHolds: (holdId) => invoke("desktop", "keys", "", { op: "hold_cancel", ...(holdId ? { hold_id: holdId } : {}) }),
-        status: () => invoke("desktop", "keys", "", { op: "hold_status" }),
-      },
-      camera: {
-        rotate: (dx, dy, opts = {}) => invoke("desktop", "mouse", "", { op: "camera_rotate", dx, dy, ...(opts || {}) }),
-      },
-      game: {
-        click: (x, y, opts = {}) => {
-          const base = _mouseArgs("click", x, y, opts);
-          return invoke("desktop", "mouse", "", { mode: "game", physical: true, focus: true, raw_input: true, hold_ms: 115, settle_ms: 28, ...base });
-        },
-        place: async (opts = {}) => {
-          const o = opts && typeof opts === "object" ? opts : {};
-          const holdMs = Math.max(40, Math.min(1000, Number(o.hold_ms || 120)));
-          const button = o.button || "right";
-          const winFilter = { ...(o.window_title ? { window_title: o.window_title } : {}), ...(o.hwnd ? { hwnd: o.hwnd } : {}) };
-          const coords = {};
-          if (o.x !== undefined) coords.x = o.x;
-          if (o.y !== undefined) coords.y = o.y;
-          const capMode = o.capture_mode || "auto";
-          let beforeHud = null;
-          let beforeTarget = null;
-          if (o.verify_target_change) {
-            beforeHud = await invokeInternal("desktop", "scanRegions", "", { preset: "minecraft_f3", ocr: true, capture_mode: capMode, ...winFilter });
-            beforeTarget = beforeHud?.parsed?.target_block ?? null;
-          }
-          await invoke("desktop", "mouse", "", { op: "mouse_down", button, mode: "game", physical: true, focus: true, ...coords, ...winFilter });
-          try {
-            await sleep(holdMs);
-          } finally {
-            await invokeInternal("desktop", "mouse", "", { op: "mouse_up", button, mode: "game", physical: true, ...winFilter });
-          }
-          if (o.verify_target_change) {
-            await sleep(Math.max(40, Number(o.settle_ms || 90)));
-            const afterHud = await invokeInternal("desktop", "scanRegions", "", {
-              preset: "minecraft_f3",
-              ocr: true,
-              capture_mode: capMode,
-              ...(o.capture_after || o.include_image ? { include_image: true } : {}),
-              ...winFilter,
-            });
-            const afterTarget = afterHud?.parsed?.target_block ?? null;
-            const bKey = beforeTarget ? _stringify(beforeTarget) : "";
-            const aKey = afterTarget ? _stringify(afterTarget) : "";
-            const changed = bKey !== aKey && (Boolean(beforeTarget) || Boolean(afterTarget));
-            let reason_hint = null;
-            if (!changed) {
-              if (afterHud?.parsed?.paused) reason_hint = "paused";
-              else if (afterHud?.parsed?.gui_open) reason_hint = "gui_open";
-              else if (!beforeTarget && !afterTarget) reason_hint = "no_target_in_reach";
-              else reason_hint = "same_block";
-            }
-            return {
-              ok: true,
-              hold_ms: holdMs,
-              button,
-              target_before: beforeTarget,
-              target_after: afterTarget,
-              target_changed: changed,
-              ...(reason_hint ? { reason_hint } : {}),
-              capture_mode_used: afterHud?.capture_mode_used || afterHud?.capture_mode || null,
-            };
-          }
-          return { ok: true, hold_ms: holdMs, button };
-        },
-        holdKey: (key, durationMs = 1000, opts = {}) => invoke("desktop", "keys", "", { op: "key_hold", key, duration_ms: durationMs, mode: "game", ...(opts || {}) }),
-        press: (key, holdMs = 100, opts = {}) => invoke("desktop", "keys", "", { op: "key_hold", key: String(key || ""), duration_ms: Math.max(20, Number(holdMs) || 100), mode: "game", ...(opts || {}) }),
-        mine: async (ms = 800, opts = {}) => {
-          const o = opts && typeof opts === "object" ? opts : {};
-          const button = o.button || "left";
-          const coords = {};
-          if (o.x !== undefined) coords.x = o.x;
-          if (o.y !== undefined) coords.y = o.y;
-          const dur = Math.max(40, Number(ms) || 800);
-          await invoke("desktop", "mouse", "", { op: "mouse_down", button, mode: "game", physical: true, focus: true, ...coords, ...o });
-          try {
-            await sleep(dur);
-          } finally {
-            await invokeInternal("desktop", "mouse", "", { op: "mouse_up", button, mode: "game", physical: true, ...o });
-          }
-          return { ok: true, mined_ms: dur, button };
-        },
-        clearAndType: async (text, opts = {}) => {
-          const o = opts && typeof opts === "object" ? opts : {};
-          await invoke("desktop", "sendKeys", "", { keys: ["ctrl+a", "backspace"], physical: true, mode: "game", ...o });
-          return invokeInternal("desktop", "typeInstant", "", { text: String(text ?? ""), ...o });
-        },
-        hudRead: (opts = {}) => invoke("desktop", "scanRegions", "", { preset: "minecraft_f3", ocr: true, capture_mode: "auto", ...(opts || {}) }),
-        scanRegions: (opts = {}) => invoke("desktop", "scanRegions", "", typeof opts === "string" ? { preset: opts, capture_mode: "auto" } : { capture_mode: "auto", ...(opts || {}) }),
-        turnTo: async (opts = {}) => {
-          const o = opts && typeof opts === "object" ? opts : {};
-          const hasYaw = o.yaw !== undefined && o.yaw !== null;
-          const hasPitch = o.pitch !== undefined && o.pitch !== null;
-          const tol = Math.max(0.5, Number(o.tolerance_deg || 1.5));
-          const maxIters = Math.max(1, Math.min(8, Number(o.max_iters || 5)));
-          const dxPer90 = Number(o.dx_per_90 || 540);
-          const dyPer90 = Number(o.dy_per_90 || dxPer90);
-          const winFilter = { ...(o.window_title ? { window_title: o.window_title } : {}), ...(o.hwnd ? { hwnd: o.hwnd } : {}) };
-          const wrap180 = (a) => {
-            let d = ((a + 180) % 360 + 360) % 360 - 180;
-            return d;
-          };
-          let lastFacing = null;
-          let iters = 0;
-          for (let i = 0; i < maxIters; i++) {
-            iters = i + 1;
-            const hud = await invokeInternal("desktop", "scanRegions", "", { preset: "minecraft_f3", ocr: true, capture_mode: o.capture_mode || "auto", ...winFilter });
-            lastFacing = hud?.parsed?.facing || null;
-            if (!lastFacing || (lastFacing.yaw === null && lastFacing.pitch === null)) break;
-            const errYaw = hasYaw && lastFacing.yaw !== null ? wrap180(Number(o.yaw) - lastFacing.yaw) : 0;
-            const errPitch = hasPitch && lastFacing.pitch !== null ? (Number(o.pitch) - lastFacing.pitch) : 0;
-            if (Math.abs(errYaw) <= tol && Math.abs(errPitch) <= tol) {
-              return { ok: true, converged: true, iterations: iters, facing: lastFacing, err_yaw: errYaw, err_pitch: errPitch };
-            }
-            const dx = Math.round((errYaw / 90) * dxPer90);
-            const dy = Math.round((errPitch / 90) * dyPer90);
-            if (dx === 0 && dy === 0) break;
-            await invokeInternal("desktop", "mouse", "", { op: "camera_rotate", dx, dy, right_hold: Boolean(o.right_hold), mode: "game", steps: 8, duration_ms: 120 });
-            await sleep(Math.max(40, Number(o.settle_ms || 90)));
-          }
-          return { ok: true, converged: false, iterations: iters, facing: lastFacing };
-        },
-        turnDeg: async (deg = 90, opts = {}) => {
-          const o = opts && typeof opts === "object" ? opts : {};
-          const dxPer90 = Number(o.dx_per_90 || 540);
-          const dx = Math.round((Number(deg) / 90) * dxPer90);
-          const winFilter = { ...(o.window_title ? { window_title: o.window_title } : {}), ...(o.hwnd ? { hwnd: o.hwnd } : {}) };
-          if (o.closed_loop !== false) {
-            const before = await invokeInternal("desktop", "scanRegions", "", { preset: "minecraft_f3", ocr: true, capture_mode: o.capture_mode || "auto", ...winFilter });
-            const startYaw = before?.parsed?.facing?.yaw;
-            if (startYaw !== null && startYaw !== undefined) {
-              const targetYaw = ((startYaw + Number(deg) + 180) % 360 + 360) % 360 - 180;
-              await invoke("desktop", "mouse", "", { op: "camera_rotate", dx, dy: Number(o.dy || 0), right_hold: Boolean(o.right_hold), mode: "game", steps: Math.max(4, Math.min(40, Number(o.steps || 12))), duration_ms: Math.max(40, Math.min(1200, Number(o.duration_ms || 180))) });
-              await sleep(Math.max(40, Number(o.settle_ms || 90)));
-              const after = await invokeInternal("desktop", "scanRegions", "", { preset: "minecraft_f3", ocr: true, capture_mode: o.capture_mode || "auto", ...winFilter });
-              const endYaw = after?.parsed?.facing?.yaw;
-              if (endYaw !== null && endYaw !== undefined) {
-                const err = ((targetYaw - endYaw + 180) % 360 + 360) % 360 - 180;
-                if (Math.abs(err) > Number(o.tolerance_deg || 2.0)) {
-                  const corrDx = Math.round((err / 90) * dxPer90);
-                  await invokeInternal("desktop", "mouse", "", { op: "camera_rotate", dx: corrDx, dy: 0, right_hold: Boolean(o.right_hold), mode: "game", steps: 6, duration_ms: 90 });
-                }
-              }
-              return { ok: true, deg: Number(deg), start_yaw: startYaw, target_yaw: targetYaw, end_yaw: endYaw ?? null, closed_loop: true };
-            }
-          }
-          return invoke("desktop", "mouse", "", {
-            op: "camera_rotate",
-            dx,
-            dy: Number(o.dy || 0),
-            right_hold: Boolean(o.right_hold),
-            mode: "game",
-            steps: Math.max(4, Math.min(40, Number(o.steps || 12))),
-            duration_ms: Math.max(40, Math.min(1200, Number(o.duration_ms || 180))),
-          });
-        },
-        scanGrid: async (opts = {}) => {
-          const o = opts && typeof opts === "object" ? opts : {};
-          const x0 = Number(o.x0 || 0);
-          const y0 = Number(o.y0 || 0);
-          const cols = Math.max(1, Math.min(12, Number(o.cols || 9)));
-          const rows = Math.max(1, Math.min(8, Number(o.rows || 1)));
-          const cellW = Math.max(8, Number(o.cell_w || 36));
-          const cellH = Math.max(8, Number(o.cell_h || 36));
-          const settleMs = Math.max(30, Math.min(600, Number(o.settle_ms || 75)));
-          const hideF3 = Boolean(o.hide_f3);
-          const readTooltips = Boolean(o.read_tooltips);
-          const winFilter = { ...(o.window_title ? { window_title: o.window_title } : {}), ...(o.hwnd ? { hwnd: o.hwnd } : {}) };
-          if (hideF3) {
-            await invokeInternal("desktop", "keys", "", { op: "key_hold", key: "F3", duration_ms: 120, mode: "game", ...winFilter });
-            await sleep(90);
-          }
-          try {
-            // 1 single in-memory capture counts as ONLY 1 user call!
-            const gridRes = await invoke("desktop", "scanRegions", "", {
-              ocr: false,
-              capture_mode: o.capture_mode || "auto",
-              grid: { x0, y0, cols, rows, cell_w: cellW, cell_h: cellH },
-              ...winFilter,
-            });
-            const cells = Array.isArray(gridRes?.cells) ? gridRes.cells : [];
-            if (!readTooltips) {
-              return { ok: true, single_capture: true, rows, cols, hide_f3: hideF3, capture_mode_used: gridRes?.capture_mode_used || gridRes?.capture_mode || null, cells };
-            }
-
-            // Optional tooltip pass using internal calls (does NOT burn user max_calls)
-            const splitLines = (res) => {
-              const raw = typeof res?.text === "string" && res.text
-                ? res.text
-                : Array.isArray(res?.lines)
-                ? res.lines.map((l) => l?.text || "").join("\\n")
-                : "";
-              return raw.split(/\\r?\\n/).map((s) => s.trim()).filter((s) => s.length >= 2);
-            };
-            await invokeInternal("desktop", "mouse", "", { op: "mouse_move", x: Math.max(8, x0 - 48), y: Math.max(8, y0 - 48), physical: true, mode: "game", ...winFilter });
-            await sleep(settleMs);
-            const baseOcr = await invokeInternal("desktop", "ocr", "", { compact: true, include_text: true, capture_mode: o.capture_mode || "auto", ...winFilter });
-            const baseLines = new _Set(splitLines(baseOcr));
-
-            const out = [];
-            for (const c of cells) {
-              if (!c.likely_occupied && !o.read_empty) {
-                out.push({ ...c, text: "" });
-                continue;
-              }
-              await invokeInternal("desktop", "mouse", "", { op: "mouse_move", x: c.x, y: c.y, physical: true, mode: "game", ...winFilter });
-              await sleep(settleMs);
-              const cellOcr = await invokeInternal("desktop", "ocr", "", { compact: true, include_text: true, capture_mode: o.capture_mode || "auto", ...winFilter });
-              const diffLines = splitLines(cellOcr).filter((ln) => !baseLines.has(ln));
-              out.push({ ...c, text: diffLines.join(" | ") });
-            }
-            return { ok: true, single_capture: false, read_tooltips: true, rows, cols, hide_f3: hideF3, cells: out };
-          } finally {
-            if (hideF3) {
-              await invokeInternal("desktop", "keys", "", { op: "key_hold", key: "F3", duration_ms: 120, mode: "game", ...winFilter });
-            }
-          }
-        },
-        scan360: async (opts = {}) => {
-          const o = opts && typeof opts === "object" ? opts : {};
-          const steps = Math.max(2, Math.min(8, Number(o.steps || 4)));
-          const dx = Number(o.dx_per_step || 540);
-          const wantOcr = o.ocr !== false;
-          const includeImg = Boolean(o.include_image);
-          const scans = [];
-          for (let i = 0; i < steps; i++) {
-            const s = await (i === 0 ? invoke : invokeInternal)("desktop", "scanRegions", "", {
-              preset: o.preset || "minecraft_f3",
-              ocr: wantOcr,
-              capture_mode: o.capture_mode || "auto",
-              ...(includeImg ? { include_image: true } : {}),
-              ...(o.window_title ? { window_title: o.window_title } : {}),
-              ...(o.hwnd ? { hwnd: o.hwnd } : {}),
-            });
-            const p = s?.parsed || {};
-            const ocrText =
-              typeof s?.ocr_text === "string" && s.ocr_text
-                ? s.ocr_text
-                : [s?.regions?.f3_left?.ocr_text, s?.regions?.f3_right?.ocr_text].filter(Boolean).join("\\n");
-            scans.push({
-              step: i,
-              facing: p.facing || null,
-              xyz: p.xyz || null,
-              target_block: p.target_block || null,
-              client_light: p.client_light || null,
-              avg_lum: s?.full?.avg_lum ?? null,
-              day_phase: s?.full?.day_phase ?? null,
-              day_phase_source: s?.day_phase_source || null,
-              paused: Boolean(p.paused),
-              gui_open: p.gui_open || null,
-              capture_mode_used: s?.capture_mode_used || s?.capture_mode || null,
-              ocr_text: ocrText,
-            });
-            if (i < steps - 1) {
-              await invokeInternal("desktop", "mouse", "", {
-                op: "camera_rotate",
-                dx,
-                dy: 0,
-                right_hold: Boolean(o.right_hold),
-                mode: "game",
-                steps: Number(o.rotate_steps || 12),
-                duration_ms: Number(o.rotate_ms || 180),
-              });
-              await sleep(Math.max(50, Number(o.settle_ms || 120)));
-            }
-          }
-          return { ok: true, steps, dx_per_step: dx, scans };
-        },
-        rotateCamera: (dx, dy, opts = {}) => invoke("desktop", "mouse", "", { op: "camera_rotate", dx, dy, right_hold: true, mode: "game", ...(opts || {}) }),
-        sequence: (steps = [], opts = {}) => {
-          const list = Array.isArray(steps) ? steps : [];
-          const normalized = [];
-          for (const st of list) {
-            if (!st || typeof st !== "object") continue;
-            normalized.push({ mode: "game", physical: true, raw_input: true, hold_ms: 64, settle_ms: 26, ...st });
-            if (Number(st.delay_ms) > 0) normalized.push({ op: "wait", ms: Number(st.delay_ms) });
-          }
-          return invoke("shortcut", "pulse", "", { steps: normalized, task_label: opts?.task_label || "Control de juego", hud: opts?.hud !== false, ...(opts || {}) });
-        },
-      },
-      record: (opts = {}) => invoke("desktop", "record", "", typeof opts === "string" ? { op: opts } : (opts || {})),
-      watch: (opts = {}) => invoke("desktop", "watch", "", opts || {}),
-      window: (selector) => {
-        const base = typeof selector === "number" ? { hwnd: selector } : typeof selector === "string" ? { window_title: selector } : { ...(selector || {}) };
-        const winCall = (op, opts = {}) => invoke("desktop", "window_op", "", { op, base, opts });
-        return {
-          snapshot: (opts = {}) => winCall("snapshot", opts),
-          readText: () => winCall("readText", {}),
-          capture: (opts = {}) => winCall("capture", opts),
-          waitFor: (q, opts = {}) => winCall("waitFor", typeof q === "string" ? { query: q, ...opts } : { ...(q || {}), ...opts }),
-          click: (target, opts = {}) => winCall("click", typeof target === "string" && target.startsWith("@") ? { ref: target, ...opts } : typeof target === "string" ? { target, ...opts } : { ...(target || {}), ...opts }),
-          type: (targetOrText, maybeText, opts = {}) => winCall("type", maybeText === undefined ? { text: String(targetOrText), ...opts } : typeof targetOrText === "string" && targetOrText.startsWith("@") ? { ref: targetOrText, text: String(maybeText), ...opts } : { target: String(targetOrText), text: String(maybeText), ...opts }),
-          hotkey: (keys, opts = {}) => winCall("hotkey", { keys, ...opts }),
-          scroll: (delta = -360, opts = {}) => winCall("scroll", { delta, ...opts }),
-          focus: (opts = {}) => invoke("desktop", "focus", "", { ...base, ...opts }),
-          close: (opts = {}) => invoke("desktop", "close", "", { ...base, ...opts }),
-        };
-      }
-    };
-
-    const sh = (cmd, opts = {}) => invoke("shortcut", "sh", "", { command: String(cmd || ""), ...(opts || {}) });
-    sh.exec = (bin, args = [], opts = {}) => invoke("shortcut", "sh.exec", "", { bin: String(bin || ""), args: Array.isArray(args) ? args : [], ...(opts || {}) });
-    sh.bg = (cmd, opts = {}) => invoke("shortcut", "sh.bg", "", { command: String(cmd || ""), ...(opts || {}) });
-    sh.pipeline = (steps, opts = {}) => invoke("shortcut", "sh.pipeline", "", { steps: Array.isArray(steps) ? steps : [], ...(opts || {}) });
-    sh.git = (op, args = [], opts = {}) => sh.exec("git", [String(op || "status"), ...(Array.isArray(args) ? args : [])], opts);
-    sh.closeSession = (session = "default") => invoke("shortcut", "sh.closeSession", "", session === true ? { all: true } : { session: String(session || "default") });
-    sh.session = (name = "default") => {
-      const sName = String(name || "default");
-      return {
-        name: sName,
-        run: (cmd, opts = {}) => sh(cmd, { ...(opts || {}), session: sName }),
-        close: () => sh.closeSession(sName),
-      };
-    };
-    const workspace = {
-      bootstrap: (p, opts = {}) => invoke("shortcut", "workspace.bootstrap", "", { ...(p ? { path: String(p) } : {}), ...(opts || {}) }),
-    };
-    const pulse = (stepsOrCode, opts = {}) => {
-      const payload = Array.isArray(stepsOrCode)
-        ? { steps: stepsOrCode, ...(opts || {}) }
-        : typeof stepsOrCode === "string"
-        ? { code: stepsOrCode, ...(opts || {}) }
-        : { ...(stepsOrCode || {}), ...(opts || {}) };
-      return invoke("shortcut", "pulse", "", payload);
-    };
-    const video = {
-      direct: (timeline = {}) => invoke("shortcut", "video.direct", "", timeline || {}),
-      run: (codeOrOpts, opts = {}) => invoke("shortcut", "video.run", "", typeof codeOrOpts === "string" ? { code: codeOrOpts, ...(opts || {}) } : { ...(codeOrOpts || {}), ...(opts || {}) }),
-      voice: (opts = {}) => invoke("shortcut", "video.voice", "", typeof opts === "string" ? { text: opts } : (opts || {})),
-      pulseToCamera: (trace, opts = {}) => invoke("shortcut", "video.pulseToCamera", "", { trace, opts }),
-      info: (url, opts = {}) => invoke("shortcut", "video.info", "", { url: String(url || ""), ...(opts || {}) }),
-      download: (url, opts = {}) => invoke("shortcut", "video.download", "", { url: String(url || ""), ...(opts || {}) }),
-      subtitles: (url, opts = {}) => invoke("shortcut", "video.subtitles", "", { url: String(url || ""), ...(opts || {}) }),
-      inspect: (filePath, opts = {}) => invoke("shortcut", "video.inspect", "", { file_path: String(filePath || ""), ...(opts || {}) }),
-    };
-    const files = {
-      read: (p, opts = {}) => invoke("shortcut", "files.read", "", { path: String(p || ""), ...(opts || {}) }),
-      write: (p, content, opts = {}) => invoke("shortcut", "files.write", "", { path: String(p || ""), content: String(content ?? ""), ...(opts || {}) }),
-      list: (p = ".", opts = {}) => invoke("shortcut", "files.list", "", { path: String(p || "."), ...(opts || {}) }),
-      exists: (p) => invoke("shortcut", "files.exists", "", { path: String(p || "") }),
-      viewImage: (p, opts = {}) => invoke("desktop", "viewImage", "", typeof p === "string" ? { path: p, ...(opts || {}) } : (p || {})),
-      readLines: (p, startLine = 1, endLine) => invoke("shortcut", "files.readLines", "", { path: String(p || ""), start_line: startLine, ...(endLine !== undefined ? { end_line: endLine } : {}) }),
-      readBatch: (requests, opts = {}) => invoke("shortcut", "files.readBatch", "", { requests: Array.isArray(requests) ? requests : [], ...(opts || {}) }),
-      patch: (p, oldText, newText, opts = {}) => invoke("shortcut", "files.patch", "", { path: String(p || ""), old_text: String(oldText ?? ""), new_text: String(newText ?? ""), ...(opts || {}) }),
-      editLines: (p, edits, opts = {}) => invoke("shortcut", "files.editLines", "", { path: String(p || ""), edits: Array.isArray(edits) ? edits : [], ...(opts || {}) }),
-      insertLines: (p, line, content, opts = {}) => invoke("shortcut", "files.insertLines", "", { path: String(p || ""), line, content: String(content ?? ""), ...(opts || {}) }),
-      deleteLines: (p, start, end, opts = {}) => invoke("shortcut", "files.deleteLines", "", { path: String(p || ""), start, ...(end !== undefined ? { end } : {}), ...(opts || {}) }),
-      diff: (p, opts = {}) => invoke("shortcut", "files.diff", "", { path: String(p || ""), ...(opts || {}) }),
-      grep: (p = ".", pattern = "", opts = {}) => invoke("shortcut", "files.grep", "", { path: String(p || "."), pattern: String(pattern || ""), ...(opts || {}) }),
-      tree: (p = ".", opts = {}) => invoke("shortcut", "files.tree", "", { path: String(p || "."), ...(opts || {}) }),
-      outline: (p) => invoke("shortcut", "files.outline", "", { path: String(p || "") }),
-      readSymbol: (p, name, opts = {}) => invoke("shortcut", "files.readSymbol", "", { path: String(p || ""), name: String(name || ""), ...(opts || {}) }),
-      multiPatch: (edits, opts = {}) => invoke("shortcut", "files.multiPatch", "", { edits: Array.isArray(edits) ? edits : [], ...(opts || {}) }),
-      applyAndCheck: (edits, opts = {}) => invoke("shortcut", "files.applyAndCheck", "", { edits: Array.isArray(edits) ? edits : [], ...(opts || {}) }),
-      findAndReplaceBatch: (dir, find, replace, opts = {}) => invoke("shortcut", "files.findAndReplaceBatch", "", { dir: String(dir || "."), find: String(find ?? ""), replace: String(replace ?? ""), ...(opts || {}) }),
-      checkSyntax: (paths) => invoke("shortcut", "files.checkSyntax", "", { paths: Array.isArray(paths) ? paths : [String(paths || "")] }),
-      undoLast: (p) => invoke("shortcut", "files.undoLast", "", p ? { path: String(p) } : {}),
-    };
-    const blender = {
-      status: (opts = {}) => invoke("shortcut", "blender.status", "", opts || {}),
-      run: (codeOrOpts, opts = {}) => invoke("shortcut", "blender.run", "", typeof codeOrOpts === "string" ? { code: codeOrOpts, script: codeOrOpts, ...(opts || {}) } : { ...(codeOrOpts || {}), ...(opts || {}) }),
-      fromImage: (imagePath, opts = {}) => invoke("shortcut", "blender.fromImage", "", typeof imagePath === "string" ? { image_path: imagePath, ...(opts || {}) } : (imagePath || {})),
-      inspect: (modelPath, opts = {}) => invoke("shortcut", "blender.inspect", "", typeof modelPath === "string" ? { model_path: modelPath, ...(opts || {}) } : (modelPath || {})),
-      export: (modelPath, opts = {}) => invoke("shortcut", "blender.export", "", typeof modelPath === "string" ? { model_path: modelPath, ...(opts || {}) } : (modelPath || {})),
-      preview: (modelPath, opts = {}) => invoke("shortcut", "blender.preview", "", typeof modelPath === "string" ? { model_path: modelPath, ...(opts || {}) } : (modelPath || {})),
-    };
-    const help = (query = "", opts = {}) => invoke("shortcut", "help", "", { query: String(query || ""), include_dts: true, ...(opts || {}) });
-    const snippets = {
-      run: (name, input = {}) => invoke("shortcut", "snippets", "", { op: "run", name: String(name || ""), ...(input || {}) }),
-      list: () => invoke("shortcut", "snippets", "", { op: "list" }),
-      get: (name) => invoke("shortcut", "snippets", "", { op: "get", name: String(name || "") }),
-      save: (name, snippetCode, description = "") => invoke("shortcut", "snippets", "", { op: "save", name: String(name || ""), code: String(snippetCode || ""), description: String(description || "") }),
-      delete: (name) => invoke("shortcut", "snippets", "", { op: "delete", name: String(name || "") }),
-    };
-    const jobs = {
-      start: (domain, action, args = {}, label = "") => invoke("jobs", "start", "", { domain, action, args, label }),
-      status: (id) => invoke("jobs", "status", "", { job_id: String(id || "") }),
-      list: () => invoke("jobs", "list", "", {}),
-      logs: (id, opts = {}) => invoke("jobs", "logs", "", { job_id: String(id || ""), ...(opts || {}) }),
-      stop: (id) => invoke("jobs", "cancel", "", { job_id: String(id || "") }),
-      cancel: (id) => invoke("jobs", "cancel", "", { job_id: String(id || "") }),
-    };
-    const docs = {
-      read: (p, opts = {}) => invoke("shortcut", "files.read", "", { path: String(p || ""), ...(opts || {}) }),
-      write: (p, opts = {}) => invoke("shortcut", "files.write", "", { path: String(p || ""), ...(opts || {}) }),
-      wordRead: (p, opts = {}) => invoke("zalvryx", "Workspace", "word_read", { path: String(p || ""), ...(opts || {}) }),
-      wordCreate: (p, opts = {}) => invoke("zalvryx", "Workspace", "word_create", { path: String(p || ""), ...(opts || {}) }),
-      pdfRead: (p, opts = {}) => invoke("zalvryx", "Workspace", "pdf_read", { path: String(p || ""), ...(opts || {}) }),
-      pdfCreate: (p, opts = {}) => invoke("zalvryx", "Workspace", "pdf_create", { path: String(p || ""), ...(opts || {}) }),
-      excelRead: (p, opts = {}) => invoke("zalvryx", "Workspace", "excel_read", { path: String(p || ""), ...(opts || {}) }),
-      excelWrite: (p, opts = {}) => invoke("zalvryx", "Workspace", "excel_write", { path: String(p || ""), ...(opts || {}) }),
-      csv: (p, opts = {}) => invoke("zalvryx", "Workspace", "csv_read_write", { path: String(p || ""), ...(opts || {}) }),
-    };
-    const web = {
-      testConnection: (opts = {}) => invoke("zalvryx", "Web", "test_connection", typeof opts === "string" ? { url: opts } : (opts || {})),
-      httpGet: (url, opts = {}) => invoke("zalvryx", "Web", "http_request", { url: String(url || ""), method: "GET", ...(opts || {}) }),
-      fetch: (url, opts = {}) => invoke("zalvryx", "Web", "http_request", { url: String(url || ""), ...(opts || {}) }),
-      dnsResolve: (host) => invoke("zalvryx", "Web", "dns_resolve", { host: String(host || "") }),
-    };
-    const sys = {
-      telemetry: () => invoke("zalvryx", "System", "get_telemetry", {}),
-      processes: (opts = {}) => invoke("zalvryx", "System", "list_processes", opts || {}),
-      clipboard: () => invoke("zalvryx", "System", "get_clipboard", {}),
-      env: () => invoke("zalvryx", "System", "get_environment_info", {}),
-      services: (opts = {}) => invoke("zalvryx", "System", "list_services", opts || {}),
-    };
-    const roblox = {
-      status: () => invoke("zalvryx", "RobloxStudio", "Studio.get_studio_status", {}),
-      execute: (code, opts = {}) => invoke("zalvryx", "RobloxStudio", "Luau.execute_luau", { code: String(code || ""), ...(opts || {}) }),
-      listInstances: (opts = {}) => invoke("zalvryx", "RobloxStudio", "Instances.list_children", opts || {}),
-      getScript: (opts = {}) => invoke("zalvryx", "RobloxStudio", "Scripts.read_script", opts || {}),
-      setScript: (opts = {}) => invoke("zalvryx", "RobloxStudio", "Scripts.update_script", opts || {}),
-      playtest: (opts = {}) => invoke("zalvryx", "RobloxStudio", "Playtest.run_playtest", opts || {}),
-    };
-    const audio = {
-      sfx: (opts = {}) => invoke("zalvryx", "Video", "MusicStudio.generate_sfx", opts || {}),
-      bgm: (opts = {}) => invoke("zalvryx", "Video", "MusicStudio.generate_music", opts || {}),
-      mix: (opts = {}) => invoke("zalvryx", "Video", "VideoEditor.mix_audio", opts || {}),
-      voice: (opts = {}) => video.voice(opts),
-    };
-    const music = audio;
-    const state = {
-      set: (key, value) => invoke("state", "set", "", { key: String(key ?? ""), value }),
-      get: function(key, fallback) { return invoke("state", "get", "", { key: String(key ?? ""), hasFallback: arguments.length > 1, fallback }); },
-      del: (key) => invoke("state", "del", "", { key: String(key ?? "") }),
-      keys: () => invoke("state", "keys", "", {}),
-      clear: () => invoke("state", "clear", "", {}),
-      stats: () => invoke("state", "stats", "", {}),
-    };
-    const browser = {
-      status: (opts = {}) => invoke("browser", "status", "", opts || {}),
-      launch: (opts = {}) => invoke("browser", "launch", "", opts || {}),
-      targets: (opts = {}) => invoke("browser", "targets", "", opts || {}),
-      open: (opts = {}) => invoke("browser", "open", "", typeof opts === "string" ? { url: opts } : (opts || {})),
-      dom: (opts = {}) => invoke("browser", "dom", "", opts || {}),
-      click: (opts = {}) => invoke("browser", "click", "", typeof opts === "string" ? { selector: opts } : (opts || {})),
-      fill: (opts = {}) => invoke("browser", "fill", "", opts || {}),
-      eval: (opts = {}) => invoke("browser", "eval", "", typeof opts === "string" ? { expr: opts } : (opts || {})),
-      screenshot: (opts = {}) => invoke("browser", "screenshot", "", opts || {}),
-      closeTab: (targetId, opts = {}) => invoke("browser", "closeTab", "", typeof targetId === "string" ? { target_id: targetId, ...(opts || {}) } : (targetId || {})),
-      stop: (opts = {}) => invoke("browser", "stop", "", opts || {}),
-    };
-
-    const console = {
-      log: (...a) => __hostLog("log", a.map((x) => (typeof x === "string" ? x : _stringify(x))).join(" ")),
-      warn: (...a) => __hostLog("warn", a.map((x) => (typeof x === "string" ? x : _stringify(x))).join(" ")),
-      error: (...a) => __hostLog("error", a.map((x) => (typeof x === "string" ? x : _stringify(x))).join(" ")),
-    };
-    const sleep = (ms) => invoke("sleep", ms, "", {});
-    const wait = sleep;
-    const parallel = async (tasks, opts = {}) => {
-      const list = Array.isArray(tasks) ? tasks : [];
-      const limit = Math.min(Math.max(Number(opts?.concurrency || 6), 1), 16);
-      const results = new Array(list.length);
-      let idx = 0;
-      const worker = async () => {
-        while (idx < list.length) {
-          const cur = idx++;
-          const item = list[cur];
-          results[cur] = typeof item === "function" ? await item() : await item;
-        }
-      };
-      await Promise.all(Array.from({ length: Math.min(limit, list.length) }, () => worker()));
-      return results;
-    };
-    const mapLimit = async (items, limit, fn) => {
-      const list = Array.isArray(items) ? items : [];
-      const cap = Math.min(Math.max(Number(limit || 4), 1), 16);
-      const out = new Array(list.length);
-      let idx = 0;
-      const worker = async () => {
-        while (idx < list.length) {
-          const cur = idx++;
-          out[cur] = await fn(list[cur], cur);
-        }
-      };
-      await Promise.all(Array.from({ length: Math.min(cap, list.length) }, () => worker()));
-      return out;
-    };
-    const retry = async (fn, opts = {}) => {
-      const times = Math.min(Math.max(Number(opts?.times ?? 2), 1), 5);
-      const delayMs = Math.min(Math.max(Number(opts?.delay_ms ?? 200), 0), 5000);
-      let lastErr;
-      for (let attempt = 1; attempt <= times; attempt++) {
-        try { return await fn(attempt); }
-        catch (err) {
-          lastErr = err;
-          if (attempt < times && delayMs > 0) await sleep(delayMs);
-        }
-      }
-      throw lastErr;
-    };
-    const session = {};
-
-    return async function runUserCode(zalvryx, z, desktop, console, sleep, wait, parallel, mapLimit, retry, session, sh, pulse, video, files, blender, help, snippets, jobs, state, browser, plugins, workspace, docs, web, sys, roblox, audio, music) {
-      "use strict";\n`;
-  const vmSuffix = `\n    }.bind(null, zalvryx, zalvryx, desktop, console, sleep, wait, parallel, mapLimit, retry, session, sh, pulse, video, files, blender, help, snippets, jobs, state, browser, plugins, workspace, docs, web, sys, roblox, audio, music);
-  })`;
+  const vmPrefix = VM_PREFIX;
+  const vmSuffix = VM_SUFFIX;
   const prefixLineCount = vmPrefix.split("\n").length - 1;
 
   const started = Date.now();
@@ -1430,3 +724,4 @@ export async function runCodeSnippet(plusKernel, params = {}, ctx = {}) {
     return { ok: false, success: false, domain: "Code", action: "snippet", error: { code: "SNIPPET_ERROR", message: e?.message || String(e) } };
   }
 }
+

@@ -5,7 +5,7 @@ const SENSITIVE_KEY_EXACT = new Set([
   "password", "passwd", "passcode", "secret", "client_secret",
   "token", "access_token", "refresh_token", "id_token",
   "api_key", "apikey", "private_key", "privatekey",
-  "credential", "credentials", "session", "session_id", "sessionid",
+  "credential", "credentials", "session_token", "session_secret",
   "otp", "totp", "mfa", "cvv", "cvc", "card_number", "cardnumber", "pin",
 ]);
 
@@ -17,7 +17,7 @@ const SAFE_METADATA_KEYS = new Set([
 ]);
 
 const SENSITIVE_KEY_SUBSTR =
-  /(password|passwd|secret|token|cookie|credential|private_?key|api_?key|authorization|session_?id)/i;
+  /(password|passwd|secret|token|cookie|credential|private_?key|api_?key|authorization|session_?(?:token|secret))/i;
 
 const PATTERNS = [
   [/Bearer\s+[A-Za-z0-9._\-+/=]{8,}/gi, "Bearer [REDACTED_AUTH_TOKEN]"],

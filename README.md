@@ -1,4 +1,4 @@
-# Zalvryx Plus v9.7.1
+# Zalvryx Plus v9.8.0
 
 Servidor MCP unificado y modular (**Node.js ESM + `.NET 10` Windows + Remotion 4 + FFmpeg**) que consolida **Zalvryx Host**, **Studio Suite**, **Gateway Remoto OAuth 2.1** y **Plugins ESM de Usuario** sobre 4 pilares diseñados para agentes rápidos, deterministas y de mínimo consumo de tokens:
 
@@ -8,6 +8,18 @@ Servidor MCP unificado y modular (**Node.js ESM + `.NET 10` Windows + Remotion 4
 4. **Motor de Video Estudio (`Video Director`) + Suite 3D/Roblox Modular:** Compilador `TimelineProjectV7` → Remotion 4 (11 primitivas editoriales) + TTS word-sync (`sapi`/`edge-tts`) + caché SHA-256 + `pulse_to_camera` + Auto-Foley + BGM `-14 LUFS`, y dominios Blender/Roblox Studio modulares con auto-detección de Blender (estándar, PATH y Microsoft Store).
 
 ---
+
+## Novedades v9.8.0
+- **Conexión remota Gemini App (`src/remote/remote-gateway.mjs`, `local-dashboard.mjs`):** detección y propagación de `source: "gemini_app" | "antigravity" | "unknown"` por sesión (`Mcp-Session-Id`), resumen `sessions[]` redactado (cero tokens) y estado `capabilities` (`pulseX`, `yt_dlp`, `blender`, `cdp`) en `/admin/status`.
+- **Modularización segura C# y Node:** extraídos `BackgroundDispatcher.Cursor.cs`, `HudStateMachine.cs` (`services/pulse-x-service/`) y `src/plus/file-edit/batch-ops.mjs` preservando el 100 % de los contratos y las `627` acciones indexadas.
+- **Pulse X HUD & Audio (50 WAV):** 4 variantes líquidas de transformación (`morph_1..4.wav`) + destransformación descendente (`sfx_despawn.wav`), drawer interactivo al hacer clic en el ícono (pasos en Antigravity / pensamientos en Gemini App), `WDA_EXCLUDEFROMCAPTURE` + `WS_EX_NOACTIVATE` intactos.
+- **Ranking `search()` afinado (`dts-generator.mjs`):** penalización limpia de `pdf_merge`, `RobloxStudio`, `voice_synthesize` y `build_tiktok_short` fuera de contexto — `dts_truncated: false` en todas las consultas clave.
+
+## Novedades v9.7.2
+- **Seguridad:** bloqueo estricto de PowerShell `-ec/-enc/-EncodedCommand` peligrosos (ej. `IEX`) incluso con `dry_run: true`; eliminacion de falso positivo en `sh.exec("node", ["-e", "..."])`; redactor sin censura sobre la clave generica `session`; helper seguro `files.removeTempDir(dir)` restringido a `os.tmpdir()\zalvryx_*`.
+- **Fachadas y UX:** `docs.csv` / `docs.pdfCreate` alineados a Zod, `files.readBatch` con soporte `start/end`, `files.patch({ dry_run: true })` con `diff`, `workspace.bootstrap` con `truncated`, `sh(..., { tail })` exacto, `jobs.logs` persistente en `sh.bg`, `web.dnsResolve` (`domain`), `sys.services`, `roblox.status` estructurado.
+- **CDP, Win11 Pulse X y Estado:** herencia automatica de puerto/target aislado en `cdp-bridge.mjs`, `TypeInstant` hibrido clipboard Unicode + `LaunchAppAsync` por nombre de proceso en Win11, persistencia automatica de `state` por `Mcp-Session-Id` (con limpieza en `DELETE /mcp`).
+- **Busqueda, yt-dlp y Doctor:** `search()` sin doble prefijo en `example` y `dts_truncated: false`, `cookies_from_browser` opt-in en `yt-dlp` con sugerencia anti-bot, y deteccion de `.NET 10` en `Guide.doctor`.
 
 ## Novedades v9.7.1
 

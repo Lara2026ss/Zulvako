@@ -220,12 +220,25 @@ export class RemoteGateway {
     }
   }
 
+  _detectClientSource(req, clientName = "") {
+    const combined = `${clientName || ""} ${req?.headers?.["user-agent"] || ""} ${req?.headers?.origin || ""}`.toLowerCase();
+    if (/gemini|google-ai|googlebot|google/.test(combined)) return "gemini_app";
+    if (/antigravity|agy/.test(combined)) return "antigravity";
+    return "unknown";
+  }
+
   _buildAdminStatus() {
     const rawPin = this.store.getActivePinInfo();
     const pinInfo = rawPin?.active
       ? { ...rawPin, expiresAt: Date.now() + Number(rawPin.expiresInSec || 0) * 1000 }
       : { ...rawPin, expiresAt: 0 };
     const avgLatencyMs = this.stats.callsTotal > 0 ? Math.round(this.stats.totalLatencyMs / this.stats.callsTotal) : 0;
+    const now = Date.now();
+    const sessionSummaries = [...this.sessions.entries()].map(([sid, entry]) => ({
+      id: `${String(sid).slice(0, 8)}...`,
+      source: entry.source || "unknown",
+      idleSec: Math.max(0, Math.floor((now - Number(entry.lastUsedAt || now)) / 1000)),
+    }));
     return {
       ok: true,
       service: "zalvryx-plus-remote",
@@ -234,10 +247,17 @@ export class RemoteGateway {
       publicUrl: this.getPublicBaseUrl(),
       tunnelProvider: this.tunnelProvider,
       tunnelState: this.tunnelState,
-      uptimeSec: Math.max(0, Math.floor((Date.now() - this.startedAt) / 1000)),
+      uptimeSec: Math.max(0, Math.floor((now - this.startedAt) / 1000)),
       paused: this.paused,
       remotePolicy: this.remotePolicy,
       activeSessions: this.sessions.size,
+      sessions: sessionSummaries,
+      capabilities: {
+        pulseX: Boolean(this.pulseXAlive),
+        yt_dlp: Boolean(this.kernel?._cachedDoctor?.tools?.yt_dlp?.available ?? true),
+        blender: Boolean(this.kernel?._cachedDoctor?.tools?.blender?.available ?? true),
+        cdp: true,
+      },
       stats: {
         callsTotal: this.stats.callsTotal,
         callsError: this.stats.callsError,
@@ -479,11 +499,15 @@ export class RemoteGateway {
             }
           }
 
+          let activeSessionId = null;
+          const reqSource = this._detectClientSource(req, String(parsedBody?.params?.clientInfo?.name || ""));
           const mcpServer = createZalvryxMcpServer(this.kernel, {
             isRemote: true,
+            source: reqSource,
             toolMode: this.toolMode || undefined,
             remotePolicy: () => this.remotePolicy,
             isPaused: () => this.paused,
+            defaultSessionId: () => activeSessionId,
           });
 
           const transport = new StreamableHTTPServerTransport({
@@ -491,10 +515,12 @@ export class RemoteGateway {
             enableDnsRebindingProtection: true,
             allowedHosts: this._buildAllowedHosts(),
             onsessioninitialized: (sid) => {
-              this.sessions.set(sid, { transport, server: mcpServer, lastUsedAt: Date.now() });
-              this.onLog?.(`[mcp] initialize (sid=${sid.slice(0, 8)}...)`);
+              activeSessionId = sid;
+              this.sessions.set(sid, { transport, server: mcpServer, source: reqSource, lastUsedAt: Date.now() });
+              this.onLog?.(`[mcp] initialize (sid=${sid.slice(0, 8)}..., source=${reqSource})`);
             },
             onsessionclosed: (sid) => {
+              this.kernel?.sessionStore?.clear?.(sid);
               const had = this.sessions.delete(sid);
               if (had && this.sessions.size === 0) {
                 this._notifyHud("idle", "", { isRemote: true }).catch(() => {});
@@ -503,6 +529,7 @@ export class RemoteGateway {
           });
           transport.onclose = () => {
             if (transport.sessionId) {
+              this.kernel?.sessionStore?.clear?.(transport.sessionId);
               const had = this.sessions.delete(transport.sessionId);
               if (had && this.sessions.size === 0) {
                 this._notifyHud("idle", "", { isRemote: true }).catch(() => {});

@@ -63,7 +63,7 @@ export function renderLocalDashboardHtml({
   activeSessions = 0,
   pinInfo = { active: false, pin: "", expiresAt: 0 },
   auditEvents = [],
-  version = "9.7.1",
+  version = "9.8.0",
   toolMode = "cloudflare",
   tunnelProvider = "none",
   tunnelState = "local",

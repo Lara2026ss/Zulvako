@@ -16,6 +16,8 @@ import { redactData } from "../../host/src/security/redactor.mjs";
 const DEFAULT_CDP_PORT = 9222;
 const LOOPBACK_HOSTS = new Set(["127.0.0.1", "localhost", "::1", "[::1]"]);
 const managedCdpPids = new Map(); // port -> pid (only Zalvryx-launched isolated instances)
+let lastActiveCdpPort = null;
+let lastActiveTargetId = null;
 
 function assertLoopbackHost(host = "127.0.0.1") {
   const clean = String(host || "127.0.0.1").trim().toLowerCase();
@@ -40,7 +42,7 @@ function assertLoopbackUrl(rawUrl) {
 }
 
 function resolvePort(port) {
-  const p = Number(port ?? DEFAULT_CDP_PORT);
+  const p = Number(port ?? lastActiveCdpPort ?? DEFAULT_CDP_PORT);
   if (!Number.isInteger(p) || p < 1 || p > 65535) {
     throw new ZalvryxError(ErrorCode.INVALID_ARGUMENT, `Puerto CDP inválido: ${port}`);
   }
@@ -196,10 +198,11 @@ async function resolveTarget({ host = "127.0.0.1", port = DEFAULT_CDP_PORT, targ
   if (pages.length === 0) {
     throw new ZalvryxError(ErrorCode.NOT_FOUND, `No hay pestañas abiertas en CDP (${host}:${port}).`);
   }
-  if (target_id) {
-    const found = pages.find((p) => p.id === target_id);
-    if (!found) throw new ZalvryxError(ErrorCode.NOT_FOUND, `Pestaña CDP '${target_id}' no encontrada.`);
-    return found;
+  const effectiveTargetId = target_id || (port === lastActiveCdpPort ? lastActiveTargetId : null);
+  if (effectiveTargetId) {
+    const found = pages.find((p) => p.id === effectiveTargetId);
+    if (found) return found;
+    if (target_id) throw new ZalvryxError(ErrorCode.NOT_FOUND, `Pestaña CDP '${target_id}' no encontrada.`);
   }
   return pages[0];
 }
@@ -323,6 +326,7 @@ export async function cdpLaunch(params = {}, ctx = {}) {
   const child = spawn(exe, args, { detached: true, stdio: "ignore", windowsHide: false });
   child.unref();
   if (child.pid) managedCdpPids.set(port, child.pid);
+  lastActiveCdpPort = port;
 
   for (let i = 0; i < 30; i++) {
     if (ctx?.signal?.aborted) throw new ZalvryxError(ErrorCode.CANCELLED, "Lanzamiento CDP cancelado.");
@@ -362,6 +366,10 @@ export async function cdpStop(params = {}) {
     };
   }
   managedCdpPids.delete(port);
+  if (lastActiveCdpPort === port) {
+    lastActiveCdpPort = null;
+    lastActiveTargetId = null;
+  }
   try {
     process.kill(pid);
     return { ok: true, stopped: true, port, pid };
@@ -404,7 +412,9 @@ export async function cdpOpen(params = {}, ctx = {}) {
       })
     );
     target = { id: created?.id, title: created?.title || "", url: created?.url || url, webSocketDebuggerUrl: created?.webSocketDebuggerUrl };
-    return { ok: true, target_id: target.id, url: target.url, title: target.title, new_tab: true };
+    lastActiveCdpPort = port;
+    if (target.id) lastActiveTargetId = target.id;
+    return { ok: true, target_id: target.id, url: target.url, title: target.title, port, new_tab: true };
   }
 
   target = await resolveTarget({ host, port, target_id: params.target_id, signal: ctx?.signal });
@@ -415,7 +425,9 @@ export async function cdpOpen(params = {}, ctx = {}) {
       const loadPromise = waitForEvent("Page.loadEventFired", waitMs);
       const nav = await send("Page.navigate", { url });
       await loadPromise;
-      return { ok: true, target_id: target.id, url, frame_id: nav?.frameId || null };
+      lastActiveCdpPort = port;
+      if (target.id) lastActiveTargetId = target.id;
+      return { ok: true, target_id: target.id, url, port, frame_id: nav?.frameId || null };
     },
     { signal: ctx?.signal }
   );

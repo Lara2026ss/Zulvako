@@ -117,6 +117,10 @@ export function createZalvryxMcpServer(kernel, options = {}) {
   const toolMode = options.toolMode || (isRemote ? process.env.ZALVRYX_REMOTE_TOOL_MODE || "cloudflare" : undefined);
   const getRemotePolicy = typeof options.remotePolicy === "function" ? options.remotePolicy : () => options.remotePolicy || null;
   const isPaused = typeof options.isPaused === "function" ? options.isPaused : () => Boolean(options.isPaused);
+  const getDefaultSessionId =
+    typeof options.defaultSessionId === "function"
+      ? options.defaultSessionId
+      : () => options.defaultSessionId || null;
 
   const server = new Server(
     { name: PLUS_SERVER_ID, version: PLUS_VERSION },
@@ -177,6 +181,7 @@ export function createZalvryxMcpServer(kernel, options = {}) {
         isRemote,
         remotePolicy: getRemotePolicy(),
         isPaused,
+        defaultSessionId: getDefaultSessionId() || (isRemote ? null : "stdio_default_session"),
       });
     } finally {
       activeToolCalls = Math.max(0, activeToolCalls - 1);

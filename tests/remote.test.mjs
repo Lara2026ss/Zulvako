@@ -517,13 +517,13 @@ test("Fase B: terminal-ui, preflight --check-only, resilient tunnel backoff & ex
   // Preflight check-only contract
   const pre = await runPreflight({ port: 0, tunnel: "none" });
   assert.equal(pre.ok, true);
-  assert.equal(pre.version, "9.7.1");
+  assert.equal(pre.version, "9.8.0");
   assert.ok(Array.isArray(pre.checks) && pre.checks.length >= 6);
 
   // Extended _buildAdminStatus metadata (no secrets leaked)
   const gw = new RemoteGateway({ port: 0 });
   const st = gw._buildAdminStatus();
-  assert.equal(st.version, "9.7.1");
+  assert.equal(st.version, "9.8.0");
   assert.equal(typeof st.uptimeSec, "number");
   assert.equal(typeof st.toolMode, "string");
   assert.ok(st.stats && typeof st.stats.callsTotal === "number");

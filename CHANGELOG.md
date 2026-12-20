@@ -1,5 +1,35 @@
 # Changelog
 
+## [9.8.0] - 2026-12-20
+### Added
+- **Remote session source tracking (`src/remote/remote-gateway.mjs`, `local-dashboard.mjs`):** detects and tracks `source: "gemini_app" | "antigravity" | "unknown"` per `Mcp-Session-Id`, exposes redacted `sessions[]` summaries (zero tokens) and `capabilities` (`pulseX`, `yt_dlp`, `blender`, `cdp`) in `/admin/status`.
+- **Tests (`tests/v980-features.test.mjs`):** covers remote `source` detection, modular `file-edit-helpers.mjs` exports parity (17 exports) + `removeTempDir` + `applyAndCheckFiles` rollback, refined `search()` ranking (`dts_truncated: false`, 0 double prefixes), and 50 WAV / `THIRD_PARTY_NOTICES.md` integrity.
+
+### Changed
+- **C# & Node modularization:** extracted `services/pulse-x-service/Input/BackgroundDispatcher.Cursor.cs`, `services/pulse-x-service/Overlay/HudStateMachine.cs`, and `src/plus/file-edit/batch-ops.mjs` (preserving all public APIs, HTTP endpoints, and all `627` indexed actions with `0` duplicates).
+- **Pulse X audio:** upgraded `morph_1..4.wav` (dual-harmonic liquid pop) and `sfx_despawn.wav` (smooth downward settle on returning to Gemini/Antigravity).
+
+### Fixed
+- **Search ranking polish (`src/plus/dts-generator.mjs`):** deprioritized `pdf_merge` and `RobloxStudio` on `"workspace bootstrap"` and `voice_synthesize` / `build_tiktok_short` on `"descargar video youtube"` across both `simple` and `studio` entries while keeping `dts_truncated: false`.
+
+## [9.7.3] - 2026-12-20
+### Changed
+- **Modularización segura de Code Mode (`src/plus/code-mode.mjs`):** reducido de 1,490 a 728 líneas extrayendo `src/plus/code-mode/output-shaping.mjs`, `src/plus/code-mode/image-extractor.mjs` y `src/plus/code-mode/sdk-facades.mjs`. Sin cambios de contrato ni de barrera de seguridad VM (`deliverInVm`, `_mcp_images`, `AbortSignal`, `redactData`). Paridad exacta: `627` acciones indexadas (0 pérdidas, 0 duplicados).
+- **Higiene de assets (`THIRD_PARTY_NOTICES.md`):** inventario documentado de `services/pulse-x-service/Assets/sounds/` (52 archivos, 50 `.wav`, ~1.00 MB) con revisión de licencias pendiente antes de `v10.0.0`.
+
+### Fixed
+- **Carrera paralela `master_key.dpapi.tmp` (`guide-handler.mjs`, `vault.mjs`):** `Guide.doctor({ fix: true })` ya no borra directorios `zalvryx_*` activos recién creados (`maxAgeHours: params.max_age_hours ?? 6` en lugar de `0`), y `LocalDpapiVault` usa nombres `.tmp` únicos por PID y aleatoriedad.
+- **Resiliencia OCR con `space: "screen"` (`Program.cs`, `tests/pulse-x.test.mjs`):** `/ocr` ahora resuelve a `IntPtr.Zero` (pantalla primaria) cuando se solicita `space: "screen"` sin ventana explícita.
+- **`search()` `dts_truncated: false` con `max_chars: 3500` (`dts-generator.mjs`):** límite de bloques `.d.ts` ajustado en presupuestos compactos y omisión de bloques secundarios sobredimensionados para evitar truncado en las 7 consultas estándar.
+
+## [9.7.2] - 2026-12-20
+### Fixed
+- **Seguridad (`guards.mjs`, `shell.mjs`, `redactor.mjs`):** bloqueo de PowerShell `-ec/-enc/-EncodedCommand` que decodifiquen a instrucciones peligrosas (`IEX`, `Invoke-Expression`, descarga/borrado) incluso en `dry_run: true`; exclusion de runtimes no-PowerShell (`node -e`, `python -c`, etc.) del escaner `-EncodedCommand`; redaccion precisa sin censurar claves genericas `session`.
+- **Limpieza temporal segura (`file-edit-helpers.mjs`, `code-mode.mjs`):** nuevo helper `files.removeTempDir(path)` restringido estrictamente a subdirectorios `zalvryx_*` dentro de `os.tmpdir()` (sin symlinks externos).
+- **Fachadas (`documents.mjs`, `workspace-bootstrap.mjs`, `shell-session.mjs`, `code-mode.mjs`):** `docs.csv` sin spread de string, `docs.pdfCreate` aceptando `text/content/body/lines`, `files.readBatch` aceptando `start/end/startLine/endLine`, `files.patch` devolviendo `diff` + `diff_text`, `workspace.bootstrap` exponiendo `truncated`, `applyTailGrep` sin linea vacia final, `sh.bg` registrando `stdout/stderr` en `jobs.logs`, `web.dnsResolve` usando `domain`, `sys.services` via `Get-Service`, `roblox.status` estructurado cuando Studio esta cerrado.
+- **CDP aislado, Pulse X Win11 y `state` multi-turno (`cdp-bridge.mjs`, `BackgroundDispatcher.cs`, `remote-gateway.mjs`, `server.mjs`):** herencia automatica de puerto/target activo en CDP; `TypeInstant` hibrido con portapapeles respaldado/restaurado en `finally` y `LaunchAppAsync` detectando procesos Win11 re-spawned; propagacion automatica de `Mcp-Session-Id` hacia `SessionStore` con limpieza en `DELETE /mcp`.
+- **`search()`, `yt-dlp` y `Guide.doctor` (`dts-generator.mjs`, `media-downloader.mjs`, `guide-handler.mjs`):** eliminado ejemplo con doble prefijo `Blender["Blender.import_model"]`, `dts_truncated: false` por defecto en consultas estandar, `cookies_from_browser` opt-in con lista blanca + `cookies_file` en `yt-dlp`, y deteccion de `.NET 10` en `%LOCALAPPDATA%\Microsoft\dotnet\dotnet.exe`.
+
 ## [9.7.1] - 2026-12-20
 ### Added
 - **`files.applyAndCheck` & `files.findAndReplaceBatch` (`src/plus/file-edit-helpers.mjs`, `src/plus/code-mode.mjs`):** edición multi-archivo atómica con verificación de sintaxis y rollback automático, y búsqueda/reemplazo masivo seguro con `dry_run: true` por defecto y snapshot `undoLast`. Ambos mapeados a `pencil` en `hud-icon-detector.mjs`.

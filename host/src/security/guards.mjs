@@ -115,6 +115,20 @@ function splitCompoundSegments(cmd) {
   return segments.length > 0 ? segments : [String(cmd).trim()];
 }
 
+const NON_POWERSHELL_BIN_RE = /^(?:node|python3?|git|npm|npx|dotnet|grep|rg|findstr|sed|awk|ruby|perl|php)(?:\.exe)?$/i;
+const DANGEROUS_ENCODED_PAYLOAD_RE =
+  /\b(?:iex|invoke-expression|downloadstring|downloadfile|net\.webclient|frombase64string|invoke-webrequest|iwr|invoke-restmethod|irm|remove-item|start-process|add-type|reflection\.assembly|wscript\.shell)\b/i;
+
+function isNonPowerShellRuntime(cmd, opts = null) {
+  if (opts?.bin) {
+    const base = path.basename(String(opts.bin).trim());
+    if (NON_POWERSHELL_BIN_RE.test(base)) return true;
+  }
+  const firstToken = String(cmd || "").trim().replace(/^['"]/, "").split(/[\s'"]/)[0] || "";
+  const base = path.basename(firstToken);
+  return NON_POWERSHELL_BIN_RE.test(base);
+}
+
 function extractEncodedPayloads(cmd) {
   const payloads = [];
   const rx = /(?:^|\s)-(?:ec|e|en|enc|enco|encod|encode|encoded|encodedc|encodedco|encodedcom|encodedcomm|encodedcomma|encodedcomman|encodedcommand)\s+(['"]?)([A-Za-z0-9+/=]{4,})\1(?=\s|$|[;|&])/gi;
@@ -139,12 +153,12 @@ function extractEncodedPayloads(cmd) {
   return payloads;
 }
 
-export function assessCriticalShellCommand(command, _depth = 0) {
+export function assessCriticalShellCommand(command, _depth = 0, opts = null) {
   const cmd = String(command ?? "").trim();
   if (!cmd) return { isCritical: false, rule: null, warning_for_user: null };
 
-  // 1. Check -EncodedCommand / -enc payloads (decode UTF-16LE Base64 and re-audit)
-  if (_depth < 3) {
+  // 1. Check PowerShell -EncodedCommand / -ec / -enc payloads (skip for non-PS runtimes like node -e)
+  if (_depth < 3 && !isNonPowerShellRuntime(cmd, opts)) {
     const encoded = extractEncodedPayloads(cmd);
     for (const enc of encoded) {
       if (enc.opaque) {
@@ -152,6 +166,13 @@ export function assessCriticalShellCommand(command, _depth = 0) {
           isCritical: true,
           rule: "opaque_encoded_command",
           warning_for_user: "Este comando usa -EncodedCommand con payload Base64 opaco o no legible, lo cual puede ocultar instrucciones destructivas.",
+        };
+      }
+      if (DANGEROUS_ENCODED_PAYLOAD_RE.test(enc.decoded)) {
+        return {
+          isCritical: true,
+          rule: "encoded_dangerous_command",
+          warning_for_user: "Este comando codificado de PowerShell (-ec/-enc/-EncodedCommand) decodifica a una instrucción potencialmente peligrosa (ejecución dinámica, descarga o borrado).",
         };
       }
       const nested = assessCriticalShellCommand(enc.decoded, _depth + 1);

@@ -320,7 +320,7 @@ export function createShellDomain() {
       });
       const joined = [bin, ...safeArgs].join(" ");
       validateShellCommand(joined, "powershell");
-      const crit = assessCriticalShellCommand(joined);
+      const crit = assessCriticalShellCommand(joined, 0, { isExecFile: true, bin });
       if (args.dry_run === true) {
         return {
           ok: !crit.isCritical,
