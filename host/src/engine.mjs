@@ -257,11 +257,14 @@ export class ExecutionEngine {
         cleanArgs = spec.inputSchema.parse(mergedArgs);
       } catch (zerr) {
         if (zerr instanceof ZodError) {
-          const msg = zerr.issues.map((i) => `${i.path.join(".") || "input"}: ${i.message}`).join("; ");
-          throw new ZalvryxError(
+          const issues = zerr.issues.map((i) => ({ path: i.path.join(".") || "input", message: i.message, code: i.code }));
+          const msg = issues.map((i) => `${i.path}: ${i.message}`).join("; ");
+          const ze = new ZalvryxError(
             ErrorCode.INVALID_ARGUMENT,
             `Validación de esquema fallida en ${domainName}.${opName}: ${redactString(msg)}`
           );
+          ze.zodIssues = issues;
+          throw ze;
         }
         throw zerr;
       }
@@ -371,7 +374,7 @@ export class ExecutionEngine {
           outcome: `denied:${err.code}`,
           details: { message: safeMsg },
         });
-        return createErrorEnvelope({
+        const env = createErrorEnvelope({
           domain: domainName,
           operation: opName,
           risk,
@@ -381,6 +384,11 @@ export class ExecutionEngine {
           message: safeMsg,
           challenge: err.challenge,
         });
+        if (err.zodIssues) {
+          env.zod_issues = err.zodIssues;
+          if (env.error) env.error.zod_issues = err.zodIssues;
+        }
+        return env;
       }
 
       const safeMsg = redactString(`Error operativo en ${domainName}.${opName}: ${err?.message || String(err)}`);

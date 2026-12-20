@@ -60,7 +60,7 @@ export function registerAllDomains(kernel) {
     name: "Blender",
     description:
       "Control unificado de Blender 3D y BlenderStudio: modelado, modificadores, UVs, armatures R15/R6, Shape Keys, materiales PBR, iluminación, cámaras con zoom/shake, emociones 3D, lip-sync por audio RMS, texturas de monitor estáticas/video, escena TikTok 9:16 y renders en lote.",
-    subdomains: ["Blender", "BlenderStudio", "Animation", "Facial", "Characters", "Sets", "VFX", "Lookdev", "MeshEdit", "Interact", "Commercial3D"],
+    subdomains: ["Blender", "BlenderStudio", "BlenderHD", "Animation", "Facial", "Characters", "Sets", "VFX", "Lookdev", "MeshEdit", "Interact", "Commercial3D"],
     includeStudioRoutingParams: false,
   });
 

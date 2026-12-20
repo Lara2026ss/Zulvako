@@ -17,6 +17,7 @@ import { cleanStaleTempArtifacts } from "./temp-gc.mjs";
 import { CLOUDFLARE_TOOL_NAMES, COMPACT_TOOL_NAMES } from "./domain-specs.mjs";
 import { RECIPES } from "./recipes.mjs";
 import { detectPwsh } from "../../host/src/domains/shell-session.mjs";
+import { getDiagnostics, getTraceById } from "./diagnostics.mjs";
 
 const execFileAsync = promisify(execFile);
 
@@ -100,6 +101,26 @@ export async function executeGuide(plusKernel, action, params = {}, meta = {}) {
 
   if (act === "recipes") {
     return { ok: true, success: true, domain: "Guide", action: act, data: { recipes: RECIPES }, error: null };
+  }
+
+  if (act === "diagnostics" || act === "last_errors") {
+    if (params.trace_id || params.id) {
+      const tr = getTraceById(params.trace_id || params.id);
+      if (!tr.ok) return { ok: false, success: false, domain: "Guide", action: act, error: tr.error };
+      return { ok: true, success: true, domain: "Guide", action: act, data: tr, error: null };
+    }
+    return {
+      ok: true,
+      success: true,
+      domain: "Guide",
+      action: act,
+      data: getDiagnostics({
+        limit: params.limit,
+        only_errors: act === "last_errors" ? true : Boolean(params.only_errors),
+        min_duration_ms: params.min_duration_ms,
+      }),
+      error: null,
+    };
   }
 
   if (act === "plugins") {

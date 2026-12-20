@@ -289,11 +289,37 @@ export function buildActionDtsLine(plusKernel, domainName, actionName) {
 }
 
 function buildSearchIndex(plusKernel) {
-  if (plusKernel._cachedSearchIndex) return plusKernel._cachedSearchIndex;
+  if (plusKernel._cachedSearchIndex && plusKernel._cachedSearchIndex.entries) {
+    return plusKernel._cachedSearchIndex;
+  }
   const entries = [];
+  const tokenIndex = new Map();
+
+  const indexToken = (tok, idx) => {
+    let list = tokenIndex.get(tok);
+    if (!list) {
+      list = [idx];
+      tokenIndex.set(tok, list);
+    } else if (list[list.length - 1] !== idx) {
+      list.push(idx);
+    }
+  };
+
+  const pushEntry = (entry) => {
+    const idx = entries.length;
+    entry.actNorm = normalizeText(entry.action);
+    entry.fullNorm = normalizeText(`${entry.domain}.${entry.action}`);
+    entry.domLow = normalizeText(entry.domain);
+    entry.actLow = entry.actNorm;
+    entry.nameTokenArr = [...entry.nameTokens];
+    entry.bodyTokenArr = [...entry.bodyTokens];
+    entries.push(entry);
+    for (const tok of entry.nameTokenArr) indexToken(tok, idx);
+    for (const tok of entry.bodyTokenArr) indexToken(tok, idx);
+  };
 
   for (const helper of RUNTIME_HELPERS) {
-    entries.push({
+    pushEntry({
       kind: "helper",
       domain: helper.domain,
       action: helper.action,
@@ -316,7 +342,7 @@ function buildSearchIndex(plusKernel) {
       const meta = getActionMeta(plusKernel, spec.name, act);
       const nameStr = `${spec.name} ${act} ${meta.aliases.join(" ")}`;
       const bodyStr = `${meta.description} ${meta.tags.join(" ")}`;
-      entries.push({
+      pushEntry({
         kind: simpleSet.has(act) ? "simple" : "action",
         domain: spec.name,
         action: act,
@@ -333,16 +359,36 @@ function buildSearchIndex(plusKernel) {
     }
   }
 
-  plusKernel._cachedSearchIndex = entries;
-  return entries;
+  const compiled = { entries, tokenIndex };
+  plusKernel._cachedSearchIndex = compiled;
+  return compiled;
 }
 
-function scoreEntry(entry, rawNorm, tokens, expanded) {
+function collectCandidateIndices(compiled, rawNorm, tokens, expanded) {
+  if (!rawNorm) return null; // scan all when empty query
+  const candidates = new Set();
+  for (const tok of tokens) {
+    const exact = compiled.tokenIndex.get(tok);
+    if (exact) {
+      for (let i = 0; i < exact.length; i++) candidates.add(exact[i]);
+    }
+  }
+  for (const syn of expanded) {
+    const exact = compiled.tokenIndex.get(syn);
+    if (exact) {
+      for (let i = 0; i < exact.length; i++) candidates.add(exact[i]);
+    }
+  }
+  // If few exact hits (e.g. partial prefix query), fall back to full scan
+  return candidates.size >= 3 ? candidates : null;
+}
+
+function scoreEntry(entry, rawNorm, tokens, expanded, flags) {
   if (!rawNorm) return entry.kind === "helper" ? 20 : entry.kind === "simple" ? 15 : 5;
 
   let score = 0;
-  const actNorm = normalizeText(entry.action);
-  const fullNorm = normalizeText(`${entry.domain}.${entry.action}`);
+  const actNorm = entry.actNorm;
+  const fullNorm = entry.fullNorm;
 
   if (actNorm === rawNorm || fullNorm === rawNorm) score += 120;
   else if (actNorm.includes(rawNorm) || fullNorm.includes(rawNorm)) score += 70;
@@ -354,13 +400,13 @@ function scoreEntry(entry, rawNorm, tokens, expanded) {
     if (entry.nameTokens.has(tok)) {
       score += 36;
       directTokenHits++;
-    } else if ([...entry.nameTokens].some((nt) => nt.startsWith(tok) || (tok.length >= 4 && nt.includes(tok)))) {
+    } else if (entry.nameTokenArr.some((nt) => nt.startsWith(tok) || (tok.length >= 4 && nt.includes(tok)))) {
       score += 24;
       directTokenHits++;
     } else if (entry.bodyTokens.has(tok)) {
       score += 18;
       directTokenHits++;
-    } else if ([...entry.bodyTokens].some((bt) => bt.startsWith(tok))) {
+    } else if (entry.bodyTokenArr.some((bt) => bt.startsWith(tok))) {
       score += 12;
       directTokenHits++;
     }
@@ -388,19 +434,14 @@ function scoreEntry(entry, rawNorm, tokens, expanded) {
     if (entry.kind === "helper") score += 12;
     else if (entry.kind === "simple") score += 10;
 
-    const actLow = normalizeText(entry.action);
-    const domLow = normalizeText(entry.domain);
-    const wantsCache = rawNorm.includes("cache");
-    const wantsPulse = rawNorm.includes("pulse") || rawNorm.includes("pantalla") || rawNorm.includes("click") || rawNorm.includes("screen");
-    const wantsPdf = rawNorm.includes("pdf");
-    const wantsRoblox = rawNorm.includes("roblox") || rawNorm.includes("luau") || rawNorm.includes("studio");
-    const wantsVoiceOrTiktok = rawNorm.includes("voz") || rawNorm.includes("voice") || rawNorm.includes("tts") || rawNorm.includes("tiktok") || rawNorm.includes("short");
+    const actLow = entry.actLow;
+    const domLow = entry.domLow;
 
-    if ((actLow.includes("cache_clear") || actLow.includes("cache_stats")) && !wantsCache) score -= 34;
-    if (actLow.startsWith("pulse_") && !wantsPulse) score -= 32;
-    if (actLow.includes("pdf_merge") && !wantsPdf) score -= 40;
-    if ((actLow.includes("voice_synthesize") || actLow.includes("build_tiktok_short")) && !wantsVoiceOrTiktok) score -= 40;
-    if (domLow === "robloxstudio" && !wantsRoblox) score -= 35;
+    if ((actLow.includes("cache_clear") || actLow.includes("cache_stats")) && !flags.wantsCache) score -= 34;
+    if (actLow.startsWith("pulse_") && !flags.wantsPulse) score -= 32;
+    if (actLow.includes("pdf_merge") && !flags.wantsPdf) score -= 40;
+    if ((actLow.includes("voice_synthesize") || actLow.includes("build_tiktok_short")) && !flags.wantsVoiceOrTiktok) score -= 40;
+    if (domLow === "robloxstudio" && !flags.wantsRoblox) score -= 35;
   }
 
   return score;
@@ -416,12 +457,27 @@ export function searchCatalogDts(plusKernel, query = "", optionsOrLimit = 25) {
   const includeDts = opts.include_dts !== false;
   const maxChars = Math.max(400, Math.min(Number(opts.max_chars) || 12000, 24000));
 
-  const index = buildSearchIndex(plusKernel);
+  const flags = {
+    wantsCache: rawNorm.includes("cache"),
+    wantsPulse: rawNorm.includes("pulse") || rawNorm.includes("pantalla") || rawNorm.includes("click") || rawNorm.includes("screen"),
+    wantsPdf: rawNorm.includes("pdf"),
+    wantsRoblox: rawNorm.includes("roblox") || rawNorm.includes("luau") || rawNorm.includes("studio"),
+    wantsVoiceOrTiktok: rawNorm.includes("voz") || rawNorm.includes("voice") || rawNorm.includes("tts") || rawNorm.includes("tiktok") || rawNorm.includes("short"),
+  };
+
+  const compiled = buildSearchIndex(plusKernel);
+  const candidateIdxs = collectCandidateIndices(compiled, rawNorm, tokens, expanded);
   const scored = [];
-  for (const entry of index) {
-    const score = scoreEntry(entry, rawNorm, tokens, expanded);
-    if (score > 0) {
-      scored.push({ entry, score });
+  if (candidateIdxs) {
+    for (const idx of candidateIdxs) {
+      const entry = compiled.entries[idx];
+      const score = scoreEntry(entry, rawNorm, tokens, expanded, flags);
+      if (score > 0) scored.push({ entry, score });
+    }
+  } else {
+    for (const entry of compiled.entries) {
+      const score = scoreEntry(entry, rawNorm, tokens, expanded, flags);
+      if (score > 0) scored.push({ entry, score });
     }
   }
   scored.sort((a, b) => b.score - a.score || a.entry.domain.localeCompare(b.entry.domain) || a.entry.action.localeCompare(b.entry.action));
@@ -440,7 +496,7 @@ export function searchCatalogDts(plusKernel, query = "", optionsOrLimit = 25) {
   let dts = "";
   let dtsTruncated = false;
   if (includeDts) {
-    const lines = ["// Runtime execute(): sh(), pulse(), desktop.*, video.*, files.*, help(), snippets.*, zalvryx.<Domain>.<action>(args)"];
+    const lines = ["// Runtime execute(): sh(), pulse(), desktop.*, video.*, files.*, help(), snippets.*, debug.*, zalvryx.<Domain>.<action>(args)"];
     let chars = lines[0].length;
     const dtsCap = opts.dts_limit ? Number(opts.dts_limit) : (maxChars <= 3600 ? 4 : 8);
     for (const { entry } of top.slice(0, dtsCap)) {
@@ -466,7 +522,7 @@ export function searchCatalogDts(plusKernel, query = "", optionsOrLimit = 25) {
 
   return {
     query: rawQuery,
-    total_indexed: index.length,
+    total_indexed: compiled.entries.length,
     total_matches: scored.length,
     shown: matches.length,
     include_dts: includeDts,

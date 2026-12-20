@@ -132,6 +132,19 @@ export const RECIPES = {
       { tool: "Video", action: "edit_patch", args: { video_path: "video.mp4", patch_type: "micro_zoom", start_sec: 12.5, end_sec: 14.5, zoom: 1.08 } },
     ],
   },
+  blender_hd_5_stage: {
+    title: "Blender HD de 5 etapas (Plan -> Blockout -> Refine -> Lookdev PBR -> Quality Gate)",
+    notes: "Sigue skills/blender-hd-mastery/SKILL.md: prohíbe cubos crudos y materiales planos; exige score >= 80 en blender.auditQuality().",
+    steps: [
+      {
+        tool: "Code",
+        action: "execute",
+        args: {
+          code: "const res = await blender.hdBuild('modern desk lamp', { export_format: 'glb', preview: true }); return { quality: res.quality, export: res.export, blend: res.blend_path };",
+        },
+      },
+    ],
+  },
   blender_product_render: {
     title: "Crear y renderizar un modelo 3D comercial en Blender",
     steps: [

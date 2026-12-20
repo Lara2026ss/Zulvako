@@ -1,4 +1,4 @@
-# Zalvryx Plus v9.8.0
+# Zalvryx Plus v9.9.0
 
 Servidor MCP unificado y modular (**Node.js ESM + `.NET 10` Windows + Remotion 4 + FFmpeg**) que consolida **Zalvryx Host**, **Studio Suite**, **Gateway Remoto OAuth 2.1** y **Plugins ESM de Usuario** sobre 4 pilares diseñados para agentes rápidos, deterministas y de mínimo consumo de tokens:
 
@@ -8,6 +8,11 @@ Servidor MCP unificado y modular (**Node.js ESM + `.NET 10` Windows + Remotion 4
 4. **Motor de Video Estudio (`Video Director`) + Suite 3D/Roblox Modular:** Compilador `TimelineProjectV7` → Remotion 4 (11 primitivas editoriales) + TTS word-sync (`sapi`/`edge-tts`) + caché SHA-256 + `pulse_to_camera` + Auto-Foley + BGM `-14 LUFS`, y dominios Blender/Roblox Studio modulares con auto-detección de Blender (estándar, PATH y Microsoft Store).
 
 ---
+
+## Novedades v9.9.0
+- **Núcleo Node.js 24 acelerado (`dts-generator.mjs`, `plus-kernel.mjs`):** índice invertido precompilado para `search()`, `ensureStudioInit()` perezoso con caché de promesas y deduplicación de `Terminal` (0 duplicados en los 9 Mega-Dominios).
+- **Flight Recorder Universal de Bugs (`src/plus/diagnostics.mjs`, `scripts/audit-actions.mjs`):** buffer circular de las últimas 50 fallas/trazas lentas (redactadas), `trace_id`, `hint`, `closest_actions` y `zod_issues`, accesible vía `Guide.diagnostics`, `debug.trace(id)` y `sys.lastErrors()`. Auditor programático integrado en `npm run audit:all`.
+- **Dominio Blender HD de 5 etapas (`studio/scripts/blender_pro/`, `src/plus/blender-hd.mjs`, `skills/blender-hd-mastery/SKILL.md`):** pipeline `plan` → `blockout` → `refine` → `lookdev` → `auditQuality` (`hdBuild` con auto-reparación, `.glb` y preview 2×2), librería Python 100 % compatible con Blender 5.x (EEVEE, `Principled BSDF` por nombre, sin `use_auto_smooth`) y Quality Gate anti-cajas (`score 0..100`).
 
 ## Novedades v9.8.0
 - **Conexión remota Gemini App (`src/remote/remote-gateway.mjs`, `local-dashboard.mjs`):** detección y propagación de `source: "gemini_app" | "antigravity" | "unknown"` por sesión (`Mcp-Session-Id`), resumen `sessions[]` redactado (cero tokens) y estado `capabilities` (`pulseX`, `yt_dlp`, `blender`, `cdp`) en `/admin/status`.

@@ -462,6 +462,16 @@ export const VM_PREFIX = `(function(__bridgeCall, __hostLog) {
       inspect: (modelPath, opts = {}) => invoke("shortcut", "blender.inspect", "", typeof modelPath === "string" ? { model_path: modelPath, ...(opts || {}) } : (modelPath || {})),
       export: (modelPath, opts = {}) => invoke("shortcut", "blender.export", "", typeof modelPath === "string" ? { model_path: modelPath, ...(opts || {}) } : (modelPath || {})),
       preview: (modelPath, opts = {}) => invoke("shortcut", "blender.preview", "", typeof modelPath === "string" ? { model_path: modelPath, ...(opts || {}) } : (modelPath || {})),
+      plan: (brief, opts = {}) => invoke("shortcut", "blender.plan", "", typeof brief === "string" ? { brief, ...(opts || {}) } : { ...(brief || {}), ...(opts || {}) }),
+      blockout: (spec, opts = {}) => invoke("shortcut", "blender.blockout", "", { spec: spec || {}, ...(opts || {}) }),
+      refine: (modelPath, ops = {}) => invoke("shortcut", "blender.refine", "", { model_path: String(modelPath || ""), ...(ops || {}) }),
+      lookdev: (modelPath, materials = {}, lighting = "studio", opts = {}) => invoke("shortcut", "blender.lookdev", "", { model_path: String(modelPath || ""), materials, lighting, ...(opts || {}) }),
+      auditQuality: (modelPath, opts = {}) => invoke("shortcut", "blender.auditQuality", "", typeof modelPath === "string" ? { model_path: modelPath, ...(opts || {}) } : (modelPath || {})),
+      hdBuild: (spec, opts = {}) => invoke("shortcut", "blender.hdBuild", "", typeof spec === "string" ? { spec, ...(opts || {}) } : { spec: spec || {}, ...(opts || {}) }),
+    };
+    const debug = {
+      diagnostics: (opts = {}) => invoke("shortcut", "debug.diagnostics", "", opts || {}),
+      trace: (traceId) => invoke("shortcut", "debug.trace", "", { trace_id: String(traceId || "") }),
     };
     const help = (query = "", opts = {}) => invoke("shortcut", "help", "", { query: String(query || ""), include_dts: true, ...(opts || {}) });
     const snippets = {
@@ -513,6 +523,7 @@ export const VM_PREFIX = `(function(__bridgeCall, __hostLog) {
       processes: (opts = {}) => invoke("zalvryx", "System", "list_processes", opts || {}),
       clipboard: () => invoke("zalvryx", "System", "get_clipboard", {}),
       env: () => invoke("zalvryx", "System", "get_environment_info", {}),
+      lastErrors: (opts = {}) => invoke("shortcut", "debug.diagnostics", "", { only_errors: true, ...(opts || {}) }),
       services: async (opts = {}) => {
         const filter = typeof opts === "string" ? opts : (opts && (opts.filter || opts.name) || "");
         const safeFilter = String(filter).replace(/'/g, "");
@@ -628,7 +639,7 @@ export const VM_PREFIX = `(function(__bridgeCall, __hostLog) {
     };
     const session = {};
 
-    return async function runUserCode(zalvryx, z, desktop, console, sleep, wait, parallel, mapLimit, retry, session, sh, pulse, video, files, blender, help, snippets, jobs, state, browser, plugins, workspace, docs, web, sys, roblox, audio, music) {
+    return async function runUserCode(zalvryx, z, desktop, console, sleep, wait, parallel, mapLimit, retry, session, sh, pulse, video, files, blender, help, snippets, jobs, state, browser, plugins, workspace, docs, web, sys, roblox, audio, music, debug) {
       "use strict";\n`;
-export const VM_SUFFIX = `\n    }.bind(null, zalvryx, zalvryx, desktop, console, sleep, wait, parallel, mapLimit, retry, session, sh, pulse, video, files, blender, help, snippets, jobs, state, browser, plugins, workspace, docs, web, sys, roblox, audio, music);
+export const VM_SUFFIX = `\n    }.bind(null, zalvryx, zalvryx, desktop, console, sleep, wait, parallel, mapLimit, retry, session, sh, pulse, video, files, blender, help, snippets, jobs, state, browser, plugins, workspace, docs, web, sys, roblox, audio, music, debug);
   })`;

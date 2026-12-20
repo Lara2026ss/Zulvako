@@ -1,5 +1,18 @@
 # Changelog
 
+## [9.9.0] - 2026-12-20
+### Added
+- **Universal Bug Flight Recorder & Structured Diagnostics (`src/plus/diagnostics.mjs`):** ring buffer (last 50 failures and slow traces >= 250 ms, always redacted via `redactData()`), consistent `trace_id` / `error_code` / `hint` / `closest_actions` / `zod_issues`, exposed via `Guide.diagnostics`, `Guide.last_errors`, `debug.diagnostics()`, `debug.trace(id)`, and `sys.lastErrors()`.
+- **Programmatic Action Auditor (`scripts/audit-actions.mjs`):** validates all 9 Mega-Domains (600+ actions) for zero duplicates, zero missing handlers, valid Zod schemas, and zero double prefixes in `.d.ts`; integrated into `npm run audit:all`.
+- **Blender 5.x HD Python Library (`studio/scripts/blender_pro/`):** `bmesh_toolkit.py` (parametric lathe/curve/beveled box builders, smooth shading without deprecated `use_auto_smooth`, Smart UV, exact `Z=0` grounding), `pbr_shaders.py` (13 rich procedural PBR presets with `Noise`/`AO`/`Bump`/`MapRange`, socket lookup by name), `studio_rig.py` (3-point AREA lighting, cyclorama, auto-frame camera, lightweight EEVEE 2×2 contact sheet), and `quality_gate.py` (anti-slop auditor `0..100` catching boxy primitives, flat/missing materials, non-manifold edges, floating geometry, and unrealistic scale).
+- **5-Stage Blender HD Domain (`src/plus/blender-hd.mjs`, `studio/src/domains/blender/blender-hd-domain.mjs`):** `plan` -> `blockout` -> `refine` -> `lookdev` -> `auditQuality` + `hdBuild` (1 automatic self-repair pass + optional `.glb`/`.fbx`/`.obj` export + 2×2 preview), exposed as `blender.*` in Code Mode and `BlenderHD.*` in the catalog.
+- **Dedicated Skill (`skills/blender-hd-mastery/SKILL.md`):** concise, verifiable 5-stage anti-boxy modeling guide.
+- **Tests (`tests/v990-core-blender.test.mjs`):** covers Flight Recorder redaction & `zod_issues`, `audit-actions.mjs`, Blender HD `search()` coverage, and real Blender 5.3.1 E2E (rejects raw cube with `boxy_primitive_detected`, passes HD modern desk lamp with `score >= 80`, `.glb` > 0 bytes, and 2×2 preview).
+
+### Changed
+- **Accelerated Node.js 24 Core (`src/plus/dts-generator.mjs`, `src/plus/plus-kernel.mjs`):** pre-compiled inverted token index in `search()` with zero-allocation `scoreEntry` and promise-cached lazy `ensureStudioInit()`.
+- **Deduplicated `Terminal` Domain (`src/plus/domain-specs.mjs`):** removed 3 duplicate action declarations (`exec_file`, `list_sessions`, `close_session`) already canonical in `host:Shell`, achieving `0` audit issues across all 9 Mega-Domains.
+
 ## [9.8.0] - 2026-12-20
 ### Added
 - **Remote session source tracking (`src/remote/remote-gateway.mjs`, `local-dashboard.mjs`):** detects and tracks `source: "gemini_app" | "antigravity" | "unknown"` per `Mcp-Session-Id`, exposes redacted `sessions[]` summaries (zero tokens) and `capabilities` (`pulseX`, `yt_dlp`, `blender`, `cdp`) in `/admin/status`.

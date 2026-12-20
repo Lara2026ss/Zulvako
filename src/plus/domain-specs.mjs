@@ -28,7 +28,9 @@ export const PLUS_DOMAIN_SPECS = [
       "Terminal, Dev y Workflows unificados (Shell + Dev + Workflows): acciones simples (run, run_bg, job_status, job_stop, run_pipeline, git_inspect, project_check) y avanzadas (PowerShell, CMD, workflows, tareas programadas).",
     hostDomains: ["Shell", "Dev", "Workflows"],
     studioSubdomains: [],
-    simpleActions: Object.keys(SIMPLE_ACTIONS.Terminal),
+    simpleActions: Object.keys(SIMPLE_ACTIONS.Terminal).filter(
+      (a) => a !== "exec_file" && a !== "list_sessions" && a !== "close_session"
+    ),
   },
   {
     name: "System",
@@ -62,6 +64,7 @@ export const PLUS_DOMAIN_SPECS = [
     studioSubdomains: [
       "Blender",
       "BlenderStudio",
+      "BlenderHD",
       "Animation",
       "Facial",
       "Characters",
@@ -119,6 +122,6 @@ export const PLUS_DOMAIN_SPECS = [
       "Guía unificada, buscador de acciones, diagnóstico/auto-reparación (doctor), plugins y recetas listas para usar.",
     hostDomains: [],
     studioSubdomains: [],
-    simpleActions: ["overview", "list_domains", "list_actions", "search", "explain", "doctor", "recipes", "plugins"],
+    simpleActions: ["overview", "list_domains", "list_actions", "search", "explain", "doctor", "recipes", "plugins", "diagnostics"],
   },
 ];

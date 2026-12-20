@@ -1,7 +1,7 @@
 {
   "name": "zalvryx-plus",
-  "version": "9.8.0",
-  "description": "Zalvryx Plus v9.8.0 — Unified Modular MCP Server for Gemini App (Modern Pulse X HUD + 50 SFX Polyphonic Mixer, Modular C#/Node Core, Remote Session Source Tracking, Refined Search Ranking, Hardened PowerShell, yt-dlp, Batch Edits, Chrome/Edge CDP, Blender 5.x Pro, Pure Cloudflare Code Mode).",
+  "version": "9.9.0",
+  "description": "Zalvryx Plus v9.9.0 — Accelerated Node.js 24 Core (Inverted Search Index, Lazy Studio Init, Universal Bug Flight Recorder & Action Auditor) + Superior 5-Stage Blender 5.x HD Pipeline (bmesh/PBR/Studio Rig/Quality Gate) + blender-hd-mastery Skill.",
   "type": "module",
   "main": "server.mjs",
   "bin": {

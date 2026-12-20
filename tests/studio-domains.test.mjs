@@ -29,10 +29,11 @@ function collectDomains(registerFn) {
 
 test("Studio Domains Barrels: preservan catálogo exacto de subdominios y acciones (0 perdidas)", () => {
   const blenderMap = collectDomains(registerBlenderDomains);
-  assert.deepEqual([...blenderMap.keys()], ["Blender", "BlenderStudio", "Pipeline"]);
+  assert.deepEqual([...blenderMap.keys()], ["Blender", "BlenderStudio", "Pipeline", "BlenderHD"]);
   assert.equal(Object.keys(blenderMap.get("Blender").operations).length, 36);
   assert.equal(Object.keys(blenderMap.get("BlenderStudio").operations).length, 21);
   assert.equal(Object.keys(blenderMap.get("Pipeline").operations).length, 11);
+  assert.equal(Object.keys(blenderMap.get("BlenderHD").operations).length, 6);
 
   const coreMap = collectDomains(registerCoreDomains);
   assert.deepEqual([...coreMap.keys()], ["Studio", "Instances", "Properties", "Scripts", "Luau"]);

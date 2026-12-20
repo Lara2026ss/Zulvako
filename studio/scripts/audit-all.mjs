@@ -39,6 +39,9 @@ function run(cmd, args, cwd = ROOT) {
 // 1. Syntax & hygiene
 run(process.execPath, [path.join(ROOT, "studio", "scripts", "check-syntax.mjs")]);
 
+// 1b. Programmatic action & contract auditor (9 Mega-Domains, 0 dupes, 0 missing handlers)
+run(process.execPath, [path.join(ROOT, "scripts", "audit-actions.mjs")]);
+
 // 2. Pulse X .NET 10 publish
 const dotnetBin = resolveDotnet();
 const pulseDir = path.join(ROOT, "services", "pulse-x-service");

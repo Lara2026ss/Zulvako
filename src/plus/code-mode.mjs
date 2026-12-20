@@ -37,6 +37,8 @@ import {
 } from "./file-edit-helpers.mjs";
 import { RiskLevel } from "../../host/src/contracts.mjs";
 import { blenderFromImage, blenderInspect, blenderExport, blenderPreview } from "./blender-pro.mjs";
+import { blenderPlan, blenderBlockout, blenderRefine, blenderLookdev, blenderAuditQuality, blenderHdBuild } from "./blender-hd.mjs";
+import { getDiagnostics, getTraceById } from "./diagnostics.mjs";
 import { SessionStore } from "./session-store.mjs";
 import { workspaceBootstrap, filesReadBatch } from "./workspace-bootstrap.mjs";
 
@@ -490,6 +492,25 @@ export async function runCodeMode(plusKernel, params = {}, ctx = {}) {
           res = await plusKernel._runWithSecurity("Blender", "export", RiskLevel.WRITE, parsedArgs, execCtx?.hostMeta || {}, async () => blenderExport(parsedArgs, execCtx), execCtx);
         } else if (name === "blender.preview") {
           res = await plusKernel._runWithSecurity("Blender", "preview", RiskLevel.READ, parsedArgs, execCtx?.hostMeta || {}, async () => blenderPreview(parsedArgs, execCtx), execCtx);
+        } else if (name === "blender.plan") {
+          res = await plusKernel._runWithSecurity("Blender", "BlenderHD.plan", RiskLevel.READ, parsedArgs, execCtx?.hostMeta || {}, async () => blenderPlan(parsedArgs.brief || parsedArgs.preset || "desk_lamp", parsedArgs), execCtx);
+        } else if (name === "blender.blockout") {
+          res = await plusKernel._runWithSecurity("Blender", "BlenderHD.blockout", RiskLevel.WRITE, parsedArgs, execCtx?.hostMeta || {}, async () => blenderBlockout(parsedArgs.spec || parsedArgs, parsedArgs, execCtx), execCtx);
+        } else if (name === "blender.refine") {
+          res = await plusKernel._runWithSecurity("Blender", "BlenderHD.refine", RiskLevel.WRITE, parsedArgs, execCtx?.hostMeta || {}, async () => blenderRefine(parsedArgs.model_path || parsedArgs.path, parsedArgs, execCtx), execCtx);
+        } else if (name === "blender.lookdev") {
+          res = await plusKernel._runWithSecurity("Blender", "BlenderHD.lookdev", RiskLevel.WRITE, parsedArgs, execCtx?.hostMeta || {}, async () => blenderLookdev(parsedArgs.model_path || parsedArgs.path, parsedArgs.materials, parsedArgs.lighting, parsedArgs, execCtx), execCtx);
+        } else if (name === "blender.auditQuality") {
+          res = await plusKernel._runWithSecurity("Blender", "BlenderHD.audit_quality", RiskLevel.READ, parsedArgs, execCtx?.hostMeta || {}, async () => blenderAuditQuality(parsedArgs.model_path || parsedArgs.path, parsedArgs, execCtx), execCtx);
+        } else if (name === "blender.hdBuild") {
+          res = await plusKernel._runWithSecurity("Blender", "BlenderHD.hd_build", RiskLevel.WRITE, parsedArgs, execCtx?.hostMeta || {}, async () => blenderHdBuild(parsedArgs.spec || parsedArgs, parsedArgs, execCtx), execCtx);
+        } else if (name === "debug.diagnostics") {
+          res = { ok: true, success: true, domain: "Guide", action: "diagnostics", data: getDiagnostics(parsedArgs), error: null };
+        } else if (name === "debug.trace") {
+          const tr = getTraceById(parsedArgs.trace_id || parsedArgs.id);
+          res = tr.ok
+            ? { ok: true, success: true, domain: "Guide", action: "trace", data: tr, error: null }
+            : { ok: false, success: false, domain: "Guide", action: "trace", error: tr.error };
         } else if (name === "help") {
           res = await plusKernel.execute("Code", { action: "search", args: parsedArgs }, execCtx);
         } else if (name === "snippets") {
@@ -499,7 +520,9 @@ export async function runCodeMode(plusKernel, params = {}, ctx = {}) {
             "files.read", "files.write", "files.list", "files.exists", "files.readLines", "files.patch",
             "files.multiPatch", "files.editLines", "files.insertLines", "files.deleteLines", "files.diff",
             "files.grep", "files.tree", "files.outline", "files.readSymbol", "files.checkSyntax", "files.undoLast", "files.removeTempDir",
-            "blender.status", "blender.run", "blender.fromImage", "blender.inspect", "blender.export", "blender.preview", "help", "snippets",
+            "blender.status", "blender.run", "blender.fromImage", "blender.inspect", "blender.export", "blender.preview",
+            "blender.plan", "blender.blockout", "blender.refine", "blender.lookdev", "blender.auditQuality", "blender.hdBuild",
+            "debug.diagnostics", "debug.trace", "help", "snippets",
           ];
           const didYouMean = suggestClosest(name, knownShortcuts);
           throw new Error(`Atajo desconocido: ${name}${didYouMean.length ? ` (quizás: ${didYouMean.join(", ")})` : ""}`);

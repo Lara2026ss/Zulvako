@@ -26,6 +26,7 @@ import {
 import { executeGuide } from "./guide-handler.mjs";
 import { getPluginsDir, loadUserPlugins } from "./plugin-loader.mjs";
 import { evaluateRemotePolicy } from "../remote/remote-policy.mjs";
+import { buildStructuredError, recordFlightEntry } from "./diagnostics.mjs";
 
 const __plusDir = path.dirname(fileURLToPath(import.meta.url));
 const PKG_VERSION = (() => {
@@ -322,7 +323,19 @@ export class PlusKernel {
     });
   }
 
+  async ensureStudioInit() {
+    if (this._studioInited) return;
+    if (!this._studioInitPromise) {
+      this._studioInitPromise = this.studioKernel.init()
+        .then(() => { this._studioInited = true; })
+        .catch((err) => { this._studioBridgeInitError = err.message; })
+        .finally(() => { this._studioInitPromise = null; });
+    }
+    return this._studioInitPromise;
+  }
+
   async _runWithSecurity(domain, action, risk, mergedParams, hostMeta, fn, ctx = {}) {
+    const startedAt = Date.now();
     try {
       if (ctx?.isRemote) {
         const paused = typeof ctx.isPaused === "function" ? ctx.isPaused() : Boolean(ctx.isPaused);
@@ -335,6 +348,7 @@ export class PlusKernel {
           isPaused: paused,
         });
         if (!gate.allowed) {
+          const durationMs = Date.now() - startedAt;
           this.hostEngine.audit.record({
             domain,
             operation: action,
@@ -342,13 +356,17 @@ export class PlusKernel {
             outcome: "remote_blocked",
             details: { action, code: gate.code, policy: gate.policy || null },
           });
-          return {
-            ok: false,
-            success: false,
+          const structured = buildStructuredError({
             domain,
             action,
+            error_code: gate.code,
+            message: gate.message,
+            duration_ms: durationMs,
+            args_preview: mergedParams,
+          });
+          return {
+            ...structured,
             requires_user_confirmation: Boolean(gate.requires_user_confirmation),
-            error: { code: gate.code, message: gate.message },
           };
         }
       }
@@ -363,6 +381,31 @@ export class PlusKernel {
         rememberForSession: Boolean(hostMeta.remember_for_session),
       });
       const res = await fn();
+      const durationMs = Date.now() - startedAt;
+      if (res?.ok === false) {
+        recordFlightEntry({
+          trace_id: res.trace_id || res.error?.trace_id,
+          ok: false,
+          domain,
+          action,
+          error_code: res.error_code || res.error?.code || "EXECUTION_ERROR",
+          message: res.message || res.error?.message || "Action failed",
+          zod_issues: res.zod_issues || res.error?.zod_issues,
+          line: res.line || res.error?.location,
+          hint: res.hint || res.error?.hint,
+          closest_actions: res.closest_actions || res.error?.didYouMean,
+          duration_ms: durationMs,
+          args_preview: mergedParams,
+        });
+      } else if (durationMs >= 250) {
+        recordFlightEntry({
+          ok: true,
+          slow: true,
+          domain,
+          action,
+          duration_ms: durationMs,
+        });
+      }
       this.hostEngine.audit.record({
         domain,
         operation: action,
@@ -372,6 +415,7 @@ export class PlusKernel {
       });
       return res;
     } catch (err) {
+      const durationMs = Date.now() - startedAt;
       this.hostEngine.audit.record({
         domain,
         operation: action,
@@ -380,24 +424,35 @@ export class PlusKernel {
         details: { action, error: err?.message || String(err) },
       });
       if (err?.code) {
-        return createErrorEnvelope({
+        const env = createErrorEnvelope({
           domain,
           operation: action,
           risk,
-          durationMs: 0,
+          durationMs,
           auditId: null,
           code: err.code,
           message: err.safeMessage || err.message || String(err),
           challenge: err.challenge || null,
         });
+        const rec = recordFlightEntry({
+          ok: false,
+          domain,
+          action,
+          error_code: err.code,
+          message: err.safeMessage || err.message || String(err),
+          duration_ms: durationMs,
+          args_preview: mergedParams,
+        });
+        return { ...env, trace_id: rec.trace_id };
       }
-      return {
-        ok: false,
-        success: false,
+      return buildStructuredError({
         domain,
         action,
-        error: { code: err?.code || "SECURITY_OR_EXECUTION_ERROR", message: err?.message || String(err) },
-      };
+        error_code: err?.code || "SECURITY_OR_EXECUTION_ERROR",
+        message: err?.message || String(err),
+        duration_ms: durationMs,
+        args_preview: mergedParams,
+      });
     }
   }
 
@@ -413,12 +468,13 @@ export class PlusKernel {
 
     const spec = this.domains.get(toolName);
     if (!spec) {
-      return {
-        ok: false,
-        success: false,
+      return buildStructuredError({
         domain: toolName,
-        error: { code: "NOT_FOUND", message: `Dominio desconocido '${toolName}'. Usa: ${[...this.domains.keys()].join(", ")}` },
-      };
+        action: String(rawArgs?.action || rawArgs?.operation || "unknown"),
+        error_code: "NOT_FOUND",
+        message: `Dominio desconocido '${toolName}'. Usa: ${[...this.domains.keys()].join(", ")}`,
+        candidateActions: [...this.domains.keys()],
+      });
     }
 
     const { resolvedAction, subtool, mergedParams, hostMeta, studioMeta } = this._extractActionAndParams(rawArgs);
@@ -602,7 +658,7 @@ export class PlusKernel {
       const studioRisk = isReadOnlyStudio ? RiskLevel.READ : RiskLevel.WRITE;
       return this._runWithSecurity(toolName, opString, studioRisk, mergedParams, hostMeta, async () => {
         if (toolName === "RobloxStudio" && !this._studioInited) {
-          await this.init({ lazyRobloxBridge: false });
+          await this.ensureStudioInit();
         }
         const targetMega =
           spec.studioMega ||
@@ -619,15 +675,12 @@ export class PlusKernel {
       }, ctx);
     }
 
-    return {
-      ok: false,
-      success: false,
+    return buildStructuredError({
       domain: toolName,
       action: resolvedAction,
-      error: {
-        code: "NOT_FOUND",
-        message: `Acción '${resolvedAction}' no encontrada en ${toolName}. Usa Guide(action='list_actions', domain='${toolName}') para ver opciones.`,
-      },
-    };
+      error_code: "NOT_FOUND",
+      message: `Acción '${resolvedAction}' no encontrada en ${toolName}. Usa Guide(action='list_actions', domain='${toolName}') para ver opciones.`,
+      candidateActions: this._collectActionsForSpec(spec),
+    });
   }
 }
