@@ -1267,7 +1267,6 @@ internal sealed partial class SkydiveHudWindow : IDisposable
         Environment.GetEnvironmentVariable("ZALVRYX_PULSE_HUD_SOUND"), "off", StringComparison.OrdinalIgnoreCase);
 
     private int _agentCount = 1;
-    private float _agentSep = 0f;
 
     private string _geminiVariant = "gemini";
     private string _renderKey;
