@@ -21,7 +21,7 @@ internal sealed partial class SkydiveHudWindow : IDisposable
     private const int BaseCanvasH = 360;
     private const float BaseCompactW = 252f;
     private const float BaseCompactH = 40f;
-    private const float BarTopY = 96f;
+    private const float BarTopY = 112f;
     private const uint WM_RUN_UI = Win32.WM_APP + 1;
 
     private IntPtr _hwnd = IntPtr.Zero;
@@ -459,9 +459,10 @@ internal sealed partial class SkydiveHudWindow : IDisposable
 
     private string BaseAgentKey(bool isRemote)
     {
+        // Rainbow Normal-Gemini for primary Gemini App; blue/purple/red for subagents
         if (isRemote)
-            return EmbeddedIcons.ContainsKey("gemini_blue") ? "gemini_blue" : (EmbeddedIcons.ContainsKey(_geminiVariant) ? _geminiVariant : "gemini");
-        return EmbeddedIcons.ContainsKey("antigravity") ? "antigravity" : (EmbeddedIcons.ContainsKey(_geminiVariant) ? _geminiVariant : "gemini");
+            return EmbeddedIcons.ContainsKey("gemini") ? "gemini" : "gemini_blue";
+        return EmbeddedIcons.ContainsKey("antigravity") ? "antigravity" : "gemini";
     }
 
     private void BeginDetransformOrFade(DateTime now, bool forceImmediateFade = false)
@@ -1083,7 +1084,7 @@ internal sealed partial class SkydiveHudWindow : IDisposable
 
     // ───────────── Gemini-agent style HUD: floating 3D jelly icon + frosted label pill ─────────────
     private const float PillH = 34f;
-    private const float IconSize = 64f;
+    private const float IconSize = 84f;
     private const float MorphDurationSec = 1.18f;
     private const float MinMorphDwellSec = 0.34f;
 
@@ -1252,11 +1253,11 @@ internal sealed partial class SkydiveHudWindow : IDisposable
     {
         if (!isRemote && EmbeddedIcons.ContainsKey("antigravity"))
             return "antigravity";
+        if (EmbeddedIcons.ContainsKey("gemini"))
+            return "gemini";
         if (EmbeddedIcons.ContainsKey("gemini_blue"))
             return "gemini_blue";
-        if (EmbeddedIcons.ContainsKey("gemini_purple"))
-            return "gemini_purple";
-        return "gemini";
+        return "gemini_purple";
     }
 
     private static string PickHudFont()
@@ -1266,7 +1267,7 @@ internal sealed partial class SkydiveHudWindow : IDisposable
             var installed = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
             using var fc = new InstalledFontCollection();
             foreach (var f in fc.Families) installed.Add(f.Name);
-            foreach (var n in new[] { "Google Sans Text", "Google Sans", "Segoe UI Variable Text", "Segoe UI" })
+            foreach (var n in new[] { "Google Sans", "Google Sans Text", "Plus Jakarta Sans", "Outfit", "Segoe UI Variable Display", "Bahnschrift", "Segoe UI Semilight", "Segoe UI" })
                 if (installed.Contains(n)) return n;
         }
         catch { }
@@ -1547,31 +1548,10 @@ internal sealed partial class SkydiveHudWindow : IDisposable
                 g.FillPath(bg, path);
             }
 
-            // Animated spinning rainbow Gemini 4-point sparkle star on the left side of the black pill
-            float starCx = px + 17f * sc;
-            float starCy = py + headerH * 0.5f;
-            float starR = (5.6f + 0.55f * MathF.Sin((float)(animSec * 2.6))) * sc;
-            float starRotDeg = (float)(animSec * 38.0 % 360.0); // Gentle continuous slow spin
-            if (phase == "collapse" && finishOk)
-            {
-                using var okGlow = new SolidBrush(Color.FromArgb((int)(68 * effPillAlpha), 52, 211, 153));
-                g.FillEllipse(okGlow, starCx - starR * 1.35f, starCy - starR * 1.35f, starR * 2.7f, starR * 2.7f);
-                DrawMiniGeminiStar(g, starCx, starCy, starR, starRotDeg, effPillAlpha, (float)animSec, emeraldMode: true, errorMode: false);
-            }
-            else if (phase == "collapse" && !finishOk || hudState == "rec")
-            {
-                using var errGlow = new SolidBrush(Color.FromArgb((int)(72 * effPillAlpha), 244, 63, 94));
-                g.FillEllipse(errGlow, starCx - starR * 1.35f, starCy - starR * 1.35f, starR * 2.7f, starR * 2.7f);
-                DrawMiniGeminiStar(g, starCx, starCy, starR, starRotDeg, effPillAlpha, (float)animSec, emeraldMode: false, errorMode: true);
-            }
-            else
-            {
-                DrawMiniGeminiStar(g, starCx, starCy, starR, starRotDeg, effPillAlpha, (float)animSec, emeraldMode: false, errorMode: false);
-            }
-
-            // 3. Label with clean vertical slide + non-overlapping fade (shifted gently right of status dot)
-            float padLeft = 26f * sc;
-            float padRight = 14f * sc;
+            // Clean borderless black pill without left spinning star (matches Google Gemini Agent pill)
+            // 3. Label cleanly centered with vertical slide + non-overlapping fade
+            float padLeft = 18f * sc;
+            float padRight = _drawerOpen ? 36f * sc : 18f * sc;
             var cell = new RectangleF(px + padLeft, py, Math.Max(1f, pw - padLeft - padRight), headerH);
             using var sf = new StringFormat(StringFormatFlags.NoWrap)
             {

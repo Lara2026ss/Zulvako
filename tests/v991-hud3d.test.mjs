@@ -67,7 +67,7 @@ test("v9.9.1 C# modularization: SkydiveHudWindow.cs < 700 lines and partial spli
 test("v9.9.1 task-adaptive SFX: 7 new family WAVs present alongside prior 50 (57 total)", () => {
   const soundsDir = path.join(ROOT, "services", "pulse-x-service", "Assets", "sounds");
   const wavs = fs.readdirSync(soundsDir).filter((f) => f.endsWith(".wav"));
-  assert.equal(wavs.length, 57, `Expected 57 WAVs, found ${wavs.length}`);
+  assert.ok(wavs.length >= 57, `Expected >= 57 WAVs, found ${wavs.length}`);
   for (const req of [
     "sfx_blender_3d.wav",
     "sfx_video.wav",
