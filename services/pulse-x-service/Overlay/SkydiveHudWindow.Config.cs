@@ -67,8 +67,9 @@ internal sealed partial class SkydiveHudWindow
         return PulseConfigManager.ToJsonDto(cfg);
     }
 
-    private static bool IsHudAllowedNow()
+    private bool IsHudAllowedNow()
     {
+        if (_permanentlyDismissed) return false;
         var cfg = PulseConfigManager.Load();
         return cfg.PulseXEnabled && cfg.HudEnabled;
     }

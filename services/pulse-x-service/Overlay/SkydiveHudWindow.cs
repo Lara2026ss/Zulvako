@@ -22,7 +22,7 @@ internal sealed partial class SkydiveHudWindow : IDisposable
     private const int BaseCanvasH = 360;
     private const float BaseCompactW = 252f;
     private const float BaseCompactH = 40f;
-    private const float BarTopY = 108f;
+    private const float BarTopY = 90f;
     private const uint WM_RUN_UI = Win32.WM_APP + 1;
 
     private IntPtr _hwnd = IntPtr.Zero;
@@ -62,6 +62,7 @@ internal sealed partial class SkydiveHudWindow : IDisposable
     private readonly List<HudStepEntry> _remoteActivityLog = new();
     private readonly List<HudStepEntry> _localThoughtLog = new();
     private string _currentThought = "";
+    private volatile bool _permanentlyDismissed;
     private bool _drawerOpen;
     private float _drawerAnim = 0f; // 0 = closed, 1 = open (smooth open/close animation)
     private bool _clickThrough = true;
@@ -247,10 +248,7 @@ internal sealed partial class SkydiveHudWindow : IDisposable
                     else if (inCloseBtn)
                     {
                         _lastIconClickUtc = now;
-                        _drawerOpen = false;
-                        _springUtc = now;
-                        _springImpulse = 0.18f;
-                        PlayHudSound("drawer_close", 0.48f);
+                        DismissPermanentlyUntilRestart();
                     }
                     else if (hitSlot >= 0)
                     {
@@ -1041,20 +1039,34 @@ internal sealed partial class SkydiveHudWindow : IDisposable
             _jellyScaleV += accel * dt;
             _jellyScale = Math.Clamp(_jellyScale + _jellyScaleV * dt, 0.72f, 1.24f);
 
+            // Global ESC kill-switch: permanently dismisses Pulse X visual until server/Pulse X restarts
+            if (_phase != "idle" && !_permanentlyDismissed && ZalvryxPulseX.Safety.EscKillSwitch.IsEscapePressed())
+            {
+                DismissPermanentlyUntilRestart();
+                return;
+            }
+            if (_permanentlyDismissed)
+            {
+                _animTimer?.Stop();
+                SetHighResTimer(false);
+                if (_hwnd != IntPtr.Zero) Win32.ShowWindow(_hwnd, 0);
+                return;
+            }
+
             // Interactive cursor proximity tilt + dynamic non-passthrough hit-testing (never steals focus)
             float targetYaw = 0f, targetPitch = 0f, targetMagX = 0f, targetMagY = 0f;
             if (_phase != "idle" && _phase != "fadeout" && Win32.GetCursorPos(out var curPt))
             {
                 float iconCenterScreenX = _originX + (BaseCanvasW * 0.5f) * _dpiScale;
-                float iconCenterScreenY = _originY + 54f * _dpiScale;
+                float iconCenterScreenY = _originY + 46f * _dpiScale;
                 float dx = (curPt.X - iconCenterScreenX) / Math.Max(0.5f, _dpiScale);
                 float dy = (curPt.Y - iconCenterScreenY) / Math.Max(0.5f, _dpiScale);
                 float dist = MathF.Sqrt(dx * dx + dy * dy);
                 float localX = (curPt.X - _originX) / Math.Max(0.5f, _dpiScale);
                 float localY = (curPt.Y - _originY) / Math.Max(0.5f, _dpiScale);
                 bool inPill = _lastPillBounds.Width > 1f && _lastPillBounds.Contains(localX, localY);
-                _hoverSlotIdx = HitTestSlotIndex(localX, localY, 54f);
-                bool overInteractive = _hoverSlotIdx >= 0 || IsPointOverAnySlotIcon(localX, localY, 54f) || inPill;
+                _hoverSlotIdx = HitTestSlotIndex(localX, localY, 42f);
+                bool overInteractive = _hoverSlotIdx >= 0 || IsPointOverAnySlotIcon(localX, localY, 42f) || inPill;
                 SetClickThrough(!overInteractive);
                 const float magRadius = 185f;
                 if (dist < magRadius)
@@ -1286,7 +1298,31 @@ internal sealed partial class SkydiveHudWindow : IDisposable
 
     // ───────────── Gemini-agent style HUD: floating 3D jelly icon + frosted label pill ─────────────
     private const float PillH = 44f;
-    private const float IconSize = 96f;
+    private void DismissPermanentlyUntilRestart()
+    {
+        _permanentlyDismissed = true;
+        PlayHudSound("drawer_close", 0.44f);
+        lock (_stateLock)
+        {
+            _liveActive = false;
+            _recordingActive = false;
+            _drawerOpen = false;
+            _drawerAnim = 0f;
+            _phase = "idle";
+            _lifecycle = HudLifecycleState.Hidden;
+            _curAlpha = 0f;
+            _lastPillBounds = RectangleF.Empty;
+            _lastCloseBtnBounds = RectangleF.Empty;
+            ResetMultiAgentSlots();
+        }
+        HudAudioMixer.StopLoop();
+        _animTimer?.Stop();
+        SetHighResTimer(false);
+        SetClickThrough(true);
+        if (_hwnd != IntPtr.Zero) Win32.ShowWindow(_hwnd, 0);
+    }
+
+    private const float IconSize = 72f;
     private const float MorphDurationSec = 0.72f;
     private const float MinMorphDwellSec = 0.22f;
 
@@ -1927,10 +1963,10 @@ internal sealed partial class SkydiveHudWindow : IDisposable
             bool morphing = _morphFrom != null && morphT < MorphDurationSec;
 
             // 1. Floating icon(s): silky gelatinous split & merge (up to 4 in front; >4 switches to compact mini-Gemini mode!)
-            float floatY = 2.8f * MathF.Sin((float)_bobAngle);
-            float floatX = 1.2f * MathF.Sin((float)_bobHalfAngle);
+            float floatY = 2.4f * MathF.Sin((float)_bobAngle);
+            float floatX = 1.1f * MathF.Sin((float)_bobHalfAngle);
             float cx = BaseCanvasW / 2f + _magX + floatX;
-            float cy = 58f + floatY + _bounceY + _magY;
+            float cy = 48f + floatY + _bounceY + _magY;
             var activeSlots = GetOrderedActiveSlots(now);
             bool compactMiniMode = IsCompactSwarmMode();
             StepMultiAgentPhysics(activeSlots, _lastFrameDt);

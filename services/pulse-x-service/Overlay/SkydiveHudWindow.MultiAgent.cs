@@ -218,7 +218,7 @@ internal sealed partial class SkydiveHudWindow
         }
 
         float baseX = BaseCanvasW * 0.5f + _magX;
-        float baseY = 58f + _magY;
+        float baseY = 48f + _magY;
         var ordered = new List<AgentSlot>(_slots.Values);
         ordered.Sort((a, b) => a.CreatedUtc.CompareTo(b.CreatedUtc));
         var live = new List<AgentSlot>(4);
@@ -244,7 +244,7 @@ internal sealed partial class SkydiveHudWindow
     private bool IsPointOverAnySlotIcon(float localX, float localY, float radius = 50f)
     {
         float baseX = BaseCanvasW * 0.5f + _magX;
-        float baseY = 58f + _magY;
+        float baseY = 48f + _magY;
         if (_slots.Count >= 2)
         {
             foreach (var kv in _slots)
@@ -469,8 +469,8 @@ internal sealed partial class SkydiveHudWindow
         if (_barSplitAnim > 0.992f && targetBarSplit == 1f) _barSplitAnim = 1f;
 
         float spacing = compactMiniMode
-            ? 56f
-            : frontLive == 2 ? 58f : (frontLive == 3 ? 72f : 68f);
+            ? 46f
+            : frontLive == 2 ? 48f : (frontLive == 3 ? 58f : 56f);
         float startOff = frontLive >= 2 ? -spacing * (frontLive - 1) * 0.5f : 0f;
         float targetLiveScale = compactMiniMode
             ? 0.62f
