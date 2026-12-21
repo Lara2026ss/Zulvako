@@ -21,7 +21,7 @@ internal sealed partial class SkydiveHudWindow : IDisposable
     private const int BaseCanvasH = 360;
     private const float BaseCompactW = 252f;
     private const float BaseCompactH = 40f;
-    private const float BarTopY = 112f;
+    private const float BarTopY = 104f;
     private const uint WM_RUN_UI = Win32.WM_APP + 1;
 
     private IntPtr _hwnd = IntPtr.Zero;
@@ -1083,7 +1083,7 @@ internal sealed partial class SkydiveHudWindow : IDisposable
     }
 
     // ───────────── Gemini-agent style HUD: floating 3D jelly icon + frosted label pill ─────────────
-    private const float PillH = 34f;
+    private const float PillH = 44f;
     private const float IconSize = 84f;
     private const float MorphDurationSec = 1.18f;
     private const float MinMorphDwellSec = 0.34f;
@@ -1267,7 +1267,7 @@ internal sealed partial class SkydiveHudWindow : IDisposable
             var installed = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
             using var fc = new InstalledFontCollection();
             foreach (var f in fc.Families) installed.Add(f.Name);
-            foreach (var n in new[] { "Google Sans", "Google Sans Text", "Plus Jakarta Sans", "Outfit", "Segoe UI Variable Display", "Bahnschrift", "Segoe UI Semilight", "Segoe UI" })
+            foreach (var n in new[] { "Outfit Light", "Plus Jakarta Sans Light", "Google Sans", "Outfit", "Inter Light", "Plus Jakarta Sans", "Segoe UI Light", "Segoe UI" })
                 if (installed.Contains(n)) return n;
         }
         catch { }
@@ -1484,8 +1484,8 @@ internal sealed partial class SkydiveHudWindow : IDisposable
             int maxRows = _drawerOpen ? 7 : 3;
             int shownSteps = showStepsList ? Math.Min(maxRows, effectiveSteps.Count) : 0;
 
-            using var measureFont = new Font(HudFontFamily, 10.4f, FontStyle.Regular, GraphicsUnit.Point);
-            using var stepFont = new Font(HudFontFamily, 8.6f, FontStyle.Regular, GraphicsUnit.Point);
+            using var measureFont = new Font(HudFontFamily, 11.4f, FontStyle.Regular, GraphicsUnit.Point);
+            using var stepFont = new Font(HudFontFamily, 9.0f, FontStyle.Regular, GraphicsUnit.Point);
             float curTextW = g.MeasureString(_lblCur, measureFont).Width;
             float prevTextW = string.IsNullOrEmpty(_lblPrev) ? curTextW : g.MeasureString(_lblPrev, measureFont).Width;
             float shownTextW = lblAge < 0.28 ? Math.Max(curTextW, prevTextW) : curTextW;
@@ -1531,21 +1531,80 @@ internal sealed partial class SkydiveHudWindow : IDisposable
             _lastCloseBtnBounds = _drawerOpen
                 ? new RectangleF(px + pw - 30f * sc, py + 7f * sc, 22f * sc, 22f * sc)
                 : RectangleF.Empty;
-            float cornerR = shownSteps > 0 ? Math.Min(18f * sc, ph * 0.42f) : ph / 2f;
-            float scaledFontPt = Math.Clamp(10.4f * sc, 6.0f, 12.0f);
+            float cornerR = shownSteps > 0 ? Math.Min(22f * sc, ph * 0.44f) : ph / 2f;
+            float scaledFontPt = Math.Clamp(11.4f * sc, 6.5f, 13.0f);
             using var font = new Font(HudFontFamily, scaledFontPt, FontStyle.Regular, GraphicsUnit.Point);
 
-            // Whisper-soft ambient drop shadow only (zero outlines or borders inside/outside)
+            // Soft ambient drop shadow
             for (int i = 3; i >= 1; i--)
             {
                 using var sp = RoundedRect(px - i * 1.4f, py + i * 2.4f, pw + i * 2.8f, ph + i * 1.2f, cornerR + i * 1.4f);
-                using var sb = new SolidBrush(Color.FromArgb((int)(14 * effPillAlpha), 0, 0, 0));
+                using var sb = new SolidBrush(Color.FromArgb((int)(16 * effPillAlpha), 0, 0, 0));
                 g.FillPath(sb, sp);
             }
+            // Google Gemini Agent charcoal frosted-glass capsule (#222428 -> #16171A)
             using (var path = RoundedRect(px, py, pw, ph, cornerR))
-            using (var bg = new SolidBrush(Color.FromArgb((int)(252 * effPillAlpha), 0, 0, 0)))
             {
-                g.FillPath(bg, path);
+                using (var bg = new LinearGradientBrush(
+                    new RectangleF(px, py, Math.Max(2f, pw), Math.Max(2f, ph)),
+                    Color.FromArgb((int)(236 * effPillAlpha), 34, 36, 40),
+                    Color.FromArgb((int)(242 * effPillAlpha), 21, 22, 26),
+                    LinearGradientMode.Vertical))
+                {
+                    g.FillPath(bg, path);
+                }
+
+                // Subtle 1px translucent glass rim around the pill
+                using (var rimPen = new Pen(Color.FromArgb((int)(38 * effPillAlpha), 255, 255, 255), 1.1f * sc))
+                {
+                    g.DrawPath(rimPen, path);
+                }
+
+                // Signature Google Gemini top-edge light reflection directly beneath the floating icon
+                var prevClip = g.Clip;
+                g.SetClip(path, CombineMode.Intersect);
+                float glowW = Math.Min(pw * 0.72f, 150f * sc);
+                float glowX = px + (pw - glowW) * 0.5f;
+                var accentCol = HudLayoutEngine.GetAccentColor(_renderKey);
+                using (var topGlow = new PathGradientBrush(new[]
+                {
+                    new PointF(glowX, py - 2f),
+                    new PointF(glowX + glowW, py - 2f),
+                    new PointF(glowX + glowW * 0.82f, py + 18f * sc),
+                    new PointF(glowX + glowW * 0.18f, py + 18f * sc),
+                }))
+                {
+                    topGlow.CenterPoint = new PointF(px + pw * 0.5f, py);
+                    topGlow.CenterColor = Color.FromArgb((int)(82 * effPillAlpha), accentCol.R, accentCol.G, accentCol.B);
+                    topGlow.SurroundColors = new[]
+                    {
+                        Color.FromArgb(0, accentCol.R, accentCol.G, accentCol.B),
+                        Color.FromArgb(0, accentCol.R, accentCol.G, accentCol.B),
+                        Color.FromArgb(0, accentCol.R, accentCol.G, accentCol.B),
+                        Color.FromArgb(0, accentCol.R, accentCol.G, accentCol.B),
+                    };
+                    g.FillRectangle(topGlow, glowX, py, glowW, 18f * sc);
+                }
+                using (var edgeSpec = new LinearGradientBrush(
+                    new RectangleF(glowX, py, Math.Max(4f, glowW), 2.5f * sc),
+                    Color.Transparent, Color.Transparent, LinearGradientMode.Horizontal))
+                {
+                    edgeSpec.InterpolationColors = new ColorBlend
+                    {
+                        Positions = new[] { 0f, 0.35f, 0.5f, 0.65f, 1f },
+                        Colors = new[]
+                        {
+                            Color.FromArgb(0, 255, 255, 255),
+                            Color.FromArgb((int)(115 * effPillAlpha), accentCol.R, accentCol.G, accentCol.B),
+                            Color.FromArgb((int)(185 * effPillAlpha), 255, 255, 255),
+                            Color.FromArgb((int)(115 * effPillAlpha), accentCol.R, accentCol.G, accentCol.B),
+                            Color.FromArgb(0, 255, 255, 255),
+                        }
+                    };
+                    using var specPen = new Pen(edgeSpec, 1.35f * sc);
+                    g.DrawLine(specPen, glowX, py + 0.6f * sc, glowX + glowW, py + 0.6f * sc);
+                }
+                g.Clip = prevClip;
             }
 
             // Clean borderless black pill without left spinning star (matches Google Gemini Agent pill)
