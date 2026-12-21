@@ -10,9 +10,12 @@ internal static class Win32
 {
     public const uint PW_RENDERFULLCONTENT = 0x00000002;
     public const uint WM_CLOSE = 0x0010;
+    public const uint WM_SETCURSOR = 0x0020;
     public const uint WM_MOUSEACTIVATE = 0x0021;
     public const int MA_NOACTIVATE = 3;
     public const int GWL_EXSTYLE = -20;
+    public const int IDC_ARROW = 32512;
+    public const int IDC_HAND = 32649;
     public const uint WM_MOUSEMOVE = 0x0200;
     public const uint WM_LBUTTONDOWN = 0x0201;
     public const uint WM_LBUTTONUP = 0x0202;
@@ -305,4 +308,10 @@ internal static class Win32
 
     [DllImport("user32.dll", SetLastError = true)]
     public static extern int SetWindowLong(IntPtr hWnd, int nIndex, int dwNewLong);
+
+    [DllImport("user32.dll", SetLastError = true)]
+    public static extern IntPtr LoadCursor(IntPtr hInstance, IntPtr lpCursorName);
+
+    [DllImport("user32.dll", SetLastError = true)]
+    public static extern IntPtr SetCursor(IntPtr hCursor);
 }

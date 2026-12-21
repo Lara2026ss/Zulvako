@@ -10,7 +10,7 @@
  */
 
 export function getAgentBaseIcon(isRemote = false) {
-  return isRemote ? "gemini_blue" : "antigravity";
+  return isRemote ? "gemini" : "antigravity";
 }
 
 function normalizeForDetect(text) {
@@ -258,10 +258,10 @@ export function detectHudForToolCall({ name = "", args = {}, isRemote = false } 
       if (/\.(?:pptx?|ppt)(?:$|[^a-z0-9])/i.test(codeHint) || /\.(?:pptx?|ppt)(?:$|[^a-z0-9])/i.test(pathHint)) {
         return { icon: "slides", label: "Editando presentación..." };
       }
-      const isReadOnly = /\bfiles\.(diff|grep|outline|readSymbol|checkSyntax)\b/.test(codeHint);
-      return { icon: "pencil", label: isReadOnly ? "Revisando código..." : "Editando código..." };
+      const isReadOnly = /\bfiles\.(diff|grep|outline|readSymbol|checkSyntax)\b/.test(codeHint) && !/\bfiles\.(patch|multiPatch|applyAndCheck|findAndReplaceBatch|editLines|insertLines|deleteLines|write|undoLast)\b/.test(codeHint);
+      return { icon: isReadOnly ? (isRemote ? "gemini" : "pencil") : "pencil", label: isReadOnly ? "Leyendo código..." : "Editando código..." };
     }
-    if (/\b(files\.(read|readLines|list|exists|tree)|quick_read|list_dir)\b/.test(codeHint)) {
+    if (/\b(files\.(read|readLines|readBatch|list|exists|tree)|quick_read|list_dir)\b/.test(codeHint)) {
       if (DOC_EXT_RE.test(codeHint) || DOC_EXT_RE.test(pathHint)) {
         return { icon: "docs", label: "Leyendo documento..." };
       }
@@ -269,7 +269,7 @@ export function detectHudForToolCall({ name = "", args = {}, isRemote = false } 
         return { icon: "sheets", label: "Leyendo hoja..." };
       }
       if (CODE_EXT_RE.test(codeHint) || CODE_EXT_RE.test(pathHint)) {
-        return { icon: "pencil", label: "Revisando código..." };
+        return { icon: isRemote ? "gemini" : "pencil", label: "Leyendo código..." };
       }
       return { icon: "files", label: "Gestionando archivos..." };
     }
@@ -294,11 +294,11 @@ export function detectHudForToolCall({ name = "", args = {}, isRemote = false } 
       }
       return { icon: "pencil", label: "Editando código..." };
     }
-    if (/\b(files\.(read|readLines|list|grep|diff|exists)|quick_read|list_dir)\b/.test(codeHint)) {
+    if (/\b(files\.(read|readLines|readBatch|list|grep|diff|exists)|quick_read|list_dir)\b/.test(codeHint)) {
       if (DOC_EXT_RE.test(codeHint) || DOC_EXT_RE.test(pathHint)) {
         return { icon: "docs", label: "Leyendo documento..." };
       }
-      return { icon: "pencil", label: "Revisando código..." };
+      return { icon: isRemote ? "gemini" : "pencil", label: "Leyendo código..." };
     }
     if (isCodeEditSignal(codeHint) && /\b(edit|editar|modificar|patch|script|codigo|refactor)\b/i.test(codeHint)) {
       return { icon: "pencil", label: "Editando código..." };

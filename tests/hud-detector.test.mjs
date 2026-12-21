@@ -36,9 +36,9 @@ test("Assets inventory: exact embedded icons (.png) and sounds (.wav) counts", (
 
 test("hud-icon-detector priority table (18 cases: code vs docs vs git vs terminal vs browser vs vision vs remote/local)", () => {
   const cases = [
-    // Base icons (local = antigravity, remote = gemini_blue)
+    // Base icons (local = antigravity, remote = gemini rainbow)
     ["base local", () => getAgentBaseIcon(false), "antigravity"],
-    ["base remote", () => getAgentBaseIcon(true), "gemini_blue"],
+    ["base remote", () => getAgentBaseIcon(true), "gemini"],
     // Code editing must map to pencil (never docs/github/terminal)
     ["patch .mjs", () => detectHudForToolCall({ name: "execute", args: { code: "await files.patch('src/app.mjs', 'a', 'b')" }, isRemote: false }).icon, "pencil"],
     ["editLines .cs", () => detectHudForToolCall({ name: "execute", args: { code: "await files.editLines('Foo.cs', [])" }, isRemote: true }).icon, "pencil"],
