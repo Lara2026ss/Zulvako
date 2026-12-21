@@ -571,11 +571,11 @@ export class RemoteGateway {
           this._notifyHud("standby", "", {
             isRemote: true,
             source: reqSource || "gemini_app",
-            icon: "gemini_blue",
-            ttlMs: 18000,
+            icon: "gemini",
+            ttlMs: 8000,
             pillHidden: true,
             stayStandby: true,
-            standbyMs: 12000,
+            standbyMs: 8000,
             ensureRunning: true,
           }).catch(() => {});
           return;

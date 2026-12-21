@@ -230,25 +230,20 @@ internal static class Jelly3DRenderer
                         float nz = Math.Max(0.05f, nZ2);
                         Normalize3(ref nx, ref ny, ref nz);
 
-                        // Subtle glass refraction offsets internal artwork sampling near curved edges
-                        float refract = (1f - depthNorm * 0.7f) * 2.1f;
-                        float rfx = Math.Clamp(fx - nx * refract, 0f, FieldSz - 1f);
-                        float rfy = Math.Clamp(fy - ny * refract, 0f, FieldSz - 1f);
-
-                        // Blend true colors from A and B (smoothly transitioning into the target object's exact color!)
+                        // Sample original icon artwork cleanly (no artificial glass refraction or crystal coat)
                         float baseR, baseG, baseB;
                         if (isMorphing)
                         {
-                            float wCol = Math.Clamp(colBaseT + 0.10f * (lx - ly) * midEnv, 0f, 1f);
-                            float rA = SampleBilinear(fieldFrom.DetailR, rfx, rfy);
-                            float gA = SampleBilinear(fieldFrom.DetailG, rfx, rfy);
-                            float bA = SampleBilinear(fieldFrom.DetailB, rfx, rfy);
-                            float rB = SampleBilinear(fieldTo.DetailR, rfx, rfy);
-                            float gB = SampleBilinear(fieldTo.DetailG, rfx, rfy);
-                            float bB = SampleBilinear(fieldTo.DetailB, rfx, rfy);
+                            float wCol = Math.Clamp(colBaseT + 0.08f * (lx - ly) * midEnv, 0f, 1f);
+                            float rA = SampleBilinear(fieldFrom.DetailR, fx, fy);
+                            float gA = SampleBilinear(fieldFrom.DetailG, fx, fy);
+                            float bA = SampleBilinear(fieldFrom.DetailB, fx, fy);
+                            float rB = SampleBilinear(fieldTo.DetailR, fx, fy);
+                            float gB = SampleBilinear(fieldTo.DetailG, fx, fy);
+                            float bB = SampleBilinear(fieldTo.DetailB, fx, fy);
 
-                            // Smooth bleed fallback where morphing silhouette bulges outside original detail
-                            float fillMix = midEnvSq * 0.48f;
+                            // Smooth bleed fallback where morphing silhouette bridges between A and B
+                            float fillMix = midEnvSq * 0.45f;
                             float brA = SampleBilinear(fieldFrom.R, fx, fy);
                             float bgA = SampleBilinear(fieldFrom.G, fx, fy);
                             float bbA = SampleBilinear(fieldFrom.B, fx, fy);
@@ -266,21 +261,13 @@ internal static class Jelly3DRenderer
                             baseR = rA + (rB - rA) * wCol;
                             baseG = gA + (gB - gA) * wCol;
                             baseB = bA + (bB - bA) * wCol;
-
-                            // Clean Gemini blue -> indigo -> soft violet rim glow during mid-morph (no weird rainbow tint)
-                            float gemRim = midEnv * MathF.Pow(1f - depthNorm, 1.8f) * 0.28f;
-                            float gBlend = 0.5f + 0.5f * MathF.Sin((lx - ly) * 1.8f + animSec * 2.4f);
-                            baseR += gemRim * (0.26f + 0.28f * gBlend); // #4285F4 -> #8B5CF6
-                            baseG += gemRim * (0.52f - 0.16f * gBlend);
-                            baseB += gemRim * 0.96f;
                         }
                         else
                         {
-                            baseR = SampleBilinear(fieldTo.DetailR, rfx, rfy);
-                            baseG = SampleBilinear(fieldTo.DetailG, rfx, rfy);
-                            baseB = SampleBilinear(fieldTo.DetailB, rfx, rfy);
-                            // If refracted pixel sits slightly outside original alpha, blend smooth bleed
-                            float detA = SampleBilinear(fieldTo.A, rfx, rfy);
+                            baseR = SampleBilinear(fieldTo.DetailR, fx, fy);
+                            baseG = SampleBilinear(fieldTo.DetailG, fx, fy);
+                            baseB = SampleBilinear(fieldTo.DetailB, fx, fy);
+                            float detA = SampleBilinear(fieldTo.A, fx, fy);
                             if (detA < 0.85f)
                             {
                                 float bl = 1f - detA;
@@ -290,32 +277,14 @@ internal static class Jelly3DRenderer
                             }
                         }
 
-                        // Boost vibrancy slightly for rich HD Gemini glass aesthetic
-                        float luma = 0.299f * baseR + 0.587f * baseG + 0.114f * baseB;
-                        const float satBoost = 1.14f;
-                        baseR = Math.Clamp(luma + (baseR - luma) * satBoost, 0f, 1f);
-                        baseG = Math.Clamp(luma + (baseG - luma) * satBoost, 0f, 1f);
-                        baseB = Math.Clamp(luma + (baseB - luma) * satBoost, 0f, 1f);
+                        // Preserve original artwork colors faithfully (no synthetic glass specular or crystal Fresnel)
+                        float colR = baseR;
+                        float colG = baseG;
+                        float colB = baseB;
 
-                        // Blender-style 3D shading: Diffuse + Subsurface core + Dual Softbox Specular + Fresnel Rim
-                        float diff1 = Math.Max(0f, nx * lx1 + ny * ly1 + nz * lz1);
-                        float diff2 = Math.Max(0f, nx * lx2 + ny * ly2 + nz * lz2);
-                        float ndh1 = Math.Max(0f, nx * hx1 + ny * hy1 + nz * hz1);
-                        float ndh2 = Math.Max(0f, nx * hx2 + ny * hy2 + nz * hz2);
-                        float fresnel = MathF.Pow(Math.Clamp(1f - nz, 0f, 1f), 2.5f);
-
-                        float spec1 = MathF.Pow(ndh1, 26f) * 0.72f + MathF.Pow(ndh1, 6f) * 0.14f;
-                        float spec2 = MathF.Pow(ndh2, 18f) * 0.28f;
-                        float sss = (0.28f + 0.26f * depthNorm) * (0.75f + 0.25f * MathF.Sin(animSec * 1.9f));
-
-                        float lighting = 0.58f + 0.44f * diff1 + 0.16f * diff2 + sss * 0.22f;
-                        float colR = baseR * lighting + spec1 * 1.00f + spec2 * 0.72f + fresnel * (0.34f + baseR * 0.35f);
-                        float colG = baseG * lighting + spec1 * 0.99f + spec2 * 0.86f + fresnel * (0.38f + baseG * 0.35f);
-                        float colB = baseB * lighting + spec1 * 1.00f + spec2 * 1.00f + fresnel * (0.48f + baseB * 0.35f);
-
-                        // Soft volumetric edge glow inside anti-aliased boundary
+                        // Soft anti-aliased silhouette coverage
                         float cov = edgeAA * alpha;
-                        // Composite 3D icon over soft drop shadow
+                        // Composite clean icon over subtle drop shadow
                         float invCov = 1f - cov;
                         outR = Math.Clamp(colR, 0f, 1f) * cov + outR * invCov;
                         outG = Math.Clamp(colG, 0f, 1f) * cov + outG * invCov;
