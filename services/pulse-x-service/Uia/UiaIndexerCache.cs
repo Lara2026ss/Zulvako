@@ -3,6 +3,7 @@ using System.Collections.Concurrent;
 using System.Collections.Generic;
 using System.Diagnostics;
 using System.Globalization;
+using System.Runtime.InteropServices;
 using System.Text;
 using System.Text.Json.Nodes;
 using System.Threading;
@@ -209,22 +210,61 @@ internal static class UiaIndexerCache
         return Win32.GetForegroundWindow();
     }
 
-    private static (string winTitle, List<CachedSnapItem> items) WalkWithWatchdog(IntPtr hwnd, int maxItems, int watchdogMs = 2500)
+    private const int UiaConnectTimeoutMs = 2000;
+    private const int UiaTransactionTimeoutMs = 5000;
+    private static readonly HashSet<string> ExcludedProcessNames = new(StringComparer.OrdinalIgnoreCase)
     {
+        "csrss", "dwm", "smss", "wininit", "services", "lsass", "audiodg", "fontdrvhost", "LockApp"
+    };
+
+    private static bool IsExcludedProcess(IntPtr hwnd)
+    {
+        try
+        {
+            Win32.GetWindowThreadProcessId(hwnd, out uint pid);
+            if (pid == 0) return true;
+            using var p = Process.GetProcessById((int)pid);
+            return ExcludedProcessNames.Contains(p.ProcessName);
+        }
+        catch { return false; }
+    }
+
+    private static void ReleaseComReverse(List<object> comObjects)
+    {
+        if (comObjects == null) return;
+        for (int i = comObjects.Count - 1; i >= 0; i--)
+        {
+            try
+            {
+                if (comObjects[i] != null && Marshal.IsComObject(comObjects[i]))
+                    Marshal.FinalReleaseComObject(comObjects[i]);
+            }
+            catch { }
+        }
+    }
+
+    private static (string winTitle, List<CachedSnapItem> items) WalkWithWatchdog(IntPtr hwnd, int maxItems, int watchdogMs = UiaTransactionTimeoutMs)
+    {
+        if (hwnd == IntPtr.Zero || IsExcludedProcess(hwnd)) return ("", new List<CachedSnapItem>());
         using var cts = new CancellationTokenSource(watchdogMs);
         var ct = cts.Token;
         var task = Task.Run(() =>
         {
             var items = new List<CachedSnapItem>();
             string winTitle = "";
+            var comToRelease = new List<object>();
             try
             {
                 if (ct.IsCancellationRequested) return (winTitle, items);
+                using var connectCts = CancellationTokenSource.CreateLinkedTokenSource(ct);
+                connectCts.CancelAfter(UiaConnectTimeoutMs);
                 var root = SWA.AutomationElement.FromHandle(hwnd);
                 if (root != null)
                 {
+                    comToRelease.Add(root);
                     winTitle = root.Current.Name ?? "";
                     var all = root.FindAll(SWA.TreeScope.Descendants, InteractiveCondition);
+                    if (all != null) comToRelease.Add(all);
                     int refIdx = 0;
                     foreach (SWA.AutomationElement el in all)
                     {
@@ -239,7 +279,10 @@ internal static class UiaIndexerCache
                             string tp = (c.ControlType?.ProgrammaticName ?? "").Replace("ControlType.", "");
                             string val = "";
                             if (el.TryGetCurrentPattern(SWA.ValuePattern.Pattern, out object vpObj) && vpObj is SWA.ValuePattern vp)
+                            {
+                                comToRelease.Add(vpObj);
                                 val = vp.Current.Value ?? "";
+                            }
                             if (string.IsNullOrEmpty(nm) && string.IsNullOrEmpty(aid) && string.IsNullOrEmpty(val)) continue;
 
                             items.Add(new CachedSnapItem
@@ -265,6 +308,10 @@ internal static class UiaIndexerCache
                 }
             }
             catch { }
+            finally
+            {
+                ReleaseComReverse(comToRelease);
+            }
             return (winTitle, items);
         }, ct);
 
