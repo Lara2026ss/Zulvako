@@ -26,9 +26,9 @@ internal static class AntigravityActivityWatcher
     private static double _idleTimeoutSec = 60.0;
     private static bool _isShowing;
 
-    public static void Start(CancellationToken ct, Func<bool> shouldSkip, Action<string, string, string> onState)
+    public static void Start(CancellationToken ct, Func<bool> shouldSkip, Action<string, string, string, int> onState)
     {
-        string mode = (Environment.GetEnvironmentVariable("ZALVRYX_AGY_WATCHER") ?? "off").Trim().ToLowerInvariant();
+        string mode = (Environment.GetEnvironmentVariable("ZALVRYX_AGY_WATCHER") ?? "auto").Trim().ToLowerInvariant();
         string hudEnv = (Environment.GetEnvironmentVariable("ZALVRYX_PULSE_HUD") ?? "auto").Trim().ToLowerInvariant();
         if (mode is "off" or "0" or "false" || hudEnv is "off" or "0" or "false")
             return;
@@ -88,15 +88,18 @@ internal static class AntigravityActivityWatcher
         }
     }
 
-    private static void Emit(Action<string, string, string> onState, string icon, string label, double idleSec = 60.0)
+    private static int _activeSubagents = 0;
+
+    private static void Emit(Action<string, string, string, int> onState, string icon, string label, double idleSec = 22.0)
     {
         _lastActivityUtc = DateTime.UtcNow;
         _idleTimeoutSec = idleSec;
         _isShowing = true;
-        onState?.Invoke("thinking", icon, label);
+        int agents = Math.Clamp(1 + _activeSubagents, 1, 3);
+        onState?.Invoke("thinking", icon, label, agents);
     }
 
-    private static void PollOnce(string brainDir, Action<string, string, string> onState)
+    private static void PollOnce(string brainDir, Action<string, string, string, int> onState)
     {
         RefreshActiveFile(brainDir);
         if (string.IsNullOrEmpty(_activeFile) || !File.Exists(_activeFile))
@@ -141,7 +144,8 @@ internal static class AntigravityActivityWatcher
             if (string.Equals(source, "USER", StringComparison.OrdinalIgnoreCase)
                 || string.Equals(type, "USER_INPUT", StringComparison.OrdinalIgnoreCase))
             {
-                Emit(onState, "antigravity", "Antigravity iniciando...", idleSec: 60.0);
+                _activeSubagents = 0;
+                Emit(onState, "antigravity", "Antigravity pensando...", idleSec: 25.0);
                 continue;
             }
 
@@ -151,25 +155,30 @@ internal static class AntigravityActivityWatcher
                 if (tc == null) continue;
                 string name = tc["name"]?.GetValue<string>() ?? "";
                 var argsObj = tc["args"] as JsonObject;
+                string lowName = name.ToLowerInvariant();
+                if (lowName is "invoke_subagent" or "swarm")
+                    _activeSubagents = Math.Min(2, _activeSubagents + 1);
                 var (icon, label) = MapToolCall(name, argsObj);
-                Emit(onState, icon, label, idleSec: 60.0);
+                Emit(onState, icon, label, idleSec: 22.0);
                 continue;
             }
 
             if (string.Equals(type, "PLANNER_RESPONSE", StringComparison.OrdinalIgnoreCase))
             {
-                Emit(onState, "message", "Escribiendo en el chat...", idleSec: 60.0);
+                _activeSubagents = 0;
+                Emit(onState, "message", "Escribiendo respuesta...", idleSec: 8.0);
             }
         }
         MaybeClearIdle(onState);
     }
 
-    private static void MaybeClearIdle(Action<string, string, string> onState)
+    private static void MaybeClearIdle(Action<string, string, string, int> onState)
     {
         if (_isShowing && (DateTime.UtcNow - _lastActivityUtc).TotalSeconds > _idleTimeoutSec)
         {
             _isShowing = false;
-            onState?.Invoke("idle", "antigravity", "");
+            _activeSubagents = 0;
+            onState?.Invoke("idle", "antigravity", "", 1);
         }
     }
 

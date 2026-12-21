@@ -40,8 +40,8 @@ internal static class Program
         LiveSessionWatcher.Start(cts.Token, live => BackgroundDispatcher.GetHud().SetLiveState(live));
         AntigravityActivityWatcher.Start(
             cts.Token,
-            () => BackgroundDispatcher.GetHud().IsBusyWithRemote || BackgroundDispatcher.GetHud().IsRecording,
-            (state, icon, label) => BackgroundDispatcher.GetHud().SetHudState(state, label, isRemote: false, targetHwnd: IntPtr.Zero, ttlMs: 65000, iconKind: icon, source: "antigravity"));
+            () => BackgroundDispatcher.GetHud().IsRecording,
+            (state, icon, label, agents) => BackgroundDispatcher.GetHud().SetHudState(state, label, isRemote: false, targetHwnd: IntPtr.Zero, ttlMs: 24000, iconKind: icon, agents: agents, source: "antigravity"));
         var server = new LocalAuthServer(port);
 
         await server.RunAsync(async (path, body) =>

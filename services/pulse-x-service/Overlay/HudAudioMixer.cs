@@ -193,7 +193,7 @@ internal static class HudAudioMixer
                 Samples = pcm,
                 Position = 0,
                 DelaySamples = Math.Max(0, (int)(SampleRate * (delayMs / 1000.0))),
-                Volume = Math.Clamp(volume * _masterVolume, 0f, 1.0f),
+                Volume = Math.Clamp(volume * _masterVolume * 0.68f, 0f, 0.72f),
                 IsLoop = false,
                 FadeGain = 1f,
                 FadeStep = 0f,

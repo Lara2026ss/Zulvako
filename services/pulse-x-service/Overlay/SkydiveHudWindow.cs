@@ -230,17 +230,28 @@ internal sealed partial class SkydiveHudWindow : IDisposable
                     float dist = MathF.Sqrt(dx * dx + dy * dy);
                     bool inCloseBtn = _drawerOpen && _lastCloseBtnBounds.Width > 1f && _lastCloseBtnBounds.Contains(localX, localY);
                     bool inHeader = _lastPillBounds.Width > 1f && localX >= _lastPillBounds.X && localX <= _lastPillBounds.Right && localY >= _lastPillBounds.Y && localY <= _lastPillBounds.Y + 40f;
+                    int clickedTab = -1;
+                    if (_drawerOpen && _lastTabBounds.Count >= 2)
+                    {
+                        for (int ti = 0; ti < _lastTabBounds.Count; ti++)
+                            if (_lastTabBounds[ti].Contains(localX, localY)) { clickedTab = ti; break; }
+                    }
 
-                    if (inCloseBtn)
+                    if (clickedTab >= 0)
+                    {
+                        _lastIconClickUtc = now;
+                        _selectedTabIdx = clickedTab;
+                        PlayHudSound("click", 0.44f);
+                    }
+                    else if (inCloseBtn)
                     {
                         _lastIconClickUtc = now;
                         _drawerOpen = false;
-            _drawerAnim = 0f;
                         _springUtc = now;
                         _springImpulse = 0.18f;
-                        PlayHudSound("drawer_close", 0.52f);
+                        PlayHudSound("drawer_close", 0.48f);
                     }
-                    else if (dist < 48f || inHeader)
+                    else if (dist < 64f || inHeader)
                     {
                         _lastIconClickUtc = now;
                         _drawerOpen = !_drawerOpen;
@@ -248,15 +259,15 @@ internal sealed partial class SkydiveHudWindow : IDisposable
                         {
                             _pillHidden = false;
                             _phaseStartUtc = now;
-                            PlayHudSound("click", 0.52f);
+                            PlayHudSound("click", 0.48f);
                         }
                         else
                         {
-                            PlayHudSound("drawer_close", 0.52f);
+                            PlayHudSound("drawer_close", 0.48f);
                         }
-                        _jellyScaleV += _drawerOpen ? 2.6f : -2.0f;
+                        _jellyScaleV += _drawerOpen ? 2.4f : -1.8f;
                         _springUtc = now;
-                        _springImpulse = 0.22f;
+                        _springImpulse = 0.20f;
                     }
                 }
                 // Consume click completely so it never passes through to the window behind
@@ -296,7 +307,7 @@ internal sealed partial class SkydiveHudWindow : IDisposable
             Win32.ShowWindow(_hwnd, Win32.SW_SHOWNOACTIVATE);
         }
 
-        _animTimer = new SWF.Timer { Interval = 8 }; // ~120 FPS silky-smooth while visible (0% CPU when hidden)
+        _animTimer = new SWF.Timer { Interval = 7 }; // ~135+ FPS ultra-smooth while visible (0% CPU when hidden)
         _animTimer.Tick += (_, _) => OnTick();
 
         _ready.Set();
@@ -561,6 +572,15 @@ internal sealed partial class SkydiveHudWindow : IDisposable
         {
             InvokeUi(() =>
             {
+                string srcNorm = (source ?? "").Trim().ToLowerInvariant();
+                string slotSrc = srcNorm is "antigravity" or "local" ? "antigravity" : (isRemote ? "gemini_app" : "antigravity");
+                UpsertAgentSlot("idle", slotSrc, isRemote, iconKind, "", "", 0, 1, null);
+                // If another agent slot is still actively working, keep HUD alive for it!
+                if (GetOrderedActiveSlots(DateTime.UtcNow).Count > 0)
+                {
+                    _animTimer?.Start();
+                    return;
+                }
                 _stayStandbyAfterDone = false;
                 if (_phase != "idle" && _curAlpha > 0.05f)
                 {
@@ -630,8 +650,9 @@ internal sealed partial class SkydiveHudWindow : IDisposable
                     _steps = externalSteps;
                 }
             }
-            _agentCount = Math.Clamp(agents, 1, 2);
+            _agentCount = Math.Clamp(agents, 1, 3);
             _stateTtlMs = Math.Clamp(ttlMs, 1000, 600000);
+            UpsertAgentSlot(norm, _agentSource, _isRemote, iconKind, label, (label ?? "").Trim(), _stateTtlMs, _agentCount, externalSteps);
             if (stayStandby.HasValue) _stayStandbyAfterDone = stayStandby.Value;
             if (standbyMs.HasValue) _standbyTtlMs = Math.Clamp(standbyMs.Value, 0, 600000);
             _phaseStartUtc = now;
@@ -1863,19 +1884,27 @@ internal sealed partial class SkydiveHudWindow : IDisposable
             double morphT = (now - _morphUtc).TotalSeconds;
             bool morphing = _morphFrom != null && morphT < MorphDurationSec;
 
-            // 1. Floating icon with 100% seamless infinite sinusoidal loop + continuous harmonic spring bounce (icon scale decoupled from pill sc!)
+            // 1. Floating icon(s): smoothly separates into 2 or 3 icons when Antigravity + Gemini App or subagents work concurrently!
             float floatY = 2.8f * MathF.Sin(_bobAngle);
             float floatX = 1.2f * MathF.Sin(_bobHalfAngle);
             float cx = BaseCanvasW / 2f + _magX + floatX;
             float cy = 58f + floatY + _bounceY + _magY;
-            float targetSep = _agentCount >= 2 ? 32f : 0f;
-            _agentSep += (targetSep - _agentSep) * (1f - MathF.Exp(-14f * _lastFrameDt));
-            if (_agentSep > 2f)
+            var activeSlots = GetOrderedActiveSlots(now);
+            if (activeSlots.Count >= 2)
             {
-                string leftKey = EmbeddedIcons.ContainsKey("gemini_blue") ? "gemini_blue" : _renderKey;
-                string rightKey = EmbeddedIcons.ContainsKey("gemini_purple") ? "gemini_purple" : _renderKey;
-                Draw3DJellySprite(g, null, leftKey, cx - _agentSep, cy, 0.86f, 1f, 1f, alpha, -1f, _tiltYaw, _tiltPitch, 0.03f * MathF.Sin(_rollAngle), (float)animSec, _specularPhase, _tiltPitch * 1.5f);
-                Draw3DJellySprite(g, null, rightKey, cx + _agentSep, cy, 0.86f, 1f, 1f, alpha, -1f, _tiltYaw, _tiltPitch, -0.03f * MathF.Sin(_rollAngle), (float)animSec, _specularPhase, _tiltPitch * 1.5f);
+                float sepRate = 1f - MathF.Exp(-12f * _lastFrameDt);
+                float spacing = activeSlots.Count == 2 ? 54f : 74f;
+                float startOff = -spacing * (activeSlots.Count - 1) * 0.5f;
+                for (int si = 0; si < activeSlots.Count; si++)
+                {
+                    var sl = activeSlots[si];
+                    float targetOff = startOff + si * spacing;
+                    sl.OffsetX += (targetOff - sl.OffsetX) * sepRate;
+                    float slotScale = activeSlots.Count == 2 ? 0.86f : 0.78f;
+                    float phaseShift = si * 1.1f;
+                    float slotFloatY = 2.4f * MathF.Sin(_bobAngle + phaseShift);
+                    Draw3DJellySprite(g, null, sl.IconKey, cx + sl.OffsetX, cy + slotFloatY, slotScale, 1f, 1f, alpha, -1f, _tiltYaw, _tiltPitch, 0.03f * MathF.Sin(_rollAngle + phaseShift), (float)animSec, _specularPhase, _tiltPitch * 1.5f);
+                }
             }
             else
             {
@@ -1891,15 +1920,25 @@ internal sealed partial class SkydiveHudWindow : IDisposable
                 EnsureLoopForIcon(_renderKey, _agentCount);
             }
 
-            // 2. Smooth Google Gemini Agent charcoal glass pill + animated progressive drawer
+            // 2. Smooth Google Gemini Agent charcoal glass pill + multi-bar compact mode (2-3 bars) + tabbed drawer
             float drawerEase = Smooth(0f, 1f, _drawerAnim);
             bool drawerVisible = drawerEase > 0.02f;
             float effPillAlpha = drawerVisible ? Math.Max(alpha * Math.Clamp(_pillAlpha, 0f, 1f), alpha * drawerEase) : alpha * Math.Clamp(_pillAlpha, 0f, 1f);
-            if (effPillAlpha > 0.015f)
+            if (effPillAlpha > 0.015f && !drawerVisible && activeSlots.Count >= 2)
             {
-            var effectiveSteps = isRemote
-                ? (drawerVisible ? _remoteActivityLog : null)
-                : (steps != null && steps.Count > 0 ? steps : (drawerVisible ? _localThoughtLog : null));
+                float pillSpawnT2 = Smooth(0f, 1f, _enterProgress);
+                float pillDespawnT2 = phase == "fadeout" ? Math.Clamp(1f - alpha, 0f, 1f) : 0f;
+                float py2 = BarTopY - (1f - pillSpawnT2) * 12f - pillDespawnT2 * 12f;
+                DrawMultiAgentCompactBars(g, activeSlots, 1.0f, effPillAlpha, py2);
+            }
+            else if (effPillAlpha > 0.015f)
+            {
+            AgentSlot tabSlot = (drawerVisible && activeSlots.Count >= 2 && _selectedTabIdx < activeSlots.Count) ? activeSlots[_selectedTabIdx] : null;
+            var effectiveSteps = tabSlot != null
+                ? tabSlot.Log
+                : isRemote
+                    ? (drawerVisible ? _remoteActivityLog : null)
+                    : (steps != null && steps.Count > 0 ? steps : (drawerVisible ? _localThoughtLog : null));
             string label = phase is "collapse" or "detransform" or "fadeout" ? finishBadge : ActiveLabel(taskLabel, steps);
             if (string.IsNullOrWhiteSpace(label)) label = isRemote ? "Gemini App" : "Pensando...";
             if (_drawerOpen && phase is not ("collapse" or "detransform" or "fadeout"))
@@ -1973,9 +2012,10 @@ internal sealed partial class SkydiveHudWindow : IDisposable
 
             // Progressive height: smoothly animated by drawerEase when opening/closing and grows step-by-step
             float compactRowsH = (!drawerVisible && showStepsList && shownSteps > 0) ? (shownSteps * 18f + 10f) : 0f;
+            float drawerTabsH = (drawerVisible && activeSlots.Count >= 2) ? 28f : 0f;
             float drawerThoughtH = showThoughtBanner ? 34f : 0f;
             float drawerRowsH = shownSteps > 0 ? (shownSteps * 26f + 12f) : (showThoughtBanner ? 8f : 0f);
-            float drawerExtraH = (drawerThoughtH + drawerRowsH) * drawerEase;
+            float drawerExtraH = (drawerTabsH + drawerThoughtH + drawerRowsH) * drawerEase;
             float extraH = Math.Max(compactRowsH * (1f - drawerEase), drawerExtraH);
             // Smooth spring spawn (driven by continuous _enterProgress, never snaps!) and upward despawn for the pill
             float pillSpawnT = Smooth(0f, 1f, _enterProgress);
@@ -2116,7 +2156,9 @@ internal sealed partial class SkydiveHudWindow : IDisposable
                 g.DrawLine(cPen, cx1, cy0, cx0, cy1);
             }
             float listTopY = py + headerH;
-            if (showThoughtBanner && drawerEase > 0.12f)
+            listTopY += DrawDrawerTabsIfNeeded(g, activeSlots, px, listTopY, pw, sc, drawerBodyAlpha);
+            string activeThoughtText = tabSlot != null ? tabSlot.Thought : _currentThought;
+            if (showThoughtBanner && drawerEase > 0.12f && !string.IsNullOrWhiteSpace(activeThoughtText))
             {
                 using var thBg = new SolidBrush(Color.FromArgb((int)(40 * drawerBodyAlpha), 99, 102, 241));
                 using var thPath = RoundedRect(px + 10f * sc, listTopY + 1f * sc, Math.Max(20f, pw - 20f * sc), 30f * sc, 8f * sc);
@@ -2129,7 +2171,7 @@ internal sealed partial class SkydiveHudWindow : IDisposable
                     Trimming = StringTrimming.EllipsisWord,
                 };
                 var thRect = new RectangleF(px + 16f * sc, listTopY + 2f * sc, Math.Max(1f, pw - 32f * sc), 28f * sc);
-                g.DrawString($"Pensamiento: {_currentThought}", stepFont, thBrush, thRect, thSf);
+                g.DrawString($"Pensamiento: {activeThoughtText}", stepFont, thBrush, thRect, thSf);
                 listTopY += 34f * sc * drawerEase;
             }
             if (showStepsList && shownSteps > 0 && (!drawerVisible || drawerEase > 0.10f))
@@ -2343,12 +2385,14 @@ internal sealed partial class SkydiveHudWindow : IDisposable
             return;
         }
 
-        // Soft radial colored glow directly behind the icon using true extracted & smoothly lerped icon color
+        // Soft radial colored glow directly behind the icon using true extracted icon color (per-slot accurate!)
         {
-            Color glowCol = Color.FromArgb(
-                Math.Clamp((int)MathF.Round(_glowC1R), 0, 255),
-                Math.Clamp((int)MathF.Round(_glowC1G), 0, 255),
-                Math.Clamp((int)MathF.Round(_glowC1B), 0, 255));
+            Color glowCol = string.Equals(toKey, _renderKey, StringComparison.OrdinalIgnoreCase)
+                ? Color.FromArgb(
+                    Math.Clamp((int)MathF.Round(_glowC1R), 0, 255),
+                    Math.Clamp((int)MathF.Round(_glowC1G), 0, 255),
+                    Math.Clamp((int)MathF.Round(_glowC1B), 0, 255))
+                : GetRealIconGlowColors(toKey).C1;
             float gs = IconSize * sizeScale * 1.32f;
             float ga = Math.Clamp(alpha * (0.28f + 0.05f * MathF.Sin(_breathAngle)), 0f, 1f);
             using var gp = new GraphicsPath();
