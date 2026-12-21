@@ -89,8 +89,9 @@ const CRITICAL_SHELL_RULES = [
 
 function isTempPathOnly(segment, fullCmd) {
   if (!segment) return false;
-  // Never exempt if full command has chaining, subexpressions, redirections, or comments
-  if (/[;|&><`\r\n#]|\$\(/.test(fullCmd)) return false;
+  // Never exempt if full command has chaining, subexpressions, redirections, comments, or device/ADS paths
+  if (/[;|&><`\r\n#]|\$\(|\\\\\.\\/.test(fullCmd)) return false;
+  if (/:/.test(segment.replace(/^[a-z]:/i, ""))) return false;
   const lower = segment.toLowerCase();
   const hasTemp = /(?:\\temp\\|\/tmp\/|\$env:temp\b|\$env:tmp\b|%temp%|%tmp%|appdata\\local\\temp)/i.test(lower);
   if (!hasTemp) return false;
@@ -212,17 +213,60 @@ function expandTilde(p) {
   return p;
 }
 
+const WINDOWS_RESERVED_DEVICE_RE = /^(?:CON|PRN|AUX|NUL|COM[1-9]|LPT[1-9])(?:\.|$)/i;
+
+function findNearestExistingRealpath(targetPath) {
+  let cur = path.resolve(targetPath);
+  while (cur && cur !== path.dirname(cur)) {
+    if (fs.existsSync(cur)) {
+      try {
+        return { existing: cur, real: fs.realpathSync(cur) };
+      } catch {
+        return null;
+      }
+    }
+    cur = path.dirname(cur);
+  }
+  return null;
+}
+
 export function validateSafePath(rawPath, { allowHostsFile = false, mustExist = false, baseDir = null } = {}) {
   const text = String(rawPath ?? "").trim();
   if (!text || text.includes("\0")) {
     throw new ZulvakoError(ErrorCode.INVALID_ARGUMENT, "Ruta vacía o con bytes nulos no permitidos.");
   }
 
-  if (text.startsWith("\\\\") && !text.startsWith("\\\\?\\")) {
+  if (text.startsWith("\\\\.\\") || text.startsWith("\\\\?\\")) {
+    throw new ZulvakoError(
+      ErrorCode.SECURITY_VIOLATION,
+      "[SECURITY_VIOLATION] Espacios de nombres de dispositivo Windows (\\\\.\\ / \\\\?\\) bloqueados."
+    );
+  }
+
+  if (text.startsWith("\\\\")) {
     throw new ZulvakoError(
       ErrorCode.SECURITY_VIOLATION,
       "[SECURITY_VIOLATION] Rutas UNC de red remota bloqueadas por seguridad."
     );
+  }
+
+  // Block NTFS Alternate Data Streams (`:` after optional drive letter `C:`)
+  const afterDrive = /^[a-zA-Z]:/.test(text) ? text.slice(2) : text;
+  if (afterDrive.includes(":")) {
+    throw new ZulvakoError(
+      ErrorCode.SECURITY_VIOLATION,
+      "[SECURITY_VIOLATION] Flujos alternos NTFS (ADS ':') bloqueados por seguridad."
+    );
+  }
+
+  // Block reserved Windows device names in any path segment
+  for (const seg of text.split(/[\\/]+/).filter(Boolean)) {
+    if (WINDOWS_RESERVED_DEVICE_RE.test(seg)) {
+      throw new ZulvakoError(
+        ErrorCode.SECURITY_VIOLATION,
+        `[SECURITY_VIOLATION] Nombre de dispositivo Windows reservado bloqueado: '${seg}'.`
+      );
+    }
   }
 
   const expanded = expandTilde(text);
@@ -238,6 +282,22 @@ export function validateSafePath(rawPath, { allowHostsFile = false, mustExist = 
         ErrorCode.SECURITY_VIOLATION,
         `[SECURITY_VIOLATION] Path Traversal bloqueado fuera del directorio base: '${resolved}'.`
       );
+    }
+    // Also verify realpath of nearest existing ancestor to block symlink/junction escapes
+    try {
+      const baseReal = fs.existsSync(baseResolved) ? fs.realpathSync(baseResolved) : baseResolved;
+      const nearest = findNearestExistingRealpath(resolved);
+      if (nearest) {
+        const realRel = path.relative(baseReal, nearest.real);
+        if (realRel.startsWith("..") || path.isAbsolute(realRel)) {
+          throw new ZulvakoError(
+            ErrorCode.SECURITY_VIOLATION,
+            `[SECURITY_VIOLATION] Escape por symlink/junction bloqueado fuera de '${baseResolved}'.`
+          );
+        }
+      }
+    } catch (err) {
+      if (err instanceof ZulvakoError) throw err;
     }
   }
 
@@ -275,11 +335,22 @@ export function validateSafePath(rawPath, { allowHostsFile = false, mustExist = 
   return resolved;
 }
 
+const MAX_ZIP_ENTRIES = 5000;
+const MAX_ZIP_UNCOMPRESSED_BYTES = 256 * 1024 * 1024;
+const MAX_ZIP_RATIO = 500;
+
 export function validateZipNoSlip(zipPath, destDir) {
   const destResolved = path.resolve(destDir);
   const zip = new AdmZip(zipPath);
   const entries = zip.getEntries();
+  if (entries.length > MAX_ZIP_ENTRIES) {
+    throw new ZulvakoError(
+      ErrorCode.SECURITY_VIOLATION,
+      `[SECURITY_VIOLATION] Archivo ZIP excede el máximo de entradas (${entries.length} > ${MAX_ZIP_ENTRIES}).`
+    );
+  }
   const names = [];
+  let totalUncompressed = 0;
 
   for (const entry of entries) {
     const name = entry.entryName;
@@ -292,6 +363,21 @@ export function validateZipNoSlip(zipPath, destDir) {
       throw new ZulvakoError(
         ErrorCode.SECURITY_VIOLATION,
         `[SECURITY_VIOLATION] Zip-Slip detectado y bloqueado antes de extraer: '${name}'.`
+      );
+    }
+    const size = Number(entry.header?.size || 0);
+    const compSize = Number(entry.header?.compressedSize || 0);
+    totalUncompressed += size;
+    if (totalUncompressed > MAX_ZIP_UNCOMPRESSED_BYTES) {
+      throw new ZulvakoError(
+        ErrorCode.SECURITY_VIOLATION,
+        `[SECURITY_VIOLATION] Zip-Bomb bloqueado: tamaño descomprimido total > ${MAX_ZIP_UNCOMPRESSED_BYTES} bytes.`
+      );
+    }
+    if (compSize > 0 && size / compSize > MAX_ZIP_RATIO && size > 1024 * 1024) {
+      throw new ZulvakoError(
+        ErrorCode.SECURITY_VIOLATION,
+        `[SECURITY_VIOLATION] Zip-Bomb bloqueado: ratio de compresión excesivo en '${name}' (>${MAX_ZIP_RATIO}:1).`
       );
     }
     const target = path.resolve(destResolved, name);

@@ -70,7 +70,9 @@ export function shapeOutput(value, maxChars = 16000) {
     : { root_type: typeof redacted };
   return {
     shaped: {
+      truncated: true,
       _truncated: true,
+      omitted_chars: Math.max(0, raw.length - preview.length),
       original_chars: raw.length,
       max_output_chars: maxChars,
       summary,

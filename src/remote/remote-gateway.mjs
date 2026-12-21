@@ -199,9 +199,30 @@ export class RemoteGateway {
     }
   }
 
+  _isAllowedOrigin(req) {
+    const origin = req.headers.origin;
+    if (origin === undefined) return true; // Non-browser / native HTTP clients omit Origin
+    let parsed;
+    try {
+      parsed = new URL(String(origin));
+    } catch {
+      return false;
+    }
+    const hostname = parsed.hostname.toLowerCase();
+    if (hostname === "127.0.0.1" || hostname === "localhost" || hostname === "[::1]" || hostname === "::1") {
+      return true;
+    }
+    if (this.publicUrlOverride) {
+      try {
+        if (parsed.origin === new URL(this.publicUrlOverride).origin) return true;
+      } catch {}
+    }
+    return false;
+  }
+
   _applyCorsHeaders(req, res) {
     const origin = req.headers.origin;
-    if (origin) {
+    if (origin && this._isAllowedOrigin(req)) {
       res.setHeader("Access-Control-Allow-Origin", origin);
       res.setHeader("Vary", "Origin");
     }
@@ -210,6 +231,7 @@ export class RemoteGateway {
     res.setHeader("Access-Control-Expose-Headers", "Mcp-Session-Id");
     res.setHeader("X-Accel-Buffering", "no");
     res.setHeader("X-Content-Type-Options", "nosniff");
+    res.setHeader("Referrer-Policy", "no-referrer");
   }
 
   _isValidAdminRequest(req) {
@@ -295,7 +317,13 @@ export class RemoteGateway {
     const pathname = url.pathname;
     const method = req.method || "GET";
 
-    if (pathname === "/mcp" || pathname.startsWith("/.well-known/")) {
+    if (pathname === "/mcp" || pathname.startsWith("/.well-known/") || pathname === "/authorize" || pathname === "/token" || pathname === "/register" || pathname === "/revoke") {
+      if (req.headers.origin !== undefined && !this._isAllowedOrigin(req)) {
+        return sendJson(res, 403, {
+          ok: false,
+          error: "FORBIDDEN_ORIGIN: Origin no autorizado para este servidor MCP loopback.",
+        });
+      }
       this._applyCorsHeaders(req, res);
       if (method === "OPTIONS") {
         res.writeHead(204);
@@ -334,6 +362,9 @@ export class RemoteGateway {
         res.writeHead(200, {
           "Content-Type": "text/html; charset=utf-8",
           "Cache-Control": "no-store",
+          "X-Content-Type-Options": "nosniff",
+          "X-Frame-Options": "DENY",
+          "Referrer-Policy": "no-referrer",
         });
         res.end(html);
         return;

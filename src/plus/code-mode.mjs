@@ -763,23 +763,39 @@ export async function runBatchMode(plusKernel, params = {}, ctx = {}) {
   }
 
   const parallel = params.parallel !== false;
+  const stopOnError = Boolean(params.stopOnError ?? params.stop_on_error);
+  const concurrency = parallel
+    ? Math.max(1, Math.min(Number(params.concurrency || 6), calls.length))
+    : 1;
+  const batchAbort = new AbortController();
+  const onParentAbort = () => batchAbort.abort(ctx?.signal?.reason);
+  ctx?.signal?.addEventListener?.("abort", onParentAbort, { once: true });
+
   const runOne = async (c, idx) => {
+    if (batchAbort.signal.aborted) {
+      return { index: idx, tool: c.tool || c.domain, action: c.action || c.operation, ok: false, skipped: true, result: { ok: false, code: "CANCELLED" } };
+    }
     const tool = c.tool || c.domain;
     const action = c.action || c.operation;
-    const res = await plusKernel.execute(tool, { action, args: c.args || c.params || {} }, ctx);
-    return { index: idx, tool, action, ok: res?.ok !== false, result: redactData(res) };
+    const res = await plusKernel.execute(tool, { action, args: c.args || c.params || {} }, { ...ctx, signal: batchAbort.signal });
+    const item = { index: idx, tool, action, ok: res?.ok !== false, result: redactData(res) };
+    if (!item.ok && stopOnError) batchAbort.abort(new Error("stopOnError"));
+    return item;
   };
 
-  let results;
-  if (parallel) {
-    results = await Promise.all(calls.map((c, i) => runOne(c, i)));
-  } else {
-    results = [];
-    for (let i = 0; i < calls.length; i++) {
-      const r = await runOne(calls[i], i);
-      results.push(r);
-      if (!r.ok && params.stop_on_error) break;
-    }
+  let results = new Array(calls.length);
+  let nextIdx = 0;
+  try {
+    const workers = Array.from({ length: concurrency }, async () => {
+      while (nextIdx < calls.length && !batchAbort.signal.aborted) {
+        const cur = nextIdx++;
+        results[cur] = await runOne(calls[cur], cur);
+      }
+    });
+    await Promise.all(workers);
+    results = results.filter(Boolean);
+  } finally {
+    ctx?.signal?.removeEventListener?.("abort", onParentAbort);
   }
 
   const allOk = results.every((r) => r.ok);

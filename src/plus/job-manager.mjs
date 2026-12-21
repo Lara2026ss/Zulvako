@@ -5,6 +5,19 @@
  */
 
 import crypto from "node:crypto";
+import { execFile } from "node:child_process";
+
+function killProcessTreeBestEffort(pid) {
+  const n = Number(pid);
+  if (!Number.isInteger(n) || n <= 0) return;
+  if (process.platform === "win32") {
+    try {
+      execFile("taskkill", ["/T", "/F", "/PID", String(n)], { windowsHide: true }, () => {});
+    } catch {}
+  } else {
+    try { process.kill(n, "SIGKILL"); } catch {}
+  }
+}
 
 export class JobManager {
   constructor({ ttlMs = 15 * 60_000, maxJobs = 64, onLog = null } = {}) {
@@ -60,19 +73,23 @@ export class JobManager {
       logs: [],
       result: null,
       error: null,
+      pids: new Set(),
       _ctrl: ctrl,
     };
     this.jobs.set(id, job);
     this._emit("info", { event: "job_started", job_id: id, label: job.label });
 
     const log = (msg) => {
-      if (job.logs.length < 200) {
-        job.logs.push(`[${new Date().toISOString()}] ${String(msg).slice(0, 600)}`);
-      }
+      if (job.logs.length >= 200) job.logs.shift();
+      job.logs.push(`[${new Date().toISOString()}] ${String(msg).slice(0, 600)}`);
+    };
+    const registerPid = (pid) => {
+      const n = Number(pid);
+      if (Number.isInteger(n) && n > 0) job.pids.add(n);
     };
 
     Promise.resolve()
-      .then(() => fn({ signal: ctrl.signal, log, jobId: id }))
+      .then(() => fn({ signal: ctrl.signal, log, registerPid, jobId: id }))
       .then(
         (res) => {
           if (job.status === "cancelled") return;
@@ -152,6 +169,7 @@ export class JobManager {
     job.status = "cancelled";
     job.finishedAt = Date.now();
     job._ctrl.abort(new Error("Cancelled by user"));
+    for (const pid of job.pids || []) killProcessTreeBestEffort(pid);
     return { ok: true, job_id: job.id, status: "cancelled" };
   }
 
@@ -161,6 +179,7 @@ export class JobManager {
       if (job.status === "running") {
         job.status = "cancelled";
         job._ctrl.abort(new Error("Server shutdown"));
+        for (const pid of job.pids || []) killProcessTreeBestEffort(pid);
       }
     }
   }
