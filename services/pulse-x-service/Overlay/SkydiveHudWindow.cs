@@ -1185,9 +1185,12 @@ internal sealed partial class SkydiveHudWindow : IDisposable
         // Skip loop_swarm (0.42s short clip sounds repetitive) and keep loops whisper-soft (0.09f)
         string loopKey = normalized switch
         {
-            "pencil" or "canva" or "figma" or "photos" => "loop_pencil",
+            "pencil" or "code" => "loop_pencil",
+            "draw" or "nano_banana" or "canva" or "figma" or "photos" => "loop_draw",
+            "docs" or "sheets" or "slides" or "plan" or "message" or "notebook" => "loop_docs",
+            "video" or "camera_live" or "rec" or "youtube" => "loop_video",
             "terminal" => "loop_terminal",
-            "game" => "loop_game",
+            "game" or "roblox" => "loop_game",
             "compass" => "loop_compass",
             _ => null,
         };
