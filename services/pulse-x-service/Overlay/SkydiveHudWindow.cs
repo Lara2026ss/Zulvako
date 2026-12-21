@@ -1,6 +1,7 @@
 using System;
 using System.Collections.Concurrent;
 using System.Collections.Generic;
+using System.Diagnostics;
 using System.Drawing;
 using System.Drawing.Drawing2D;
 using System.Drawing.Imaging;
@@ -55,8 +56,8 @@ internal sealed partial class SkydiveHudWindow : IDisposable
     private bool _despawnSoundPlayed;
     private int _holdMs = 750;
     private int _stateTtlMs = 0;
-    private const double DetransformDurationMs = 520.0;
-    private const double FadeoutDurationMs = 360.0;
+    private const double DetransformDurationMs = 500.0;
+    private const double FadeoutDurationMs = 420.0;
     private List<HudStepEntry> _steps = new();
     private readonly List<HudStepEntry> _remoteActivityLog = new();
     private readonly List<HudStepEntry> _localThoughtLog = new();
@@ -295,7 +296,7 @@ internal sealed partial class SkydiveHudWindow : IDisposable
             Win32.ShowWindow(_hwnd, Win32.SW_SHOWNOACTIVATE);
         }
 
-        _animTimer = new SWF.Timer { Interval = 16 }; // ~60 FPS only while visible
+        _animTimer = new SWF.Timer { Interval = 8 }; // ~120 FPS silky-smooth while visible (0% CPU when hidden)
         _animTimer.Tick += (_, _) => OnTick();
 
         _ready.Set();
@@ -421,7 +422,12 @@ internal sealed partial class SkydiveHudWindow : IDisposable
                 _curH = BaseCompactH * 0.88f;
                 _curAlpha = 0f;
             }
-            if (_phase == "idle") _lastTickUtc = DateTime.UtcNow;
+            if (_phase == "idle")
+            {
+                _lastTickUtc = DateTime.UtcNow;
+                _lastSwTicks = Stopwatch.GetTimestamp();
+            }
+            SetHighResTimer(true);
             _animTimer?.Start();
         });
     }
@@ -435,7 +441,12 @@ internal sealed partial class SkydiveHudWindow : IDisposable
             _hudState = "acting";
             _springUtc = DateTime.UtcNow;
             _springImpulse = 0.14f;
-            if (_phase == "idle") _lastTickUtc = DateTime.UtcNow;
+            if (_phase == "idle")
+            {
+                _lastTickUtc = DateTime.UtcNow;
+                _lastSwTicks = Stopwatch.GetTimestamp();
+            }
+            SetHighResTimer(true);
             _animTimer?.Start();
         });
     }
@@ -470,7 +481,12 @@ internal sealed partial class SkydiveHudWindow : IDisposable
                 _phase = "collapse";
                 _phaseStartUtc = now;
             }
-            if (_phase == "idle") _lastTickUtc = DateTime.UtcNow;
+            if (_phase == "idle")
+            {
+                _lastTickUtc = DateTime.UtcNow;
+                _lastSwTicks = Stopwatch.GetTimestamp();
+            }
+            SetHighResTimer(true);
             _animTimer?.Start();
         });
     }
@@ -551,7 +567,12 @@ internal sealed partial class SkydiveHudWindow : IDisposable
                     _hudState = "idle";
                     if (_phase is not ("detransform" or "fadeout"))
                         BeginDetransformOrFade(DateTime.UtcNow);
-                    if (_phase == "idle") _lastTickUtc = DateTime.UtcNow;
+                    if (_phase == "idle")
+            {
+                _lastTickUtc = DateTime.UtcNow;
+                _lastSwTicks = Stopwatch.GetTimestamp();
+            }
+            SetHighResTimer(true);
             _animTimer?.Start();
                 }
                 else
@@ -656,7 +677,12 @@ internal sealed partial class SkydiveHudWindow : IDisposable
                     _curAlpha = 0f;
                     _pillAlpha = 0f;
                 }
-                if (_phase == "idle") _lastTickUtc = DateTime.UtcNow;
+                if (_phase == "idle")
+            {
+                _lastTickUtc = DateTime.UtcNow;
+                _lastSwTicks = Stopwatch.GetTimestamp();
+            }
+            SetHighResTimer(true);
             _animTimer?.Start();
                 return;
             }
@@ -686,7 +712,12 @@ internal sealed partial class SkydiveHudWindow : IDisposable
                 _holdMs = ResolveHoldMs(null);
                 _springUtc = now;
                 _springImpulse = 0.16f;
-                if (_phase == "idle") _lastTickUtc = DateTime.UtcNow;
+                if (_phase == "idle")
+            {
+                _lastTickUtc = DateTime.UtcNow;
+                _lastSwTicks = Stopwatch.GetTimestamp();
+            }
+            SetHighResTimer(true);
             _animTimer?.Start();
                 return;
             }
@@ -759,7 +790,12 @@ internal sealed partial class SkydiveHudWindow : IDisposable
                 _curAlpha = 0f;
                 _pillAlpha = _pillHidden ? 0f : 1f;
             }
-            if (_phase == "idle") _lastTickUtc = DateTime.UtcNow;
+            if (_phase == "idle")
+            {
+                _lastTickUtc = DateTime.UtcNow;
+                _lastSwTicks = Stopwatch.GetTimestamp();
+            }
+            SetHighResTimer(true);
             _animTimer?.Start();
         });
         return new { ok = true, state = norm };
@@ -789,7 +825,12 @@ internal sealed partial class SkydiveHudWindow : IDisposable
                     if (_phase == "enter") _animOriginUtc = now;
                     _springUtc = now;
                     _springImpulse = 0.14f;
-                    if (_phase == "idle") _lastTickUtc = DateTime.UtcNow;
+                    if (_phase == "idle")
+            {
+                _lastTickUtc = DateTime.UtcNow;
+                _lastSwTicks = Stopwatch.GetTimestamp();
+            }
+            SetHighResTimer(true);
             _animTimer?.Start();
                 }
             }
@@ -797,7 +838,12 @@ internal sealed partial class SkydiveHudWindow : IDisposable
             {
                 _phase = "fadeout";
                 _phaseStartUtc = DateTime.UtcNow;
-                if (_phase == "idle") _lastTickUtc = DateTime.UtcNow;
+                if (_phase == "idle")
+            {
+                _lastTickUtc = DateTime.UtcNow;
+                _lastSwTicks = Stopwatch.GetTimestamp();
+            }
+            SetHighResTimer(true);
             _animTimer?.Start();
             }
         });
@@ -822,7 +868,12 @@ internal sealed partial class SkydiveHudWindow : IDisposable
                 if (_phase == "enter") _animOriginUtc = now;
                 _springUtc = now;
                 _springImpulse = 0.18f;
-                if (_phase == "idle") _lastTickUtc = DateTime.UtcNow;
+                if (_phase == "idle")
+            {
+                _lastTickUtc = DateTime.UtcNow;
+                _lastSwTicks = Stopwatch.GetTimestamp();
+            }
+            SetHighResTimer(true);
             _animTimer?.Start();
             }
             else if (_phase == "rec")
@@ -833,7 +884,12 @@ internal sealed partial class SkydiveHudWindow : IDisposable
                 _phase = "collapse";
                 _holdMs = 1100;
                 _phaseStartUtc = DateTime.UtcNow;
-                if (_phase == "idle") _lastTickUtc = DateTime.UtcNow;
+                if (_phase == "idle")
+            {
+                _lastTickUtc = DateTime.UtcNow;
+                _lastSwTicks = Stopwatch.GetTimestamp();
+            }
+            SetHighResTimer(true);
             _animTimer?.Start();
             }
         });
@@ -872,10 +928,16 @@ internal sealed partial class SkydiveHudWindow : IDisposable
             if (_phase == "idle")
             {
                 _animTimer.Stop();
+                SetHighResTimer(false);
                 return;
             }
             var now = DateTime.UtcNow;
-            float dt = Math.Clamp((float)(now - _lastTickUtc).TotalSeconds, 0.004f, 0.05f);
+            long swNow = Stopwatch.GetTimestamp();
+            float dt = _lastSwTicks > 0
+                ? Math.Clamp((float)((swNow - _lastSwTicks) / (double)Stopwatch.Frequency), 0.002f, 0.035f)
+                : 0.0083f;
+            _lastSwTicks = swNow;
+            _lastFrameDt = dt;
             _lastTickUtc = now;
             phaseMs = (now - _phaseStartUtc).TotalMilliseconds;
             // Monotonic per-oscillator phase accumulators (wrapped cleanly mod 2*PI -> 100% seamless infinite loops, zero cuts!)
@@ -916,11 +978,11 @@ internal sealed partial class SkydiveHudWindow : IDisposable
             _bounceYV += bAcc * dt;
             _bounceY = Math.Clamp(_bounceY + _bounceYV * dt, -10f, 10f);
 
-            // Continuous smooth enter progress (0 -> 1 over 0.52s, never snaps when _phase changes!)
+            // Continuous smooth enter progress (0 -> 1 over 0.48s, never snaps when _phase changes!)
             if (_phase == "enter")
-                _enterProgress = Math.Clamp(_enterProgress + dt / 0.52f, 0f, 1f);
+                _enterProgress = Math.Clamp(_enterProgress + dt / 0.48f, 0f, 1f);
             else if (_phase != "idle")
-                _enterProgress = Math.Clamp(_enterProgress + dt / 0.18f, 0f, 1f);
+                _enterProgress = Math.Clamp(_enterProgress + dt / 0.16f, 0f, 1f);
 
             // Velocity-damped harmonic oscillator for organic jelly scale
             const float omega = 13.5f;
@@ -1043,9 +1105,10 @@ internal sealed partial class SkydiveHudWindow : IDisposable
                     : HudLifecycleState.Active;
                 float targetW = BaseCompactW;
                 float targetH = BaseCompactH;
-                _curW += (targetW - _curW) * 0.24f;
-                _curH += (targetH - _curH) * 0.24f;
-                _curAlpha += (1f - _curAlpha) * 0.30f;
+                float lerp16 = 1f - MathF.Exp(-16f * dt);
+                _curW += (targetW - _curW) * lerp16;
+                _curH += (targetH - _curH) * lerp16;
+                _curAlpha += (1f - _curAlpha) * (1f - MathF.Exp(-20f * dt));
                 if (_phase == "hold_expanded" && (now - _taskStartUtc).TotalMilliseconds >= 900.0)
                 {
                     _phase = "collapse";
@@ -1150,6 +1213,7 @@ internal sealed partial class SkydiveHudWindow : IDisposable
                     _lastCursorX = int.MinValue;
                     _lastCursorY = int.MinValue;
                     _animTimer.Stop();
+                    SetHighResTimer(false);
                     ClearImmediate();
                     return;
                 }
@@ -1171,8 +1235,8 @@ internal sealed partial class SkydiveHudWindow : IDisposable
     // ───────────── Gemini-agent style HUD: floating 3D jelly icon + frosted label pill ─────────────
     private const float PillH = 44f;
     private const float IconSize = 96f;
-    private const float MorphDurationSec = 0.78f;
-    private const float MinMorphDwellSec = 0.24f;
+    private const float MorphDurationSec = 0.72f;
+    private const float MinMorphDwellSec = 0.22f;
 
     private static readonly string HudFontFamily = PickHudFont();
     private static readonly Dictionary<string, Bitmap> IconGlows = BuildIconGlows();
@@ -1210,6 +1274,25 @@ internal sealed partial class SkydiveHudWindow : IDisposable
     private float _glowC2R = 139f, _glowC2G = 92f, _glowC2B = 246f;
     private bool _glowColorsInit = false;
     private DateTime _lastTickUtc = DateTime.UtcNow;
+    private long _lastSwTicks = 0;
+    private float _lastFrameDt = 0.0083f;
+    private bool _highResTimerActive;
+    private Bitmap _frameBmp;
+    private Font _pillFontCache;
+    private Font _stepFontCache;
+
+    [DllImport("winmm.dll")]
+    private static extern uint timeBeginPeriod(uint uPeriod);
+
+    [DllImport("winmm.dll")]
+    private static extern uint timeEndPeriod(uint uPeriod);
+
+    private void SetHighResTimer(bool enable)
+    {
+        if (enable == _highResTimerActive) return;
+        _highResTimerActive = enable;
+        try { if (enable) timeBeginPeriod(1); else timeEndPeriod(1); } catch { }
+    }
 
     // Interactive cursor-driven 3D tilt, magnetic pull, and poke spring state (non-activating, 0% CPU when idle)
     private float _tiltYaw = 0f;
@@ -1716,7 +1799,7 @@ internal sealed partial class SkydiveHudWindow : IDisposable
     private static float Smooth(float a, float b, float x)
     {
         float t = Math.Clamp((x - a) / (b - a), 0f, 1f);
-        return t * t * (3f - 2f * t);
+        return t * t * t * (t * (t * 6f - 15f) + 10f); // C2-continuous SmootherStep for ultra-silky transitions
     }
 
     private void RenderFrame(
@@ -1726,10 +1809,17 @@ internal sealed partial class SkydiveHudWindow : IDisposable
         if (_hwnd == IntPtr.Zero) return;
         int physW = (int)Math.Ceiling(BaseCanvasW * _dpiScale);
         int physH = (int)Math.Ceiling(BaseCanvasH * _dpiScale);
-        using var bmp = new Bitmap(physW, physH, PixelFormat.Format32bppPArgb);
+        if (_frameBmp == null || _frameBmp.Width != physW || _frameBmp.Height != physH)
+        {
+            _frameBmp?.Dispose();
+            _frameBmp = new Bitmap(physW, physH, PixelFormat.Format32bppPArgb);
+        }
+        var bmp = _frameBmp;
         using (var g = Graphics.FromImage(bmp))
         {
+            g.CompositingMode = CompositingMode.SourceCopy;
             g.Clear(Color.Transparent);
+            g.CompositingMode = CompositingMode.SourceOver;
             g.SmoothingMode = SmoothingMode.AntiAlias;
             g.TextRenderingHint = TextRenderingHint.AntiAlias;
             if (Math.Abs(_dpiScale - 1.0f) > 0.01f) g.ScaleTransform(_dpiScale, _dpiScale);
@@ -1779,7 +1869,7 @@ internal sealed partial class SkydiveHudWindow : IDisposable
             float cx = BaseCanvasW / 2f + _magX + floatX;
             float cy = 58f + floatY + _bounceY + _magY;
             float targetSep = _agentCount >= 2 ? 32f : 0f;
-            _agentSep += (targetSep - _agentSep) * 0.22f;
+            _agentSep += (targetSep - _agentSep) * (1f - MathF.Exp(-14f * _lastFrameDt));
             if (_agentSep > 2f)
             {
                 string leftKey = EmbeddedIcons.ContainsKey("gemini_blue") ? "gemini_blue" : _renderKey;
@@ -1846,8 +1936,10 @@ internal sealed partial class SkydiveHudWindow : IDisposable
             int maxRows = drawerVisible ? 7 : 3;
             int shownSteps = showStepsList ? Math.Min(maxRows, effectiveSteps.Count) : 0;
 
-            using var measureFont = new Font(HudFontFamily, 11.4f, FontStyle.Regular, GraphicsUnit.Point);
-            using var stepFont = new Font(HudFontFamily, 9.0f, FontStyle.Regular, GraphicsUnit.Point);
+            _pillFontCache ??= new Font(HudFontFamily, 11.4f, FontStyle.Regular, GraphicsUnit.Point);
+            _stepFontCache ??= new Font(HudFontFamily, 9.0f, FontStyle.Regular, GraphicsUnit.Point);
+            var measureFont = _pillFontCache;
+            var stepFont = _stepFontCache;
             float curTextW = g.MeasureString(_lblCur, measureFont).Width;
             float prevTextW = string.IsNullOrEmpty(_lblPrev) ? curTextW : g.MeasureString(_lblPrev, measureFont).Width;
             float shownTextW = lblAge < 0.28 ? Math.Max(curTextW, prevTextW) : curTextW;
@@ -1872,11 +1964,11 @@ internal sealed partial class SkydiveHudWindow : IDisposable
             if (_pillW <= 1f) { _pillW = targetW; _pillWV = 0f; }
             else
             {
-                const float pwOmega = 15.0f;
-                const float pwZeta = 0.78f;
+                const float pwOmega = 14.5f;
+                const float pwZeta = 0.82f;
                 float pwAcc = pwOmega * pwOmega * (targetW - _pillW) - 2f * pwZeta * pwOmega * _pillWV;
-                _pillWV += pwAcc * 0.016f;
-                _pillW = Math.Clamp(_pillW + _pillWV * 0.016f, 106f, BaseCanvasW - 16f);
+                _pillWV += pwAcc * _lastFrameDt;
+                _pillW = Math.Clamp(_pillW + _pillWV * _lastFrameDt, 106f, BaseCanvasW - 16f);
             }
 
             // Progressive height: smoothly animated by drawerEase when opening/closing and grows step-by-step
@@ -1901,8 +1993,7 @@ internal sealed partial class SkydiveHudWindow : IDisposable
                 ? new RectangleF(px + pw - 30f * sc, py + 11f * sc, 22f * sc, 22f * sc)
                 : RectangleF.Empty;
             float cornerR = extraH > 4f ? Math.Min(22f * sc, ph * 0.44f) : ph / 2f;
-            float scaledFontPt = Math.Clamp(11.4f * sc, 6.5f, 13.0f);
-            using var font = new Font(HudFontFamily, scaledFontPt, FontStyle.Regular, GraphicsUnit.Point);
+            var font = _pillFontCache;
 
             // Soft ambient drop shadow
             for (int i = 3; i >= 1; i--)
@@ -2191,15 +2282,17 @@ internal sealed partial class SkydiveHudWindow : IDisposable
     private void DrawJellyIcon(Graphics g, float cx, float cy, float sc, float alpha, double animSec,
         string phase, string hudState, double morphT, float springAge)
     {
-        // Continuous _enterProgress (0 -> 1) with smooth cubic ease-out (zero overshoot snap!)
+        // Continuous _enterProgress (0 -> 1) with silky quartic ease-out + gentle lift (zero overshoot snap!)
         float enterT = _enterProgress;
-        float enterEase = 1f - MathF.Pow(1f - enterT, 3f);
+        float enterEase = 1f - MathF.Pow(1f - enterT, 4f);
         float enterFold = 1f - enterEase;
-        float enterScale = 0.42f + 0.58f * enterEase;
+        float enterScale = 0.56f + 0.44f * enterEase;
         float exitFold = phase == "fadeout" ? Math.Clamp(1f - alpha, 0f, 1f) : 0f;
+        float exitEase = exitFold * exitFold * (3f - 2f * exitFold);
         float exitScale = phase == "fadeout"
-            ? Math.Max(0.24f, 1f - 0.76f * exitFold * exitFold)
+            ? Math.Max(0.46f, 1f - 0.54f * exitEase)
             : 1f;
+        cy += -10f * enterFold - 9f * exitEase;
         float sizeScale = sc * enterScale * exitScale;
 
         // 100% seamless continuous idle oscillators (monotonic angle accumulators -> zero wrap cuts!)
@@ -2648,6 +2741,10 @@ internal sealed partial class SkydiveHudWindow : IDisposable
             {
                 try { StopLoopSound(); HudAudioMixer.Shutdown(); } catch { }
                 try { _animTimer?.Stop(); _animTimer?.Dispose(); } catch { }
+                try { SetHighResTimer(false); } catch { }
+                try { _frameBmp?.Dispose(); _frameBmp = null; } catch { }
+                try { _pillFontCache?.Dispose(); _pillFontCache = null; } catch { }
+                try { _stepFontCache?.Dispose(); _stepFontCache = null; } catch { }
                 try { _scratchSpriteBmp?.Dispose(); _scratchSpriteBmp = null; } catch { }
                 try { _jellyOutBmp?.Dispose(); _jellyOutBmp = null; } catch { }
                 try { ClearImmediate(); } catch { }
