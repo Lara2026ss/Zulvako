@@ -43,9 +43,81 @@ internal sealed partial class SkydiveHudWindow
     private readonly Dictionary<string, AgentIdentityRecord> _knownAgents = new(StringComparer.OrdinalIgnoreCase);
     private readonly Dictionary<string, AgentSlot> _slots = new(StringComparer.OrdinalIgnoreCase);
     private readonly List<RectangleF> _lastTabBounds = new();
+    private readonly List<RectangleF> _lastCompactBarBounds = new();
     private int _selectedTabIdx = 0;
     private int _lastLiveSlotCount = 0;
     private float _barSplitAnim = 0f; // 0 = unified single bar, 1 = fully split compact bars
+
+    private static string GetAgentColorDisplayName(string baseIcon) => baseIcon switch
+    {
+        "antigravity" => "Antigravity",
+        "gemini_blue" => "Gemini Azul",
+        "gemini_purple" => "Gemini Morado",
+        "gemini_red" => "Gemini Rojo",
+        _ => "Gemini",
+    };
+
+    private static Color GetAgentBadgeColor(string baseIcon) => baseIcon switch
+    {
+        "antigravity" => Color.FromArgb(255, 249, 115, 22),
+        "gemini_blue" => Color.FromArgb(255, 56, 189, 248),
+        "gemini_purple" => Color.FromArgb(255, 168, 85, 247),
+        "gemini_red" => Color.FromArgb(255, 244, 63, 94),
+        _ => Color.FromArgb(255, 66, 133, 244),
+    };
+
+    private static string GetToolFriendlyName(string iconKey) => (iconKey ?? "").ToLowerInvariant() switch
+    {
+        "docs" => "Documento",
+        "sheets" => "Hoja de cálculo",
+        "slides" => "Presentación",
+        "drive" => "Drive",
+        "gmail" => "Gmail",
+        "calendar" => "Calendario",
+        "photos" => "Fotos",
+        "youtube" => "YouTube",
+        "meet" => "Meet",
+        "tasks" => "Tareas",
+        "translate" => "Traductor",
+        "wallet" => "Wallet",
+        "pencil" => "Código",
+        "terminal" => "Terminal",
+        "browser" => "Navegador",
+        "github" => "GitHub",
+        "vision" => "Pantalla",
+        "camera" => "Cámara",
+        "camera_live" => "Cámara en vivo",
+        "compass" => "Coordenadas",
+        "game" => "Juego",
+        "draw" => "Imagen",
+        "files" => "Archivos",
+        "plan" => "Plan",
+        "figma" => "Figma",
+        "canva" => "Canva",
+        "notebook" => "Notas",
+        "tool" => "Herramienta",
+        _ => "",
+    };
+
+    private static string FormatSlotActivityBanner(string agentTitle, string baseIcon, string iconKey, string currentLabel)
+    {
+        string who = string.IsNullOrWhiteSpace(agentTitle) ? GetAgentColorDisplayName(baseIcon) : agentTitle;
+        string tool = (!string.IsNullOrWhiteSpace(iconKey) && !string.Equals(iconKey, baseIcon, StringComparison.OrdinalIgnoreCase))
+            ? GetToolFriendlyName(iconKey)
+            : "";
+        string lbl = (currentLabel ?? "").Trim();
+        if (!string.IsNullOrEmpty(tool))
+        {
+            if (string.IsNullOrEmpty(lbl) || lbl.Equals("Listo", StringComparison.OrdinalIgnoreCase) || lbl.Equals(who, StringComparison.OrdinalIgnoreCase))
+                return $"{who} usando {tool}";
+            if (lbl.Contains(tool, StringComparison.OrdinalIgnoreCase))
+                return $"{who} · {lbl}";
+            return $"{who} ({tool}) · {lbl}";
+        }
+        if (string.IsNullOrEmpty(lbl) || lbl.Equals(who, StringComparison.OrdinalIgnoreCase))
+            return $"{who} activo";
+        return $"{who} · {lbl}";
+    }
 
     private void PruneExpiredAgentIdentities(DateTime now)
     {
@@ -78,13 +150,17 @@ internal sealed partial class SkydiveHudWindow
         else if (isFirstRemote)
         {
             baseIcon = BaseAgentKey(true);
-            title = "Gemini App";
+            title = "Gemini";
         }
         else
         {
             baseIcon = PickDistinctSubagentColor();
-            int num = Math.Max(1, _knownAgents.Count);
-            title = isSub ? $"Subagente {num}" : (isRemote ? $"Gemini #{num}" : $"Agente {num}");
+            string baseTitle = GetAgentColorDisplayName(baseIcon);
+            int dupCount = 0;
+            foreach (var kv in _slots)
+                if (!kv.Value.IsMergingOut && string.Equals(kv.Value.BaseIcon, baseIcon, StringComparison.OrdinalIgnoreCase))
+                    dupCount++;
+            title = dupCount > 0 ? $"{baseTitle} #{dupCount + 1}" : baseTitle;
         }
 
         var rec = new AgentIdentityRecord
@@ -105,6 +181,7 @@ internal sealed partial class SkydiveHudWindow
     {
         _slots.Clear();
         _lastTabBounds.Clear();
+        _lastCompactBarBounds.Clear();
         _selectedTabIdx = 0;
         _lastLiveSlotCount = 0;
         _barSplitAnim = 0f;
@@ -129,6 +206,38 @@ internal sealed partial class SkydiveHudWindow
         if (live.Count < 2) return null;
         int idx = Math.Clamp(_selectedTabIdx, 0, live.Count - 1);
         return live[idx];
+    }
+
+    private int HitTestSlotIndex(float localX, float localY, float iconRadius = 54f)
+    {
+        if (!_drawerOpen && _lastCompactBarBounds.Count >= 2)
+        {
+            for (int bi = 0; bi < _lastCompactBarBounds.Count; bi++)
+                if (_lastCompactBarBounds[bi].Contains(localX, localY)) return bi;
+        }
+
+        float baseX = BaseCanvasW * 0.5f + _magX;
+        float baseY = 58f + _magY;
+        var ordered = new List<AgentSlot>(_slots.Values);
+        ordered.Sort((a, b) => a.CreatedUtc.CompareTo(b.CreatedUtc));
+        var live = new List<AgentSlot>(4);
+        foreach (var s in ordered)
+            if (!s.IsMergingOut && s.SlotAlpha >= 0.10f && live.Count < 4) live.Add(s);
+
+        if (live.Count >= 2)
+        {
+            int bestIdx = -1;
+            float bestD2 = iconRadius * iconRadius;
+            for (int i = 0; i < live.Count; i++)
+            {
+                float dx = localX - (baseX + live[i].OffsetX);
+                float dy = localY - baseY;
+                float d2 = dx * dx + dy * dy;
+                if (d2 <= bestD2) { bestD2 = d2; bestIdx = i; }
+            }
+            if (bestIdx >= 0) return bestIdx;
+        }
+        return -1;
     }
 
     private bool IsPointOverAnySlotIcon(float localX, float localY, float radius = 50f)
@@ -255,7 +364,7 @@ internal sealed partial class SkydiveHudWindow
                     sub = new AgentSlot
                     {
                         Id = sid,
-                        Title = $"Subagente {si}",
+                        Title = GetAgentColorDisplayName(col),
                         BaseIcon = col,
                         IconKey = col,
                         Label = "Subagente activo...",
@@ -433,6 +542,7 @@ internal sealed partial class SkydiveHudWindow
 
     private void DrawMultiAgentCompactBars(Graphics g, List<AgentSlot> allSlots, float sc, float effPillAlpha, float py)
     {
+        _lastCompactBarBounds.Clear();
         if (IsCompactSwarmMode()) return; // >4 mini-Geminis: NO mini HUD bars!
         var visibleSlots = new List<AgentSlot>(4);
         foreach (var s in allSlots)
@@ -476,6 +586,8 @@ internal sealed partial class SkydiveHudWindow
             float targetBx = startX + i * (eachW + gap);
             float bx = centerBarX + (targetBx - centerBarX) * splitEase;
             float barAlpha = effPillAlpha * Math.Clamp(0.25f + 0.75f * splitEase * sl.SlotAlpha, 0f, 1f);
+            if (!sl.IsMergingOut)
+                _lastCompactBarBounds.Add(new RectangleF(bx, adjPy, eachW, bh));
             if (barAlpha < 0.02f) continue;
 
             using var path = RoundedRect(bx, adjPy, eachW, bh, cornerR);
@@ -508,9 +620,15 @@ internal sealed partial class SkydiveHudWindow
             }
             g.Clip = prevClip;
 
+            // Agent identity color dot on the left of each separated bar
+            Color badgeCol = GetAgentBadgeColor(sl.BaseIcon);
+            float dotD = 6.4f * sc;
+            using (var db = new SolidBrush(Color.FromArgb((int)(235 * barAlpha), badgeCol.R, badgeCol.G, badgeCol.B)))
+                g.FillEllipse(db, bx + 11f * sc, adjPy + (bh - dotD) * 0.5f, dotD, dotD);
+
             string txt = string.IsNullOrWhiteSpace(sl.Label) ? sl.Title : sl.Label;
             using var tb = new SolidBrush(Color.FromArgb((int)(244 * barAlpha), 245, 247, 250));
-            g.DrawString(txt, _stepFontCache, tb, new RectangleF(bx + 10f * sc, adjPy, eachW - 20f * sc, bh), sf);
+            g.DrawString(txt, _stepFontCache, tb, new RectangleF(bx + 22f * sc, adjPy, Math.Max(12f, eachW - 32f * sc), bh), sf);
         }
     }
 
@@ -542,19 +660,24 @@ internal sealed partial class SkydiveHudWindow
             var rect = new RectangleF(tx, py, tabW, tabBarH - 4f * sc);
             _lastTabBounds.Add(rect);
             bool sel = i == _selectedTabIdx;
-            var (c1, _) = GetRealIconGlowColors(sl.IconKey);
+            Color badgeCol = GetAgentBadgeColor(sl.BaseIcon);
             using var tp = RoundedRect(rect.X, rect.Y, rect.Width, rect.Height, rect.Height * 0.5f);
             using var tbg = new SolidBrush(sel
-                ? Color.FromArgb((int)(62 * drawerAlpha), c1.R, c1.G, c1.B)
+                ? Color.FromArgb((int)(62 * drawerAlpha), badgeCol.R, badgeCol.G, badgeCol.B)
                 : Color.FromArgb((int)(22 * drawerAlpha), 255, 255, 255));
             g.FillPath(tbg, tp);
             if (sel)
             {
-                using var trim = new Pen(Color.FromArgb((int)(95 * drawerAlpha), c1.R, c1.G, c1.B), 1.0f * sc);
+                using var trim = new Pen(Color.FromArgb((int)(110 * drawerAlpha), badgeCol.R, badgeCol.G, badgeCol.B), 1.0f * sc);
                 g.DrawPath(trim, tp);
             }
-            using var tfg = new SolidBrush(Color.FromArgb((int)((sel ? 250 : 180) * drawerAlpha), 240, 244, 250));
-            g.DrawString(sl.Title, _stepFontCache, tfg, rect, sf);
+            float dotD = 6.0f * sc;
+            using (var db = new SolidBrush(Color.FromArgb((int)((sel ? 250 : 195) * drawerAlpha), badgeCol.R, badgeCol.G, badgeCol.B)))
+                g.FillEllipse(db, rect.X + 8f * sc, rect.Y + (rect.Height - dotD) * 0.5f, dotD, dotD);
+
+            var textRect = new RectangleF(rect.X + 17f * sc, rect.Y, Math.Max(10f, rect.Width - 22f * sc), rect.Height);
+            using var tfg = new SolidBrush(Color.FromArgb((int)((sel ? 250 : 185) * drawerAlpha), 240, 244, 250));
+            g.DrawString(sl.Title, _stepFontCache, tfg, textRect, sf);
         }
         return tabBarH;
     }

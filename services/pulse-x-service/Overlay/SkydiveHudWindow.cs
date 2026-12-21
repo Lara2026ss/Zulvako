@@ -237,6 +237,7 @@ internal sealed partial class SkydiveHudWindow : IDisposable
                             if (_lastTabBounds[ti].Contains(localX, localY)) { clickedTab = ti; break; }
                     }
 
+                    int hitSlot = HitTestSlotIndex(localX, localY, 54f);
                     if (clickedTab >= 0)
                     {
                         _lastIconClickUtc = now;
@@ -250,6 +251,33 @@ internal sealed partial class SkydiveHudWindow : IDisposable
                         _springUtc = now;
                         _springImpulse = 0.18f;
                         PlayHudSound("drawer_close", 0.48f);
+                    }
+                    else if (hitSlot >= 0)
+                    {
+                        _lastIconClickUtc = now;
+                        if (!_drawerOpen)
+                        {
+                            _selectedTabIdx = hitSlot;
+                            _drawerOpen = true;
+                            _pillHidden = false;
+                            _phaseStartUtc = now;
+                            PlayHudSound("click", 0.48f);
+                            _jellyScaleV += 2.4f;
+                        }
+                        else if (hitSlot != _selectedTabIdx && CountLiveSlots() >= 2)
+                        {
+                            _selectedTabIdx = hitSlot;
+                            PlayHudSound("click", 0.44f);
+                            _jellyScaleV += 1.4f;
+                        }
+                        else
+                        {
+                            _drawerOpen = false;
+                            PlayHudSound("drawer_close", 0.48f);
+                            _jellyScaleV -= 1.8f;
+                        }
+                        _springUtc = now;
+                        _springImpulse = 0.20f;
                     }
                     else if (IsPointOverAnySlotIcon(localX, localY, 54f) || inHeader)
                     {
@@ -1960,21 +1988,25 @@ internal sealed partial class SkydiveHudWindow : IDisposable
             {
             AgentSlot tabSlot = drawerVisible ? GetSelectedLiveSlot(activeSlots) : null;
             bool effRemote = tabSlot != null ? tabSlot.IsRemote : isRemote;
+            string effBaseIcon = tabSlot != null ? tabSlot.BaseIcon : BaseAgentKey(effRemote);
+            string effActiveIcon = tabSlot != null ? tabSlot.IconKey : _renderKey;
+            string effAgentTitle = tabSlot != null ? tabSlot.Title : GetAgentColorDisplayName(effBaseIcon);
+            string effCurrentAction = tabSlot != null ? tabSlot.Label : ActiveLabel(taskLabel, steps);
             var effectiveSteps = tabSlot != null
                 ? tabSlot.Log
                 : isRemote
                     ? (drawerVisible ? _remoteActivityLog : null)
                     : (steps != null && steps.Count > 0 ? steps : (drawerVisible ? _localThoughtLog : null));
             string label = phase is "collapse" or "detransform" or "fadeout" ? finishBadge : ActiveLabel(taskLabel, steps);
-            if (string.IsNullOrWhiteSpace(label)) label = effRemote ? "Gemini App" : "Pensando...";
+            if (string.IsNullOrWhiteSpace(label)) label = effRemote ? "Gemini" : "Pensando...";
             if (_drawerOpen && phase is not ("collapse" or "detransform" or "fadeout"))
             {
                 if (effRemote)
                 {
                     int cnt = effectiveSteps?.Count ?? 0;
                     label = cnt > 0
-                        ? $"Gemini App · Pensamientos ({cnt})"
-                        : "Gemini App · Actividad";
+                        ? $"{effAgentTitle} · Pensamientos ({cnt})"
+                        : $"{effAgentTitle} · Actividad";
                 }
                 else
                 {
@@ -1983,8 +2015,8 @@ internal sealed partial class SkydiveHudWindow : IDisposable
                     if (effectiveSteps != null)
                         foreach (var sItem in effectiveSteps) if (sItem.State == "done") doneCnt++;
                     label = totCnt > 0
-                        ? $"{(tabSlot?.Title ?? "Antigravity")} · Pasos ({doneCnt}/{totCnt})"
-                        : $"{(tabSlot?.Title ?? "Antigravity")} · Pensamiento";
+                        ? $"{effAgentTitle} · Pasos ({doneCnt}/{totCnt})"
+                        : $"{effAgentTitle} · Pensamiento";
                 }
             }
             if (!string.Equals(label, _lblCur, StringComparison.Ordinal))
@@ -1996,6 +2028,10 @@ internal sealed partial class SkydiveHudWindow : IDisposable
             double lblAge = (now - _lblUtc).TotalSeconds;
 
             // Clicking the icon smoothly toggles the drawer; bar extends progressively with actual steps/tasks
+            string activityBannerText = drawerVisible && phase is not ("collapse" or "detransform" or "fadeout")
+                ? FormatSlotActivityBanner(effAgentTitle, effBaseIcon, effActiveIcon, effCurrentAction)
+                : "";
+            bool showActivityBanner = !string.IsNullOrWhiteSpace(activityBannerText);
             bool showThoughtBanner = drawerVisible && !effRemote && !string.IsNullOrWhiteSpace(tabSlot != null ? tabSlot.Thought : _currentThought) && phase is not ("collapse" or "detransform" or "fadeout");
             bool showStepsList = effectiveSteps != null && effectiveSteps.Count > 0 &&
                 (drawerVisible || (!isRemote && phase is "acting" or "thinking" or "hold_expanded"));
@@ -2023,8 +2059,10 @@ internal sealed partial class SkydiveHudWindow : IDisposable
             // Progressive width: compact when few/no steps, extends smoothly as tasks & steps grow
             float compactTargetW = Math.Clamp(Math.Max(shownTextW + 56f, shownSteps > 0 ? maxStepW + 34f : 0f), 124f, 360f);
             float drawerContentW = Math.Max(shownTextW + 84f, maxStepW + 46f);
+            if (showActivityBanner)
+                drawerContentW = Math.Max(drawerContentW, Math.Min(440f, g.MeasureString(activityBannerText, stepFont).Width + 56f));
             if (showThoughtBanner)
-                drawerContentW = Math.Max(drawerContentW, Math.Min(440f, g.MeasureString($"Pensamiento: {_currentThought}", stepFont).Width + 44f));
+                drawerContentW = Math.Max(drawerContentW, Math.Min(440f, g.MeasureString($"Pensamiento: {(tabSlot != null ? tabSlot.Thought : _currentThought)}", stepFont).Width + 44f));
             float drawerTargetW = Math.Clamp(drawerContentW, 210f, BaseCanvasW - 20f);
             float targetW = compactTargetW + (drawerTargetW - compactTargetW) * drawerEase;
             if (_pillW <= 1f) { _pillW = targetW; _pillWV = 0f; }
@@ -2040,9 +2078,10 @@ internal sealed partial class SkydiveHudWindow : IDisposable
             // Progressive height: smoothly animated by drawerEase when opening/closing and grows step-by-step
             float compactRowsH = (!drawerVisible && showStepsList && shownSteps > 0) ? (shownSteps * 18f + 10f) : 0f;
             float drawerTabsH = (drawerVisible && activeSlots.Count >= 2) ? 28f : 0f;
+            float drawerActivityH = showActivityBanner ? 30f : 0f;
             float drawerThoughtH = showThoughtBanner ? 34f : 0f;
-            float drawerRowsH = shownSteps > 0 ? (shownSteps * 26f + 12f) : (showThoughtBanner ? 8f : 0f);
-            float drawerExtraH = (drawerTabsH + drawerThoughtH + drawerRowsH) * drawerEase;
+            float drawerRowsH = shownSteps > 0 ? (shownSteps * 26f + 12f) : ((showThoughtBanner || showActivityBanner) ? 8f : 0f);
+            float drawerExtraH = (drawerTabsH + drawerActivityH + drawerThoughtH + drawerRowsH) * drawerEase;
             float extraH = Math.Max(compactRowsH * (1f - drawerEase), drawerExtraH);
             // Smooth spring spawn (driven by continuous _enterProgress, never snaps!) and upward despawn for the pill
             float pillSpawnT = Smooth(0f, 1f, _enterProgress);
@@ -2184,6 +2223,26 @@ internal sealed partial class SkydiveHudWindow : IDisposable
             }
             float listTopY = py + headerH;
             listTopY += DrawDrawerTabsIfNeeded(g, activeSlots, px, listTopY, pw, sc, drawerBodyAlpha);
+            if (showActivityBanner && drawerEase > 0.12f)
+            {
+                Color badgeCol = GetAgentBadgeColor(effBaseIcon);
+                using var actBg = new SolidBrush(Color.FromArgb((int)(36 * drawerBodyAlpha), badgeCol.R, badgeCol.G, badgeCol.B));
+                using var actPath = RoundedRect(px + 10f * sc, listTopY + 1f * sc, Math.Max(20f, pw - 20f * sc), 26f * sc, 8f * sc);
+                g.FillPath(actBg, actPath);
+                float aDotD = 6.6f * sc;
+                using (var aDot = new SolidBrush(Color.FromArgb((int)(245 * drawerBodyAlpha), badgeCol.R, badgeCol.G, badgeCol.B)))
+                    g.FillEllipse(aDot, px + 18f * sc, listTopY + 1f * sc + (26f * sc - aDotD) * 0.5f, aDotD, aDotD);
+                using var actBrush = new SolidBrush(Color.FromArgb((int)(246 * drawerBodyAlpha), 240, 245, 255));
+                using var actSf = new StringFormat(StringFormatFlags.NoWrap)
+                {
+                    Alignment = StringAlignment.Near,
+                    LineAlignment = StringAlignment.Center,
+                    Trimming = StringTrimming.EllipsisCharacter,
+                };
+                var actRect = new RectangleF(px + 30f * sc, listTopY + 1f * sc, Math.Max(1f, pw - 44f * sc), 26f * sc);
+                g.DrawString(activityBannerText, stepFont, actBrush, actRect, actSf);
+                listTopY += 30f * sc * drawerEase;
+            }
             string activeThoughtText = tabSlot != null ? tabSlot.Thought : _currentThought;
             if (showThoughtBanner && drawerEase > 0.12f && !string.IsNullOrWhiteSpace(activeThoughtText))
             {
