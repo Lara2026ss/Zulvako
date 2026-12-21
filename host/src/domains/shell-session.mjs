@@ -183,6 +183,9 @@ class PersistentShellSession {
     });
     this.proc.stdout.setEncoding("utf8");
     this.proc.stderr.setEncoding("utf8");
+    this.proc.stdin?.on("error", () => {});
+    this.proc.stdout?.on("error", () => {});
+    this.proc.stderr?.on("error", () => {});
     this.proc.on("exit", () => {
       this.proc = null;
     });

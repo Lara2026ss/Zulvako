@@ -2,6 +2,25 @@
 
 All notable changes to **Zulvako** (by **Saniko**) are documented in this file.
 
+## [1.1.0] - 2026-12-21
+
+### Highlights
+- **Benchmark Patterns Implemented:** Applied the top architectural patterns from `docs/BENCHMARK_MCP_RESEARCH.md` across Kernel, Code Mode, Pulse X (.NET 10), and all 9 Mega-Domains without losing any action (`617` actions with `100%` `.d.ts` parity).
+- **Code Mode `batch()` & Truncation:** Upgraded `runBatchMode` with bounded `concurrency`, `stopOnError`, and `AbortSignal` coordination; added explicit `{ truncated: true, omitted_chars }` metadata in `shapeOutput`.
+- **JobManager Ring Buffer & Process Tree Cleanup:** Bounded `200`-line log ring buffer and Windows process-tree termination (`taskkill /T /F`) on cancellation/shutdown.
+
+### Security
+- **Path & Archive Hardening (`guards.mjs`):** Blocked Windows reserved device names (`CON`, `NUL`, `COM1..9`, `LPT1..9`), `\\.\`/`\\?\` namespaces, NTFS Alternate Data Streams (`:`), symlink/junction escapes outside `baseDir`, and ZIP bombs (`>256 MB`, `>5000` entries, or `>500:1` ratio).
+- **Remote Gateway `Origin` 403 & Headers:** Enforced strict `Origin` header validation (`403 FORBIDDEN_ORIGIN`) against DNS rebinding on `/mcp` and OAuth routes, plus `X-Content-Type-Options: nosniff`, `X-Frame-Options: DENY`, and `Referrer-Policy: no-referrer`.
+- **Pulse X (.NET 10):** Added UIA connect/transaction timeouts (`2000ms` / `5000ms`), problematic process exclusions, reverse-order `Marshal.FinalReleaseComObject` cleanup in `finally`, and `try/finally` `ReleaseHdc` around `PrintWindow`.
+- **Domain Defenses:** Added CSV formula injection escaping (`documents.mjs`), sensitive URL parameter redaction & `STALE_SNAPSHOT_REF` invalidation on navigation (`cdp-bridge.mjs`), and CWE-88 `-`-prefixed path rejection + `checkFfmpegHealth()` (`ffmpeg-utils.mjs`).
+
+### Refactoring
+- Modularized all 9 Priority 1 monoliths (`file-edit-helpers.mjs`, `pulse-x-domain.mjs`, `code-mode.mjs`, `plus-kernel.mjs`, `sdk-facades.mjs`, `dts-generator.mjs`, `semantic-perception.mjs`, `cdp-bridge.mjs`, `remote-gateway.mjs`) behind clean barrel exports with `0` lost actions.
+
+### Bug Fixes
+- Added regression suite `tests/v110-benchmarks.test.mjs` covering all new security, domain, and Code Mode contracts (`101/101` tests passing without `--test-force-exit`).
+
 ## [1.0.0] - 2026-12-21
 
 ### Highlights

@@ -1,3 +1,4 @@
+import { PLUS_VERSION } from "../src/plus/plus-kernel.mjs";
 import test from "node:test";
 import assert from "node:assert/strict";
 import fs from "node:fs";
@@ -45,7 +46,7 @@ test("Guide, Workspace quick_read, Terminal and Web routing work cleanly", async
   try {
     const ov = await kernel.execute("Guide", { action: "overview" });
     assert.equal(ov.ok, true);
-    assert.equal(ov.data.version, "1.0.0");
+    assert.equal(ov.data.version, PLUS_VERSION);
     assert.equal(ov.data.domains.length, 9);
 
     const exPulse = await kernel.execute("Guide", { action: "explain", operation: "pulse_run" });
@@ -82,7 +83,7 @@ test("MCP Protocol v7.3: Resources, Resource Templates (jobs/snippets), Prompts,
 
   const { server, kernel } = await createPlusServer({ lazyRobloxBridge: true });
   const [clientTransport, serverTransport] = InMemoryTransport.createLinkedPair();
-  const client = new Client({ name: "test-mcp-client", version: "1.0.0" }, { capabilities: {} });
+  const client = new Client({ name: "test-mcp-client", version: PLUS_VERSION }, { capabilities: {} });
 
   try {
     await Promise.all([server.connect(serverTransport), client.connect(clientTransport)]);
@@ -94,7 +95,7 @@ test("MCP Protocol v7.3: Resources, Resource Templates (jobs/snippets), Prompts,
       assert.ok(uris.includes(u), `Missing resource ${u}`);
     }
     const ov = JSON.parse((await client.readResource({ uri: "zulvako://plus/overview" })).contents[0].text);
-    assert.equal(ov.version, "1.0.0");
+    assert.equal(ov.version, PLUS_VERSION);
     const sessRes = JSON.parse((await client.readResource({ uri: "zulvako://sessions/active" })).contents[0].text);
     assert.equal(sessRes.ok, true);
     assert.ok(Array.isArray(sessRes.sessions));
@@ -155,7 +156,7 @@ test("MCP Protocol v7.3: Resources, Resource Templates (jobs/snippets), Prompts,
 test("MCP Vision: nested _mcp_images -> ImageContent, VM strip, desktop.see() ocr_text, security & limits", async () => {
   const { server, kernel } = await createPlusServer({ lazyRobloxBridge: true });
   const [clientTransport, serverTransport] = InMemoryTransport.createLinkedPair();
-  const client = new Client({ name: "vision-test-client", version: "1.0.0" });
+  const client = new Client({ name: "vision-test-client", version: PLUS_VERSION });
   const tmpDir = fs.mkdtempSync(path.join(os.tmpdir(), "zulvako_vision_test_"));
   const tinyJpg = Buffer.from([0xff, 0xd8, 0xff, 0xe0, 0x00, 0x10, 0x4a, 0x46, 0x49, 0x46, 0x00, 0x01, 0xff, 0xd9]);
   const jpgPaths = [0, 1, 2, 3, 4].map((i) => {

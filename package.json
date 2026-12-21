@@ -1,6 +1,6 @@
 {
   "name": "zulvako",
-  "version": "1.0.0",
+  "version": "1.1.0",
   "description": "Zulvako by Saniko — Unified Windows MCP Server with Cloudflare Code Mode (2-tool default), Streamable HTTP + OAuth 2.1, Pulse X (.NET 10), and 9 Mega-Domains.",
   "type": "module",
   "main": "server.mjs",

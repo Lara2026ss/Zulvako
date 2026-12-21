@@ -5,14 +5,15 @@ import os from "node:os";
 import path from "node:path";
 import crypto from "node:crypto";
 import { createPlusServer } from "../server.mjs";
+import { PLUS_VERSION } from "../src/plus/plus-kernel.mjs";
 import { RemoteGateway } from "../src/remote/remote-gateway.mjs";
 
-test("v10.0.0 smoke: version 10.0.0 across kernel, all 9 Mega-Domains & cloudflare >= 90% reduction", async () => {
+test("v10.0.0 smoke: version across kernel, all 9 Mega-Domains & cloudflare >= 90% reduction", async () => {
   const { kernel } = await createPlusServer({ lazyRobloxBridge: true, loadPlugins: false });
   try {
     const ov = await kernel.execute("Guide", { action: "overview" });
     assert.equal(ov.ok, true);
-    assert.equal(ov.data.version, "1.0.0");
+    assert.equal(ov.data.version, PLUS_VERSION);
 
     const cf = kernel.listTools({ mode: "cloudflare" });
     const full = kernel.listTools({ mode: "full" });
@@ -80,7 +81,7 @@ test("v10.0.0 remote gateway: /admin/status diagnostics + recentLatencies, 403 t
     });
     assert.equal(admRes.status, 200);
     const adm = await admRes.json();
-    assert.equal(adm.version, "1.0.0");
+    assert.equal(adm.version, PLUS_VERSION);
     assert.ok(Array.isArray(adm.stats?.recentLatencies));
     assert.ok(adm.diagnostics && Array.isArray(adm.diagnostics.recent_errors));
     assert.ok(!JSON.stringify(adm).includes(info.adminToken), "Admin token must never leak in /admin/status");

@@ -1,3 +1,4 @@
+import { PLUS_VERSION } from "../src/plus/plus-kernel.mjs";
 import test from "node:test";
 import assert from "node:assert/strict";
 import path from "node:path";
@@ -61,7 +62,7 @@ test("v10.0.1 live invocations of Search, Code, Terminal and Plus (valid & inval
     // 4. Plus (direct dispatcher to Guide.overview, Workspace.quick_read, System.get_telemetry)
     const pGuide = await kernel.execute("Plus", { domain: "Guide", action: "overview" });
     assert.equal(pGuide.ok, true);
-    assert.equal(pGuide.data?.version, "1.0.0");
+    assert.equal(pGuide.data?.version, PLUS_VERSION);
 
     const pWs = await kernel.execute("Plus", {
       domain: "Workspace",
@@ -69,11 +70,11 @@ test("v10.0.1 live invocations of Search, Code, Terminal and Plus (valid & inval
       args: { path: path.join(ROOT, "package.json") },
     });
     assert.equal(pWs.ok, true);
-    assert.ok(JSON.stringify(pWs.data).includes("1.0.0") && JSON.stringify(pWs.data).includes("zulvako"));
+    assert.ok(JSON.stringify(pWs.data).includes(PLUS_VERSION) && JSON.stringify(pWs.data).includes("zulvako"));
 
     const pSys = await kernel.execute("Plus", { domain: "System", action: "get_telemetry" });
     assert.equal(pSys.ok, true);
-    assert.equal(pSys.data?.version, "v1.0.0");
+    assert.equal(pSys.data?.version, `v${PLUS_VERSION}`);
 
     // 5. Plus with invalid action -> clean structured error with closest_actions
     const pBad = await kernel.execute("Plus", { domain: "Workspace", action: "quick_reaad_typo" });

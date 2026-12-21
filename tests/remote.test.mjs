@@ -1,3 +1,4 @@
+import { PLUS_VERSION } from "../src/plus/plus-kernel.mjs";
 import test from "node:test";
 import assert from "node:assert/strict";
 import crypto from "node:crypto";
@@ -517,13 +518,13 @@ test("Fase B: terminal-ui, preflight --check-only, resilient tunnel backoff & ex
   // Preflight check-only contract
   const pre = await runPreflight({ port: 0, tunnel: "none" });
   assert.equal(pre.ok, true);
-  assert.equal(pre.version, "1.0.0");
+  assert.equal(pre.version, PLUS_VERSION);
   assert.ok(Array.isArray(pre.checks) && pre.checks.length >= 6);
 
   // Extended _buildAdminStatus metadata (no secrets leaked)
   const gw = new RemoteGateway({ port: 0 });
   const st = gw._buildAdminStatus();
-  assert.equal(st.version, "1.0.0");
+  assert.equal(st.version, PLUS_VERSION);
   assert.equal(typeof st.uptimeSec, "number");
   assert.equal(typeof st.toolMode, "string");
   assert.ok(st.stats && typeof st.stats.callsTotal === "number");
@@ -688,7 +689,7 @@ test("v9.6.0: remote cycle (initialize -> search -> execute -> DELETE /mcp) + HU
         params: {
           protocolVersion: "2025-03-26",
           capabilities: {},
-          clientInfo: { name: "v960-iphone", version: "1.0.0" },
+          clientInfo: { name: "v960-iphone", version: PLUS_VERSION },
         },
       }),
     });
