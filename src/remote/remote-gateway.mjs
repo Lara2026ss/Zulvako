@@ -218,6 +218,13 @@ export class RemoteGateway {
         if (parsed.origin === new URL(this.publicUrlOverride).origin) return true;
       } catch {}
     }
+    const reqHost = String(req.headers.host || "").trim().toLowerCase();
+    if (reqHost && parsed.host.toLowerCase() === reqHost) {
+      return true;
+    }
+    if (hostname === "gemini.google.com" || hostname.endsWith(".gemini.google.com")) {
+      return true;
+    }
     return false;
   }
 
@@ -267,13 +274,14 @@ export class RemoteGateway {
     const pathname = url.pathname;
     const method = req.method || "GET";
 
-    if (pathname === "/mcp" || pathname.startsWith("/.well-known/") || pathname === "/authorize" || pathname === "/token" || pathname === "/register" || pathname === "/revoke") {
-      if (req.headers.origin !== undefined && !this._isAllowedOrigin(req)) {
-        return sendJson(res, 403, {
-          ok: false,
-          error: "FORBIDDEN_ORIGIN: Origin no autorizado para este servidor MCP loopback.",
-        });
-      }
+    if (pathname === "/mcp" && req.headers.origin !== undefined && !this._isAllowedOrigin(req)) {
+      return sendJson(res, 403, {
+        ok: false,
+        error: "FORBIDDEN_ORIGIN: Origin no autorizado para este servidor MCP loopback.",
+      });
+    }
+
+    if (pathname === "/mcp" || pathname.startsWith("/.well-known/")) {
       this._applyCorsHeaders(req, res);
       if (method === "OPTIONS") {
         res.writeHead(204);
