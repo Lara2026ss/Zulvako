@@ -1924,7 +1924,11 @@ internal sealed partial class SkydiveHudWindow : IDisposable
                     float phaseShift = si * 1.1f;
                     float slotFloatY = 2.4f * MathF.Sin((float)_bobAngle + phaseShift);
                     string renderIcon = compactMiniMode ? sl.BaseIcon : sl.IconKey;
-                    Draw3DJellySprite(g, null, renderIcon, cx + sl.OffsetX, cy + slotFloatY, sl.Scale, 1f, 1f, slotAlpha, -1f, _tiltYaw, _tiltPitch, 0.03f * MathF.Sin((float)_rollAngle + phaseShift), (float)animSec, _specularPhase, _tiltPitch * 1.5f);
+                    // Subtle velocity-coupled elastic squash/stretch while icons glide apart or fuse together
+                    float velStretch = Math.Clamp(MathF.Abs(sl.OffsetXV) / 650f, 0f, 0.09f);
+                    float slotSx = 1f + velStretch;
+                    float slotSy = 1f / slotSx;
+                    Draw3DJellySprite(g, null, renderIcon, cx + sl.OffsetX, cy + slotFloatY, sl.Scale, slotSx, slotSy, slotAlpha, -1f, _tiltYaw, _tiltPitch, 0.03f * MathF.Sin((float)_rollAngle + phaseShift), (float)animSec, _specularPhase, _tiltPitch * 1.5f);
                 }
             }
             else

@@ -143,18 +143,38 @@ export function createZalvryxMcpServer(kernel, options = {}) {
   });
 
   let activeToolCalls = 0;
+  // 30-minute persistent agent ID registry (remembers each agent's ID across turns; auto-expires after 30 min)
+  const AGENT_ID_TTL_MS = 30 * 60_000;
+  const agentIdRegistry = new Map(); // sessionKey -> { agentId, lastSeenAt }
+  const resolvePersistentAgentId = (sessionKey, isRemoteClient, isSubagentCall) => {
+    const now = Date.now();
+    for (const [k, v] of agentIdRegistry.entries()) {
+      if (now - v.lastSeenAt > AGENT_ID_TTL_MS) agentIdRegistry.delete(k);
+    }
+    const baseKey = `${isRemoteClient ? "remote" : "local"}:${sessionKey || "default"}`;
+    let rec = agentIdRegistry.get(baseKey);
+    if (!rec) {
+      const randId = crypto.randomBytes(4).toString("hex");
+      rec = {
+        agentId: isRemoteClient ? `gemini_${randId}` : `antigravity_${randId}`,
+        lastSeenAt: now,
+      };
+      agentIdRegistry.set(baseKey, rec);
+    } else {
+      rec.lastSeenAt = now;
+    }
+    if (!isSubagentCall) return rec.agentId;
+    const subRand = crypto.randomBytes(3).toString("hex");
+    return `${rec.agentId}_sub_${subRand}`;
+  };
 
   server.setRequestHandler(CallToolRequestSchema, async (request, extra) => {
     const { name, arguments: args } = request.params;
     activeToolCalls += 1;
     const baseSid = String(getDefaultSessionId() || (isRemote ? "" : "stdio_default_session"));
-    const shortSid = baseSid ? baseSid.replace(/[^a-zA-Z0-9]/g, "").slice(0, 8) : crypto.randomBytes(3).toString("hex");
-    // Unique per-agent ID: concurrent Gemini App sessions & parallel subagents never collide or overwrite each other!
-    const callRand = crypto.randomBytes(3).toString("hex");
-    const agentId = isRemote
-      ? (activeToolCalls > 1 ? `gemini_sub_${shortSid}_${callRand}` : `gemini_${shortSid}`)
-      : (activeToolCalls > 1 ? `agy_sub_${callRand}` : "antigravity");
-    const isolatedSessionId = activeToolCalls > 1 ? `${baseSid || "agent"}_${callRand}` : (baseSid || `remote_${shortSid}`);
+    const isSubagentCall = activeToolCalls > 1;
+    const agentId = resolvePersistentAgentId(baseSid, isRemote, isSubagentCall);
+    const isolatedSessionId = isSubagentCall ? `${baseSid || "agent"}_${agentId.slice(-6)}` : (baseSid || agentId);
     let envelope;
     let isPulseOwnHud = false;
     try {

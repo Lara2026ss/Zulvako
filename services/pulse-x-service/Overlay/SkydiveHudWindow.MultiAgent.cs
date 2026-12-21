@@ -28,13 +28,76 @@ internal sealed partial class SkydiveHudWindow
         public List<HudStepEntry> Log = new();
     }
 
-    private static readonly string[] SubagentColorPool = { "gemini_blue", "gemini_purple", "gemini_red" };
+    private sealed class AgentIdentityRecord
+    {
+        public string AgentId;
+        public string Title;
+        public string BaseIcon;
+        public bool IsSubagent;
+        public DateTime LastSeenUtc;
+    }
 
+    private static readonly string[] SubagentColorPool = { "gemini_blue", "gemini_purple", "gemini_red" };
+    private static readonly TimeSpan AgentIdentityTtl = TimeSpan.FromMinutes(30);
+
+    private readonly Dictionary<string, AgentIdentityRecord> _knownAgents = new(StringComparer.OrdinalIgnoreCase);
     private readonly Dictionary<string, AgentSlot> _slots = new(StringComparer.OrdinalIgnoreCase);
     private readonly List<RectangleF> _lastTabBounds = new();
     private int _selectedTabIdx = 0;
     private int _lastLiveSlotCount = 0;
     private float _barSplitAnim = 0f; // 0 = unified single bar, 1 = fully split compact bars
+
+    private void PruneExpiredAgentIdentities(DateTime now)
+    {
+        var expired = new List<string>();
+        foreach (var kv in _knownAgents)
+            if ((now - kv.Value.LastSeenUtc) > AgentIdentityTtl) expired.Add(kv.Key);
+        foreach (var k in expired) _knownAgents.Remove(k);
+    }
+
+    private AgentIdentityRecord ResolveOrRememberAgent(string slotId, bool isRemote, DateTime now)
+    {
+        PruneExpiredAgentIdentities(now);
+        if (_knownAgents.TryGetValue(slotId, out var existing))
+        {
+            existing.LastSeenUtc = now;
+            return existing;
+        }
+        bool isSub = slotId.Contains("_sub_", StringComparison.OrdinalIgnoreCase)
+            || slotId.StartsWith("subagent_", StringComparison.OrdinalIgnoreCase);
+        bool isPrimaryAgy = !isRemote && !isSub && (slotId == "antigravity" || slotId.StartsWith("antigravity_", StringComparison.OrdinalIgnoreCase));
+        bool isFirstRemote = isRemote && !isSub && !HasAnyLiveRemoteSlot();
+
+        string baseIcon;
+        string title;
+        if (isPrimaryAgy)
+        {
+            baseIcon = BaseAgentKey(false);
+            title = "Antigravity";
+        }
+        else if (isFirstRemote)
+        {
+            baseIcon = BaseAgentKey(true);
+            title = "Gemini App";
+        }
+        else
+        {
+            baseIcon = PickDistinctSubagentColor();
+            int num = Math.Max(1, _knownAgents.Count);
+            title = isSub ? $"Subagente {num}" : (isRemote ? $"Gemini #{num}" : $"Agente {num}");
+        }
+
+        var rec = new AgentIdentityRecord
+        {
+            AgentId = slotId,
+            Title = title,
+            BaseIcon = baseIcon,
+            IsSubagent = isSub,
+            LastSeenUtc = now,
+        };
+        _knownAgents[slotId] = rec;
+        return rec;
+    }
 
     private bool IsCompactSwarmMode() => CountLiveSlots() > 4;
 
@@ -115,32 +178,13 @@ internal sealed partial class SkydiveHudWindow
 
         if (!_slots.TryGetValue(slotId, out var slot))
         {
-            bool isFirstRemote = isRemote && !_slots.ContainsKey("gemini_app") && !HasAnyLiveRemoteSlot();
-            string baseIcon;
-            string title;
-            if (!isRemote && slotId == "antigravity")
-            {
-                baseIcon = BaseAgentKey(false);
-                title = "Antigravity";
-            }
-            else if (isFirstRemote)
-            {
-                baseIcon = BaseAgentKey(true); // Rainbow Gemini for primary Gemini App
-                title = "Gemini App";
-            }
-            else
-            {
-                baseIcon = PickDistinctSubagentColor(); // Distinct blue / purple / red per extra agent/subagent
-                int num = Math.Max(1, CountLiveSlots());
-                title = isRemote ? $"Gemini #{num + 1}" : $"Subagente {num}";
-            }
-
+            var identity = ResolveOrRememberAgent(slotId, isRemote, now);
             slot = new AgentSlot
             {
                 Id = slotId,
-                Title = title,
-                BaseIcon = baseIcon,
-                IconKey = string.IsNullOrWhiteSpace(iconKey) ? baseIcon : ResolveSpriteKey(iconKey),
+                Title = identity.Title,
+                BaseIcon = identity.BaseIcon,
+                IconKey = string.IsNullOrWhiteSpace(iconKey) ? identity.BaseIcon : ResolveSpriteKey(iconKey),
                 IsRemote = isRemote,
                 CreatedUtc = now,
                 LastUpdateUtc = now,
@@ -149,6 +193,10 @@ internal sealed partial class SkydiveHudWindow
                 Scale = _slots.Count == 0 ? 1f : 0.54f,
             };
             _slots[slotId] = slot;
+        }
+        else
+        {
+            ResolveOrRememberAgent(slotId, isRemote, now);
         }
 
         slot.IsMergingOut = false;
@@ -344,30 +392,43 @@ internal sealed partial class SkydiveHudWindow
         }
     }
 
-    // Soft gelatinous slime/glucose bridge drawn between two icons while splitting apart or merging together
+    // Double-layer viscous gelatinous slime/glucose bridge with silky inner specular filament while splitting or merging
     private void DrawViscousBridge(Graphics g, float x1, float y1, float x2, float y2, string key1, string key2, float alpha)
     {
         float dist = MathF.Abs(x2 - x1);
-        if (dist < 6f || dist > 64f || alpha < 0.05f) return;
+        if (dist < 5f || dist > 68f || alpha < 0.04f) return;
 
-        float stretch = 1f - Smooth(10f, 62f, dist);
-        if (stretch < 0.04f) return;
+        float stretch = 1f - Smooth(8f, 66f, dist);
+        if (stretch < 0.03f) return;
 
         float midX = (x1 + x2) * 0.5f;
         float midY = (y1 + y2) * 0.5f;
-        float neckH = (12f + 16f * stretch) * stretch;
-        float bridgeW = dist * 0.92f;
+        float neckH = (11f + 19f * stretch) * stretch;
+        float bridgeW = dist * 0.96f;
         var (c1, _) = GetRealIconGlowColors(key1);
         var (c2, _) = GetRealIconGlowColors(key2);
 
-        using var path = new GraphicsPath();
-        path.AddEllipse(midX - bridgeW * 0.5f, midY - neckH * 0.5f, Math.Max(4f, bridgeW), Math.Max(4f, neckH));
-        using var br = new LinearGradientBrush(
-            new RectangleF(midX - bridgeW * 0.5f, midY - neckH * 0.5f, Math.Max(4f, bridgeW), Math.Max(4f, neckH)),
-            Color.FromArgb((int)(115 * stretch * alpha), c1.R, c1.G, c1.B),
-            Color.FromArgb((int)(115 * stretch * alpha), c2.R, c2.G, c2.B),
-            LinearGradientMode.Horizontal);
-        g.FillPath(br, path);
+        var outerRect = new RectangleF(midX - bridgeW * 0.5f, midY - neckH * 0.5f, Math.Max(4f, bridgeW), Math.Max(4f, neckH));
+        using (var path = new GraphicsPath())
+        {
+            path.AddEllipse(outerRect);
+            using var br = new LinearGradientBrush(
+                outerRect,
+                Color.FromArgb((int)(128 * stretch * alpha), c1.R, c1.G, c1.B),
+                Color.FromArgb((int)(128 * stretch * alpha), c2.R, c2.G, c2.B),
+                LinearGradientMode.Horizontal);
+            g.FillPath(br, path);
+        }
+
+        // Silky luminous inner core filament
+        float innerH = Math.Max(2.5f, neckH * 0.44f);
+        var innerRect = new RectangleF(midX - bridgeW * 0.42f, midY - innerH * 0.5f - neckH * 0.08f, Math.Max(3f, bridgeW * 0.84f), innerH);
+        using (var ip = new GraphicsPath())
+        {
+            ip.AddEllipse(innerRect);
+            using var ib = new SolidBrush(Color.FromArgb((int)(72 * stretch * alpha), 245, 250, 255));
+            g.FillPath(ib, ip);
+        }
     }
 
     private void DrawMultiAgentCompactBars(Graphics g, List<AgentSlot> allSlots, float sc, float effPillAlpha, float py)
