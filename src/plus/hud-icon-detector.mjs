@@ -153,7 +153,7 @@ const SIGNAL_RULES = [
   },
   {
     icon: "game",
-    label: "Jugando / control de juego...",
+    label: "Juegos",
     patterns: [
       /robloxplayerbeta|roblox\.com|build\s+a\s+boat|fishstrap|minecraft|steamapps/,
       /mode\s*[:=]\s*["']game["']/i,
@@ -230,7 +230,7 @@ export function detectHudForToolCall({ name = "", args = {}, isRemote = false } 
       return { icon: "compass", label: "Revisando coordenadas..." };
     }
     if (/\b(desktop\.game\.|camera\.rotate|mouse_move_relative|mode:\s*["']game["'])/i.test(codeHint)) {
-      return { icon: "game", label: "Controlando juego..." };
+      return { icon: "game", label: "Juegos" };
     }
     if (/\b(desktop\.scanRegions|scan_regions|hudRead)\b/i.test(codeHint)) {
       return { icon: "vision", label: "Analizando regiones..." };
@@ -310,10 +310,10 @@ export function detectHudForToolCall({ name = "", args = {}, isRemote = false } 
       return { icon: baseIcon, label: "Controlando escritorio..." };
     }
     if (/\b(blender\.|Blender\.|BlenderHD)/i.test(codeHint)) {
-      return { icon: "blender_3d", label: "Modelando en Blender 3D..." };
+      return { icon: "tool", label: "Blender" };
     }
     if (/\b(roblox\.|RobloxStudio\.)/.test(codeHint)) {
-      return { icon: "roblox", label: "Operando Roblox Studio..." };
+      return { icon: "game", label: "Juegos" };
     }
     if (/\b(audio\.|music\.|MusicStudio\.)/.test(codeHint)) {
       return { icon: "audio_music", label: "Procesando audio..." };

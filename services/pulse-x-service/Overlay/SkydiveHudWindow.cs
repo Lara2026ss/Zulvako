@@ -775,8 +775,8 @@ internal sealed partial class SkydiveHudWindow : IDisposable
             if (fullThought.Length > 140) fullThought = fullThought[..137] + "...";
             string nextLabel = TruncateLabel(label, 34);
             string nextState = norm is "live" or "rec" or "thinking" or "acting" ? norm : "thinking";
-            bool startingFreshTask = _phase is "idle" or "fadeout" or "detransform" or "collapse"
-                || (_phase == "standby" && (now - _phaseStartUtc).TotalSeconds > 12.0);
+            bool startingFreshTask = _phase == "idle"
+                || (!string.IsNullOrWhiteSpace(fullThought) && fullThought.Contains("iniciando", StringComparison.OrdinalIgnoreCase));
             if (startingFreshTask)
             {
                 _remoteActivityLog.Clear();
@@ -2044,7 +2044,7 @@ internal sealed partial class SkydiveHudWindow : IDisposable
                 ? FormatSlotActivityBanner(effAgentTitle, effBaseIcon, effActiveIcon, effCurrentAction)
                 : "";
             bool showActivityBanner = !string.IsNullOrWhiteSpace(activityBannerText);
-            bool showThoughtBanner = drawerVisible && !effRemote && !string.IsNullOrWhiteSpace(tabSlot != null ? tabSlot.Thought : _currentThought) && phase is not ("collapse" or "detransform" or "fadeout");
+            bool showThoughtBanner = false; // Never duplicate active action as a second "Pensamiento:" banner!
             bool showStepsList = effectiveSteps != null && effectiveSteps.Count > 0 &&
                 (drawerVisible || (!isRemote && phase is "acting" or "thinking" or "hold_expanded"));
             int maxRows = drawerVisible ? 7 : 3;

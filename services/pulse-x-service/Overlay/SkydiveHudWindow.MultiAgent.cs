@@ -107,7 +107,7 @@ internal sealed partial class SkydiveHudWindow
             ? GetToolFriendlyName(iconKey)
             : "";
         string lbl = (currentLabel ?? "").Trim();
-        if (!string.IsNullOrEmpty(tool))
+        if (!string.IsNullOrEmpty(tool) && !tool.Equals("Herramienta", StringComparison.OrdinalIgnoreCase))
         {
             if (string.IsNullOrEmpty(lbl) || lbl.Equals("Listo", StringComparison.OrdinalIgnoreCase) || lbl.Equals(who, StringComparison.OrdinalIgnoreCase))
                 return $"{who} usando {tool}";

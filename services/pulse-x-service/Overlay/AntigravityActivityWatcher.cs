@@ -83,7 +83,7 @@ internal static class AntigravityActivityWatcher
             try
             {
                 long len = new FileInfo(newest).Length;
-                _lastOffset = Math.Max(0, len - 6144);
+                _lastOffset = Math.Max(0, len - 96 * 1024);
             }
             catch { _lastOffset = 0; }
         }
@@ -92,13 +92,47 @@ internal static class AntigravityActivityWatcher
     private static int _activeSubagents = 0;
     private static List<HudStepEntry> _latestRealSteps = null;
 
-    private static void Emit(Action<string, string, string, int, List<HudStepEntry>> onState, string icon, string label, double idleSec = 22.0)
+    private static List<HudStepEntry> TryParseStepsNode(JsonNode stepsNode)
+    {
+        if (stepsNode == null) return null;
+        JsonArray arr = stepsNode as JsonArray;
+        if (arr == null)
+        {
+            try
+            {
+                string raw = stepsNode.GetValue<string>();
+                if (!string.IsNullOrWhiteSpace(raw))
+                    arr = JsonNode.Parse(raw)?.AsArray();
+            }
+            catch { }
+        }
+        if (arr == null || arr.Count == 0) return null;
+        var parsed = new List<HudStepEntry>(Math.Min(12, arr.Count));
+        foreach (var sn in arr)
+        {
+            if (sn is not JsonObject so) continue;
+            string title = (so["title"]?.GetValue<string>() ?? "").Trim();
+            string stRaw = (so["status"]?.GetValue<string>() ?? "pending").Trim().ToLowerInvariant();
+            if (string.IsNullOrEmpty(title)) continue;
+            string mapped = stRaw switch
+            {
+                "done" or "completed" => "done",
+                "in_progress" or "active" => "active",
+                "failed" or "error" => "error",
+                _ => "pending",
+            };
+            parsed.Add(new HudStepEntry { Label = title.Length > 72 ? title[..69] + "..." : title, State = mapped, ElapsedMs = 0 });
+        }
+        return parsed.Count > 0 ? parsed : null;
+    }
+
+    private static void Emit(Action<string, string, string, int, List<HudStepEntry>> onState, string icon, string label, double idleSec = 45.0, string hudState = "thinking")
     {
         _lastActivityUtc = DateTime.UtcNow;
-        _idleTimeoutSec = idleSec;
+        _idleTimeoutSec = Math.Max(42.0, idleSec);
         _isShowing = true;
         int agents = Math.Clamp(1 + _activeSubagents, 1, 6);
-        onState?.Invoke("thinking", icon, label, agents, _latestRealSteps);
+        onState?.Invoke(hudState, icon, label, agents, _latestRealSteps);
     }
 
     private static void PollOnce(string brainDir, Action<string, string, string, int, List<HudStepEntry>> onState)
@@ -123,7 +157,7 @@ internal static class AntigravityActivityWatcher
         using (var fs = new FileStream(_activeFile, FileMode.Open, FileAccess.Read, FileShare.ReadWrite | FileShare.Delete))
         {
             fs.Seek(_lastOffset, SeekOrigin.Begin);
-            int toRead = (int)Math.Min(length - _lastOffset, 64 * 1024);
+            int toRead = (int)Math.Min(length - _lastOffset, 128 * 1024);
             byte[] buf = new byte[toRead];
             int read = fs.Read(buf, 0, toRead);
             _lastOffset += read;
@@ -154,46 +188,44 @@ internal static class AntigravityActivityWatcher
 
             if (toolCalls != null && toolCalls.Count > 0)
             {
-                var tc = toolCalls[toolCalls.Count - 1]?.AsObject();
-                if (tc == null) continue;
-                string name = tc["name"]?.GetValue<string>() ?? "";
-                var argsObj = tc["args"] as JsonObject;
-                string lowName = name.ToLowerInvariant();
-                if (lowName == "update_steps" && argsObj?["steps"] is JsonArray stepsArr && stepsArr.Count > 0)
+                JsonObject chosenTc = null;
+                string chosenName = "";
+                foreach (var tcNode in toolCalls)
                 {
-                    var parsed = new List<HudStepEntry>(Math.Min(10, stepsArr.Count));
-                    foreach (var sn in stepsArr)
+                    if (tcNode is not JsonObject tcItem) continue;
+                    string n = tcItem["name"]?.GetValue<string>() ?? "";
+                    string ln = n.ToLowerInvariant();
+                    var aObj = tcItem["args"] as JsonObject;
+                    if (ln == "update_steps" && aObj != null)
                     {
-                        if (sn is not JsonObject so) continue;
-                        string title = (so["title"]?.GetValue<string>() ?? "").Trim();
-                        string stRaw = (so["status"]?.GetValue<string>() ?? "pending").Trim().ToLowerInvariant();
-                        if (string.IsNullOrEmpty(title)) continue;
-                        string mapped = stRaw switch
-                        {
-                            "done" or "completed" => "done",
-                            "in_progress" or "active" => "active",
-                            "failed" or "error" => "error",
-                            _ => "pending",
-                        };
-                        parsed.Add(new HudStepEntry { Label = title.Length > 72 ? title[..69] + "..." : title, State = mapped, ElapsedMs = 0 });
+                        var parsedSteps = TryParseStepsNode(aObj["steps"]);
+                        if (parsedSteps != null) _latestRealSteps = parsedSteps;
                     }
-                    if (parsed.Count > 0) _latestRealSteps = parsed;
+                    if (ln is "invoke_subagent" or "swarm")
+                        _activeSubagents = Math.Min(5, _activeSubagents + 1);
+
+                    // Prefer real action tools over meta status tools (update_focus / update_steps)
+                    if (chosenTc == null || (ln != "update_focus" && ln != "update_steps"))
+                    {
+                        chosenTc = tcItem;
+                        chosenName = n;
+                    }
                 }
-                if (lowName is "invoke_subagent" or "swarm")
-                    _activeSubagents = Math.Min(5, _activeSubagents + 1);
-                var (icon, label) = MapToolCall(name, argsObj);
-                Emit(onState, icon, label, idleSec: 22.0);
+                if (chosenTc != null)
+                {
+                    var (icon, label) = MapToolCall(chosenName, chosenTc["args"] as JsonObject);
+                    Emit(onState, icon, label, idleSec: 45.0);
+                }
                 continue;
             }
 
             if (string.Equals(type, "PLANNER_RESPONSE", StringComparison.OrdinalIgnoreCase))
             {
-                // Do not show "Escribiendo respuesta..." or message icon; let HUD despawn cleanly when finished
+                // Turn finished: do not show "Escribiendo respuesta..." and keep HUD visible >= 40s in standby
                 _activeSubagents = 0;
                 if (_isShowing)
                 {
-                    _isShowing = false;
-                    onState?.Invoke("idle", "antigravity", "", 1, _latestRealSteps);
+                    Emit(onState, "antigravity", "Listo", idleSec: 45.0, hudState: "done");
                 }
             }
         }
@@ -256,10 +288,12 @@ internal static class AntigravityActivityWatcher
             return ("wallet", "Abriendo Wallet...");
         if (cleaned.Contains("tasks.google") || cleaned.Contains("google_tasks"))
             return ("tasks", "Gestionando tareas...");
-        if (cleaned.Contains("robloxplayerbeta") || cleaned.Contains("roblox.com") || cleaned.Contains("fishstrap") || cleaned.Contains("camera.rotate"))
-            return ("game", "Controlando juego...");
+        if (cleaned.Contains("blender") || cleaned.Contains("bpy.") || cleaned.Contains("bmesh") || cleaned.Contains(".blend"))
+            return ("tool", "Blender");
+        if (cleaned.Contains("robloxplayerbeta") || cleaned.Contains("roblox.com") || cleaned.Contains("robloxstudio") || cleaned.Contains("fishstrap") || cleaned.Contains("minecraft") || cleaned.Contains("camera.rotate") || cleaned.Contains("desktop.game"))
+            return ("game", "Juegos");
         if (cleaned.Contains("cursor_position") || cleaned.Contains("mouse.position") || cleaned.Contains("coord_space") || cleaned.Contains("find_target"))
-            return ("compass", "Revisando coordenadas...");
+            return ("compass", "Coordenadas");
         return null;
     }
 
@@ -314,13 +348,13 @@ internal static class AntigravityActivityWatcher
         if (low == "send_message") return ("message", "Enviando mensaje...");
         if (low is "invoke_subagent" or "manage_subagents" or "swarm") return ("swarm", "Orquestando agentes...");
 
-        // 3. Terminal & web search
+        // 3. Terminal & web search (never dump raw shell command text!)
         if (low == "run_command")
         {
             string cmd = GetArgString(args, "CommandLine");
             var hit = MatchConnectorText(cmd);
             if (hit.HasValue) return hit.Value;
-            return ("terminal", "Ejecutando terminal...");
+            return ("terminal", "Terminal");
         }
         if (low == "search_web")
         {
@@ -330,14 +364,21 @@ internal static class AntigravityActivityWatcher
             return ("browser", "Buscando en la web...");
         }
 
-        // 4. External MCP connectors (ServerName + ToolName)
+        // 4. External MCP connectors (always use tool icon for connectors/Blender, short clean label)
         if (low == "call_mcp_tool")
         {
             string srv = GetArgString(args, "ServerName");
             string tool = GetArgString(args, "ToolName");
-            var hit = MatchConnectorText($"{srv} {tool}");
+            string argsJson = args?["Arguments"]?.ToJsonString() ?? "";
+            string probe = $"{srv} {tool} {(argsJson.Length > 240 ? argsJson[..240] : argsJson)}";
+            var hit = MatchConnectorText(probe);
             if (hit.HasValue) return hit.Value;
-            return ("tool", string.IsNullOrEmpty(srv) ? "Usando conector MCP..." : $"Conector {srv}");
+            string lowTool = tool.ToLowerInvariant();
+            if (lowTool == "terminal") return ("terminal", "Terminal");
+            if (lowTool == "code") return ("pencil", "Código");
+            if (lowTool == "video") return ("youtube", "Video");
+            if (lowTool == "web") return ("browser", "Navegador");
+            return ("tool", "Conector");
         }
 
         return ("antigravity", "Antigravity trabajando...");
