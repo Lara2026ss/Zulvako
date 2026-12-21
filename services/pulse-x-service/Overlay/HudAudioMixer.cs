@@ -14,8 +14,8 @@ namespace ZalvryxPulseX.Overlay;
 internal static class HudAudioMixer
 {
     private const int SampleRate = 22050;
-    private const int ChunkSamples = 512; // ~23 ms latency
-    private const int NumBuffers = 4;
+    private const int ChunkSamples = 256; // ~11.6 ms ultra-tight animation sync
+    private const int NumBuffers = 3;
     private const int MaxOneShotVoices = 8;
 
     private static readonly object Sync = new();
@@ -318,7 +318,7 @@ internal static class HudAudioMixer
                 var cur = Marshal.PtrToStructure<WAVEHDR>(hdrPtrs[nextBuf]);
                 if ((cur.dwFlags & WHDR_DONE) == 0 && (cur.dwFlags & WHDR_PREPARED) != 0)
                 {
-                    Thread.Sleep(6);
+                    Thread.Sleep(2);
                     continue;
                 }
                 if ((cur.dwFlags & WHDR_PREPARED) != 0)

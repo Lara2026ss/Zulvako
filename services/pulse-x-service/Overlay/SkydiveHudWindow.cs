@@ -665,6 +665,14 @@ internal sealed partial class SkydiveHudWindow : IDisposable
             {
                 _finishOk = norm == "done";
                 if (_finishOk) PlayHudSound("done");
+                // Mark active thoughts/steps as completed so they switch to green dot + past-tense verb
+                string finalSt = _finishOk ? "done" : "error";
+                if (_remoteActivityLog.Count > 0 && _remoteActivityLog[^1].State == "active")
+                    _remoteActivityLog[^1].State = finalSt;
+                if (_localThoughtLog.Count > 0 && _localThoughtLog[^1].State == "active")
+                    _localThoughtLog[^1].State = finalSt;
+                if (_steps.Count > 0 && _steps[^1].State == "active")
+                    _steps[^1].State = finalSt;
                 _finishBadge = string.IsNullOrWhiteSpace(label) ? (_finishOk ? "Listo" : "Error") : TruncateLabel(label, 22);
                 _pillHidden = false;
                 _hudState = norm;
@@ -1611,6 +1619,93 @@ internal sealed partial class SkydiveHudWindow : IDisposable
         return EmbeddedIcons.ContainsKey(k) ? k : "gemini";
     }
 
+    private static readonly (string Prefix, string Past)[] PastVerbMap =
+    {
+        ("Ejecutando", "Ejecutó"),
+        ("Realizando", "Realizó"),
+        ("Editando", "Editó"),
+        ("Modificando", "Modificó"),
+        ("Actualizando", "Actualizó"),
+        ("Parcheando", "Parcheó"),
+        ("Creando", "Creó"),
+        ("Generando", "Generó"),
+        ("Construyendo", "Construyó"),
+        ("Verificando", "Verificó"),
+        ("Validando", "Validó"),
+        ("Probando", "Probó"),
+        ("Auditando", "Auditó"),
+        ("Comprobando", "Comprobó"),
+        ("Leyendo", "Leyó"),
+        ("Inspeccionando", "Inspeccionó"),
+        ("Revisando", "Revisó"),
+        ("Analizando", "Analizó"),
+        ("Buscando", "Buscó"),
+        ("Consultando", "Consultó"),
+        ("Explorando", "Exploró"),
+        ("Escribiendo", "Escribió"),
+        ("Guardando", "Guardó"),
+        ("Redactando", "Redactó"),
+        ("Abriendo", "Abrió"),
+        ("Navegando", "Navegó"),
+        ("Iniciando", "Inició"),
+        ("Lanzando", "Lanzó"),
+        ("Compilando", "Compiló"),
+        ("Publicando", "Publicó"),
+        ("Subiendo", "Subió"),
+        ("Instalando", "Instaló"),
+        ("Capturando", "Capturó"),
+        ("Escaneando", "Escaneó"),
+        ("Observando", "Observó"),
+        ("Midiendo", "Midió"),
+        ("Eliminando", "Eliminó"),
+        ("Borrando", "Borró"),
+        ("Limpiando", "Limpió"),
+        ("Moviendo", "Movió"),
+        ("Haciendo clic", "Hizo clic"),
+        ("Tecleando", "Tecleó"),
+        ("Jugando", "Jugó"),
+        ("Descargando", "Descargó"),
+        ("Renderizando", "Renderizó"),
+        ("Exportando", "Exportó"),
+        ("Procesando", "Procesó"),
+        ("Planeando", "Planeó"),
+        ("Pensando", "Analizó"),
+        ("Razonando", "Razonó"),
+        ("Conectando", "Conectó"),
+        ("Sincronizando", "Sincronizó"),
+        ("Reiniciando", "Reinició"),
+        ("Ejecutar", "Ejecutó"),
+        ("Editar", "Editó"),
+        ("Crear", "Creó"),
+        ("Verificar", "Verificó"),
+        ("Realizar", "Realizó"),
+    };
+
+    private static string FormatStepLabel(HudStepEntry st)
+    {
+        string raw = (st?.Label ?? "").Trim();
+        if (string.IsNullOrEmpty(raw)) return "";
+        if (st.State != "done") return raw;
+
+        string trimmed = raw.TrimEnd('.', '…').Trim();
+        foreach (var (prefix, past) in PastVerbMap)
+        {
+            if (trimmed.StartsWith(prefix, StringComparison.OrdinalIgnoreCase))
+            {
+                string rest = trimmed[prefix.Length..];
+                if (rest.Length == 0 || char.IsWhiteSpace(rest[0]) || rest[0] == ':')
+                    return past + rest;
+            }
+        }
+        // Already past tense? Keep as-is
+        foreach (var (_, past) in PastVerbMap)
+        {
+            if (trimmed.StartsWith(past, StringComparison.OrdinalIgnoreCase))
+                return trimmed;
+        }
+        return $"Realizó: {trimmed}";
+    }
+
     private static string ActiveLabel(string taskLabel, List<HudStepEntry> steps)
     {
         for (int i = steps.Count - 1; i >= 0; i--)
@@ -1763,7 +1858,7 @@ internal sealed partial class SkydiveHudWindow : IDisposable
                 for (int i = 0; i < shownSteps; i++)
                 {
                     var st = effectiveSteps[off + i];
-                    string stTxt = $"{st.Label} {(st.ElapsedMs > 0 ? st.ElapsedMs + "ms" : "")}";
+                    string stTxt = $"{FormatStepLabel(st)} {(st.ElapsedMs > 0 ? st.ElapsedMs + "ms" : "")}";
                     maxStepW = Math.Max(maxStepW, g.MeasureString(stTxt, stepFont).Width + 28f);
                 }
             }
@@ -1979,7 +2074,7 @@ internal sealed partial class SkydiveHudWindow : IDisposable
 
                     var lblRect = new RectangleF(px + 28f * sc, ry, Math.Max(1f, pw - (st.ElapsedMs > 0 ? 84f : 42f) * sc), rowStepH);
                     using var lbr = new SolidBrush(Color.FromArgb((int)((active ? 248 : done ? 215 : 175) * drawerBodyAlpha), 232, 238, 246));
-                    g.DrawString(st.Label ?? "", stepFont, lbr, lblRect, leftSf);
+                    g.DrawString(FormatStepLabel(st), stepFont, lbr, lblRect, leftSf);
 
                     if (st.ElapsedMs > 0)
                     {
@@ -2075,7 +2170,7 @@ internal sealed partial class SkydiveHudWindow : IDisposable
         };
         if (specific != null && HudAudioMixer.HasSound(specific))
         {
-            HudAudioMixer.PlayOneShot(specific, 0.62f, 85);
+            HudAudioMixer.PlayOneShot(specific, 0.58f, 35);
         }
     }
 
