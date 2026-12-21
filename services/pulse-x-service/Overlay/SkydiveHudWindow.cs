@@ -17,8 +17,8 @@ namespace ZalvryxPulseX.Overlay;
 
 internal sealed partial class SkydiveHudWindow : IDisposable
 {
-    private const int BaseCanvasW = 460;
-    private const int BaseCanvasH = 286;
+    private const int BaseCanvasW = 540;
+    private const int BaseCanvasH = 360;
     private const float BaseCompactW = 252f;
     private const float BaseCompactH = 40f;
     private const float BarTopY = 96f;
@@ -62,9 +62,10 @@ internal sealed partial class SkydiveHudWindow : IDisposable
     private readonly List<HudStepEntry> _localThoughtLog = new();
     private string _currentThought = "";
     private bool _drawerOpen;
-    private bool _wasLmbDown;
+    private bool _clickThrough = true;
     private DateTime _lastIconClickUtc = DateTime.MinValue;
     private RectangleF _lastPillBounds;
+    private RectangleF _lastCloseBtnBounds;
     private DateTime _taskStartUtc;
     private DateTime _phaseStartUtc;
     private DateTime _animOriginUtc;
@@ -173,6 +174,21 @@ internal sealed partial class SkydiveHudWindow : IDisposable
         _ready.Wait(1500);
     }
 
+    private void SetClickThrough(bool clickThrough)
+    {
+        if (_hwnd == IntPtr.Zero || _clickThrough == clickThrough) return;
+        _clickThrough = clickThrough;
+        try
+        {
+            int cur = Win32.GetWindowLong(_hwnd, Win32.GWL_EXSTYLE);
+            int next = clickThrough
+                ? (cur | (int)Win32.WS_EX_TRANSPARENT)
+                : (cur & ~(int)Win32.WS_EX_TRANSPARENT);
+            if (next != cur) Win32.SetWindowLong(_hwnd, Win32.GWL_EXSTYLE, next);
+        }
+        catch { }
+    }
+
     private void RunMessageLoop()
     {
         _wndProcDelegate = (hWnd, msg, wParam, lParam) =>
@@ -180,6 +196,60 @@ internal sealed partial class SkydiveHudWindow : IDisposable
             if (msg == WM_RUN_UI)
             {
                 DrainUiQueue();
+                return IntPtr.Zero;
+            }
+            if (msg == Win32.WM_MOUSEACTIVATE)
+            {
+                return (IntPtr)Win32.MA_NOACTIVATE;
+            }
+            if (msg == Win32.WM_HOTKEY && wParam.ToInt32() == HOTKEY_ID_HUD_TOGGLE)
+            {
+                var updated = PulseConfigManager.Update(new System.Text.Json.Nodes.JsonObject { ["toggle"] = true });
+                ApplyConfig(updated, showFeedback: true);
+                return IntPtr.Zero;
+            }
+            if (msg == Win32.WM_LBUTTONDOWN)
+            {
+                var now = DateTime.UtcNow;
+                if ((now - _lastIconClickUtc).TotalMilliseconds > 200.0)
+                {
+                    int raw = lParam.ToInt32();
+                    float physX = (short)(raw & 0xFFFF);
+                    float physY = (short)((raw >> 16) & 0xFFFF);
+                    float localX = physX / Math.Max(0.5f, _dpiScale);
+                    float localY = physY / Math.Max(0.5f, _dpiScale);
+                    float dx = localX - (BaseCanvasW * 0.5f);
+                    float dy = localY - 54f;
+                    float dist = MathF.Sqrt(dx * dx + dy * dy);
+                    bool inCloseBtn = _drawerOpen && _lastCloseBtnBounds.Width > 1f && _lastCloseBtnBounds.Contains(localX, localY);
+                    bool inHeader = _lastPillBounds.Width > 1f && localX >= _lastPillBounds.X && localX <= _lastPillBounds.Right && localY >= _lastPillBounds.Y && localY <= _lastPillBounds.Y + 40f;
+
+                    if (inCloseBtn)
+                    {
+                        _lastIconClickUtc = now;
+                        _drawerOpen = false;
+                        PlayHudSound("click", 0.45f);
+                    }
+                    else if (dist < 48f || inHeader)
+                    {
+                        _lastIconClickUtc = now;
+                        _drawerOpen = !_drawerOpen;
+                        if (_drawerOpen)
+                        {
+                            _pillHidden = false;
+                            _phaseStartUtc = now;
+                        }
+                        _jellyScaleV += 2.8f;
+                        _springUtc = now;
+                        _springImpulse = 0.24f;
+                        PlayHudSound("click", 0.52f);
+                    }
+                }
+                // Consume click completely so it never passes through to the window behind
+                return IntPtr.Zero;
+            }
+            if (msg == Win32.WM_LBUTTONUP || msg == Win32.WM_RBUTTONDOWN || msg == Win32.WM_RBUTTONUP)
+            {
                 return IntPtr.Zero;
             }
             return Win32.DefWindowProc(hWnd, msg, wParam, lParam);
@@ -589,35 +659,45 @@ internal sealed partial class SkydiveHudWindow : IDisposable
                 return;
             }
 
+            string fullThought = string.IsNullOrWhiteSpace(label) ? "" : label.Trim();
+            if (fullThought.Length > 140) fullThought = fullThought[..137] + "...";
             string nextLabel = TruncateLabel(label, 34);
             string nextState = norm is "live" or "rec" or "thinking" or "acting" ? norm : "thinking";
+            bool startingFreshTask = _phase is "idle" or "fadeout" or "detransform" or "collapse"
+                || (_phase == "standby" && (now - _phaseStartUtc).TotalSeconds > 12.0);
+            if (startingFreshTask)
+            {
+                _remoteActivityLog.Clear();
+                _localThoughtLog.Clear();
+                if (externalSteps == null || externalSteps.Count == 0) _steps = new List<HudStepEntry>();
+            }
             bool stateChanged = nextState != _hudState || nextLabel != _taskLabel;
-            _pillHidden = pillHidden ?? false;
+            _pillHidden = _drawerOpen ? false : (pillHidden ?? false);
             _taskLabel = nextLabel;
-            if (!string.IsNullOrWhiteSpace(nextLabel) && nextLabel != "Listo" && nextLabel != "Pulse X")
-                _currentThought = nextLabel;
+            if (!string.IsNullOrWhiteSpace(fullThought) && fullThought != "Listo" && fullThought != "Pulse X")
+                _currentThought = fullThought;
             _hudState = nextState;
             if (_hudState != "rec") _recordingActive = false;
-            // Preserve active steps while transitioning between thinking <-> acting
-            if (!string.IsNullOrWhiteSpace(nextLabel) && nextLabel != "Listo")
+            // Record full (untruncated) thought/activity entry for the current task
+            if (!string.IsNullOrWhiteSpace(fullThought) && fullThought != "Listo" && fullThought != "Pulse X")
             {
                 if (_isRemote)
                 {
-                    if (_remoteActivityLog.Count == 0 || !string.Equals(_remoteActivityLog[^1].Label, nextLabel, StringComparison.Ordinal))
+                    if (_remoteActivityLog.Count == 0 || !string.Equals(_remoteActivityLog[^1].Label, fullThought, StringComparison.Ordinal))
                     {
                         if (_remoteActivityLog.Count > 0 && _remoteActivityLog[^1].State == "active")
                             _remoteActivityLog[^1].State = "done";
-                        _remoteActivityLog.Add(new HudStepEntry { Label = nextLabel, State = "active", ElapsedMs = 0 });
+                        _remoteActivityLog.Add(new HudStepEntry { Label = fullThought, State = "active", ElapsedMs = 0 });
                         while (_remoteActivityLog.Count > 8) _remoteActivityLog.RemoveAt(0);
                     }
                 }
                 else
                 {
-                    if (_localThoughtLog.Count == 0 || !string.Equals(_localThoughtLog[^1].Label, nextLabel, StringComparison.Ordinal))
+                    if (_localThoughtLog.Count == 0 || !string.Equals(_localThoughtLog[^1].Label, fullThought, StringComparison.Ordinal))
                     {
                         if (_localThoughtLog.Count > 0 && _localThoughtLog[^1].State == "active")
                             _localThoughtLog[^1].State = "done";
-                        _localThoughtLog.Add(new HudStepEntry { Label = nextLabel, State = "active", ElapsedMs = 0 });
+                        _localThoughtLog.Add(new HudStepEntry { Label = fullThought, State = "active", ElapsedMs = 0 });
                         while (_localThoughtLog.Count > 8) _localThoughtLog.RemoveAt(0);
                     }
                 }
@@ -771,7 +851,7 @@ internal sealed partial class SkydiveHudWindow : IDisposable
             _jellyScaleV += accel * dt;
             _jellyScale = Math.Clamp(_jellyScale + _jellyScaleV * dt, 0.65f, 1.32f);
 
-            // Interactive cursor proximity tilt + magnetic pull + poke impulse (never steals focus)
+            // Interactive cursor proximity tilt + dynamic non-passthrough hit-testing (never steals focus)
             float targetYaw = 0f, targetPitch = 0f, targetMagX = 0f, targetMagY = 0f;
             if (_phase != "idle" && _phase != "fadeout" && Win32.GetCursorPos(out var curPt))
             {
@@ -780,29 +860,11 @@ internal sealed partial class SkydiveHudWindow : IDisposable
                 float dx = (curPt.X - iconCenterScreenX) / Math.Max(0.5f, _dpiScale);
                 float dy = (curPt.Y - iconCenterScreenY) / Math.Max(0.5f, _dpiScale);
                 float dist = MathF.Sqrt(dx * dx + dy * dy);
-                bool lmbDown = (Win32.GetAsyncKeyState(0x01) & 0x8000) != 0;
-                if (lmbDown && !_wasLmbDown && (now - _lastIconClickUtc).TotalMilliseconds > 260.0)
-                {
-                    float localX = (curPt.X - _originX) / Math.Max(0.5f, _dpiScale);
-                    float localY = (curPt.Y - _originY) / Math.Max(0.5f, _dpiScale);
-                    bool inPill = _lastPillBounds.Width > 1f && _lastPillBounds.Contains(localX, localY);
-                    if (dist < 44f)
-                    {
-                        _lastIconClickUtc = now;
-                        _drawerOpen = !_drawerOpen;
-                        if (_drawerOpen) _pillHidden = false;
-                        _jellyScaleV += 2.8f;
-                        _springUtc = now;
-                        _springImpulse = 0.24f;
-                        PlayHudSound("click", 0.52f);
-                    }
-                    else if (_drawerOpen && !inPill)
-                    {
-                        _lastIconClickUtc = now;
-                        _drawerOpen = false;
-                    }
-                }
-                _wasLmbDown = lmbDown;
+                float localX = (curPt.X - _originX) / Math.Max(0.5f, _dpiScale);
+                float localY = (curPt.Y - _originY) / Math.Max(0.5f, _dpiScale);
+                bool inPill = _lastPillBounds.Width > 1f && _lastPillBounds.Contains(localX, localY);
+                bool overInteractive = dist < 48f || inPill;
+                SetClickThrough(!overInteractive);
                 const float magRadius = 185f;
                 if (dist < magRadius)
                 {
@@ -929,8 +991,7 @@ internal sealed partial class SkydiveHudWindow : IDisposable
                         _phase = "standby";
                         _lifecycle = HudLifecycleState.MorphingToGemini;
                         _hudState = "standby";
-                        _pillHidden = true;
-                        _drawerOpen = false;
+                        if (!_drawerOpen) _pillHidden = true;
                         string baseKey = BaseAgentKey(_isRemote);
                         _iconKind = baseKey;
                         if (!string.Equals(_renderKey, baseKey, StringComparison.OrdinalIgnoreCase))
@@ -941,7 +1002,7 @@ internal sealed partial class SkydiveHudWindow : IDisposable
                         _stateTtlMs = _standbyTtlMs;
                         _phaseStartUtc = now;
                     }
-                    else
+                    else if (!_drawerOpen)
                     {
                         BeginDetransformOrFade(now);
                     }
@@ -978,6 +1039,7 @@ internal sealed partial class SkydiveHudWindow : IDisposable
                 _curH += (BaseCompactH * 0.68f - _curH) * (1f - MathF.Exp(-10f * dt));
                 if (t >= 1f)
                 {
+                    SetClickThrough(true);
                     _phase = "idle";
                     _lifecycle = HudLifecycleState.Hidden;
                     _hudState = "idle";
@@ -1437,7 +1499,9 @@ internal sealed partial class SkydiveHudWindow : IDisposable
                     maxStepW = Math.Max(maxStepW, g.MeasureString(stTxt, stepFont).Width + 28f);
                 }
             }
-            float targetW = Math.Clamp(Math.Max(shownTextW + 62f, maxStepW + 38f), 124f, BaseCanvasW - 24f);
+            float targetW = _drawerOpen
+                ? Math.Clamp(Math.Max(460f, Math.Max(shownTextW + 96f, maxStepW + 52f)), 440f, BaseCanvasW - 20f)
+                : Math.Clamp(Math.Max(shownTextW + 62f, maxStepW + 38f), 124f, BaseCanvasW - 24f);
             if (_pillW <= 1f) { _pillW = targetW; _pillWV = 0f; }
             else
             {
@@ -1445,11 +1509,12 @@ internal sealed partial class SkydiveHudWindow : IDisposable
                 const float pwZeta = 0.74f;
                 float pwAcc = pwOmega * pwOmega * (targetW - _pillW) - 2f * pwZeta * pwOmega * _pillWV;
                 _pillWV += pwAcc * 0.016f;
-                _pillW = Math.Clamp(_pillW + _pillWV * 0.016f, 106f, BaseCanvasW - 20f);
+                _pillW = Math.Clamp(_pillW + _pillWV * 0.016f, 106f, BaseCanvasW - 16f);
             }
 
-            float thoughtBannerH = showThoughtBanner ? 22f : 0f;
-            float extraH = thoughtBannerH + (shownSteps > 0 ? (shownSteps * 18f + 10f) : (showThoughtBanner ? 8f : 0f));
+            float rowH = _drawerOpen ? 28f : 18f;
+            float thoughtBannerH = showThoughtBanner ? 34f : 0f;
+            float extraH = thoughtBannerH + (shownSteps > 0 ? (shownSteps * rowH + 14f) : (showThoughtBanner ? 10f : 0f));
             // Smooth spring spawn (drop-in from top) and elastic upward despawn for the black pill
             float pillSpawnT = phase == "enter" ? Smooth(0f, 0.52f, (float)animSec) : 1f;
             float pillDespawnT = phase == "fadeout" ? Math.Clamp(1f - alpha, 0f, 1f) : 0f;
@@ -1457,11 +1522,14 @@ internal sealed partial class SkydiveHudWindow : IDisposable
             float pillLiftY = -(1f - pillSpawnT) * 14f - pillDespawnT * 14f;
 
             float pw = Math.Max(42f, _pillW * sc * pillScaleX);
-            float ph = (PillH + extraH) * sc;
+            float ph = Math.Min((PillH + extraH) * sc, (BaseCanvasH - BarTopY - 8f) * sc);
             float headerH = PillH * sc;
             float px = (BaseCanvasW - pw) / 2f;
             float py = BarTopY + (1f - sc) * 10f + pillLiftY;
             _lastPillBounds = new RectangleF(px, py, pw, ph);
+            _lastCloseBtnBounds = _drawerOpen
+                ? new RectangleF(px + pw - 30f * sc, py + 7f * sc, 22f * sc, 22f * sc)
+                : RectangleF.Empty;
             float cornerR = shownSteps > 0 ? Math.Min(18f * sc, ph * 0.42f) : ph / 2f;
             float scaledFontPt = Math.Clamp(10.4f * sc, 6.0f, 12.0f);
             using var font = new Font(HudFontFamily, scaledFontPt, FontStyle.Regular, GraphicsUnit.Point);
@@ -1529,43 +1597,57 @@ internal sealed partial class SkydiveHudWindow : IDisposable
                 }
             }
 
-            // 4. Thought banner (Antigravity) + expandable step/thought list
+            // 4. Close chip (when drawer open) + Thought banner (Antigravity) + extended wrapped step/thought list
+            if (_drawerOpen && _lastCloseBtnBounds.Width > 1f)
+            {
+                using var cBg = new SolidBrush(Color.FromArgb((int)(42 * effPillAlpha), 255, 255, 255));
+                g.FillEllipse(cBg, _lastCloseBtnBounds);
+                using var cPen = new Pen(Color.FromArgb((int)(210 * effPillAlpha), 226, 232, 240), 1.4f * sc) { StartCap = LineCap.Round, EndCap = LineCap.Round };
+                float cx0 = _lastCloseBtnBounds.X + 7f * sc;
+                float cy0 = _lastCloseBtnBounds.Y + 7f * sc;
+                float cx1 = _lastCloseBtnBounds.Right - 7f * sc;
+                float cy1 = _lastCloseBtnBounds.Bottom - 7f * sc;
+                g.DrawLine(cPen, cx0, cy0, cx1, cy1);
+                g.DrawLine(cPen, cx1, cy0, cx0, cy1);
+            }
             float listTopY = py + headerH;
             if (showThoughtBanner)
             {
-                using var thBg = new SolidBrush(Color.FromArgb((int)(36 * effPillAlpha), 99, 102, 241));
-                using var thPath = RoundedRect(px + 10f * sc, listTopY + 1f * sc, Math.Max(20f, pw - 20f * sc), 18f * sc, 7f * sc);
+                using var thBg = new SolidBrush(Color.FromArgb((int)(40 * effPillAlpha), 99, 102, 241));
+                using var thPath = RoundedRect(px + 10f * sc, listTopY + 1f * sc, Math.Max(20f, pw - 20f * sc), 30f * sc, 8f * sc);
                 g.FillPath(thBg, thPath);
-                using var thBrush = new SolidBrush(Color.FromArgb((int)(235 * effPillAlpha), 196, 181, 253));
-                using var thSf = new StringFormat(StringFormatFlags.NoWrap)
+                using var thBrush = new SolidBrush(Color.FromArgb((int)(242 * effPillAlpha), 216, 204, 255));
+                using var thSf = new StringFormat
                 {
                     Alignment = StringAlignment.Near,
                     LineAlignment = StringAlignment.Center,
-                    Trimming = StringTrimming.EllipsisCharacter,
+                    Trimming = StringTrimming.EllipsisWord,
                 };
-                var thRect = new RectangleF(px + 16f * sc, listTopY + 1f * sc, Math.Max(1f, pw - 32f * sc), 18f * sc);
+                var thRect = new RectangleF(px + 16f * sc, listTopY + 2f * sc, Math.Max(1f, pw - 32f * sc), 28f * sc);
                 g.DrawString($"Pensamiento: {_currentThought}", stepFont, thBrush, thRect, thSf);
                 listTopY += thoughtBannerH * sc;
             }
             if (showStepsList && shownSteps > 0)
             {
                 int off = Math.Max(0, effectiveSteps.Count - shownSteps);
-                using var leftSf = new StringFormat(StringFormatFlags.NoWrap)
+                using var leftSf = new StringFormat(_drawerOpen ? 0 : StringFormatFlags.NoWrap)
                 {
                     Alignment = StringAlignment.Near,
                     LineAlignment = StringAlignment.Center,
-                    Trimming = StringTrimming.EllipsisCharacter,
+                    Trimming = _drawerOpen ? StringTrimming.EllipsisWord : StringTrimming.EllipsisCharacter,
                 };
                 using var rightSf = new StringFormat(StringFormatFlags.NoWrap)
                 {
                     Alignment = StringAlignment.Far,
                     LineAlignment = StringAlignment.Center,
                 };
+                float rowStepH = rowH * sc;
                 for (int i = 0; i < shownSteps; i++)
                 {
+                    float ry = listTopY + i * rowStepH;
+                    if (ry + rowStepH > py + ph - 4f * sc) break;
                     var st = effectiveSteps[off + i];
-                    float ry = listTopY + i * (18f * sc);
-                    float dotR = 2.6f * sc;
+                    float dotR = 2.8f * sc;
                     bool active = st.State == "active";
                     bool done = st.State == "done";
                     bool err = st.State == "error";
@@ -1574,16 +1656,16 @@ internal sealed partial class SkydiveHudWindow : IDisposable
                         : done ? Color.FromArgb((int)(225 * effPillAlpha), 52, 211, 153)
                         : Color.FromArgb((int)(185 * effPillAlpha), 148, 163, 184);
                     using var db = new SolidBrush(dotCol);
-                    g.FillEllipse(db, px + 16f * sc, ry + (9f * sc) - dotR, dotR * 2f, dotR * 2f);
+                    g.FillEllipse(db, px + 16f * sc, ry + (rowStepH * 0.5f) - dotR, dotR * 2f, dotR * 2f);
 
-                    var lblRect = new RectangleF(px + 28f * sc, ry, Math.Max(1f, pw - 82f * sc), 18f * sc);
-                    using var lbr = new SolidBrush(Color.FromArgb((int)((active ? 245 : done ? 205 : 165) * effPillAlpha), 226, 232, 240));
+                    var lblRect = new RectangleF(px + 28f * sc, ry, Math.Max(1f, pw - (st.ElapsedMs > 0 ? 84f : 42f) * sc), rowStepH);
+                    using var lbr = new SolidBrush(Color.FromArgb((int)((active ? 248 : done ? 215 : 175) * effPillAlpha), 232, 238, 246));
                     g.DrawString(st.Label ?? "", stepFont, lbr, lblRect, leftSf);
 
                     if (st.ElapsedMs > 0)
                     {
-                        var msRect = new RectangleF(px + pw - 62f * sc, ry, 48f * sc, 18f * sc);
-                        using var mbr = new SolidBrush(Color.FromArgb((int)(140 * effPillAlpha), 148, 163, 184));
+                        var msRect = new RectangleF(px + pw - 62f * sc, ry, 48f * sc, rowStepH);
+                        using var mbr = new SolidBrush(Color.FromArgb((int)(145 * effPillAlpha), 148, 163, 184));
                         g.DrawString($"{st.ElapsedMs}ms", stepFont, mbr, msRect, rightSf);
                     }
                 }
