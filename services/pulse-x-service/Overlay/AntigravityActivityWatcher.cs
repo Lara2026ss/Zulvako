@@ -6,7 +6,7 @@ using System.Text.Json.Nodes;
 using System.Threading;
 using System.Threading.Tasks;
 
-namespace ZalvryxPulseX.Overlay;
+namespace ZulvakoPulseX.Overlay;
 
 /// <summary>
 /// Watches Antigravity's active transcript.jsonl (read-only, shared handle, incremental tail)
@@ -14,8 +14,8 @@ namespace ZalvryxPulseX.Overlay;
 /// accurately switches to Terminal, Pencil (code), Docs, Plan, Message, Drive, Slides, Sheets,
 /// Figma, Canva, Gmail, Calendar, GitHub, YouTube, Compass, Vision, Game, or Swarm.
 ///
-/// Key rule: opted-in ONLY via ZALVRYX_AGY_WATCHER=auto|on (default: "off") so antigravity.png
-/// only appears when an agent calls Zalvryx Plus locally or during a real Antigravity Live session.
+/// Key rule: opted-in ONLY via ZULVAKO_AGY_WATCHER=auto|on (default: "off") so antigravity.png
+/// only appears when an agent calls Zulvako locally or during a real Antigravity Live session.
 /// For edit_file/write_file/read_file, ONLY the file path is inspected — NEVER the raw code body.
 /// </summary>
 internal static class AntigravityActivityWatcher
@@ -29,8 +29,8 @@ internal static class AntigravityActivityWatcher
 
     public static void Start(CancellationToken ct, Func<bool> shouldSkip, Action<string, string, string, int, List<HudStepEntry>> onState)
     {
-        string mode = (Environment.GetEnvironmentVariable("ZALVRYX_AGY_WATCHER") ?? "auto").Trim().ToLowerInvariant();
-        string hudEnv = (Environment.GetEnvironmentVariable("ZALVRYX_PULSE_HUD") ?? "auto").Trim().ToLowerInvariant();
+        string mode = (Environment.GetEnvironmentVariable("ZULVAKO_AGY_WATCHER") ?? "auto").Trim().ToLowerInvariant();
+        string hudEnv = (Environment.GetEnvironmentVariable("ZULVAKO_PULSE_HUD") ?? "auto").Trim().ToLowerInvariant();
         if (mode is "off" or "0" or "false" || hudEnv is "off" or "0" or "false")
             return;
 

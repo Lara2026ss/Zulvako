@@ -3,7 +3,7 @@ using System.Collections.Generic;
 using System.Drawing;
 using System.Drawing.Drawing2D;
 
-namespace ZalvryxPulseX.Overlay;
+namespace ZulvakoPulseX.Overlay;
 
 internal sealed partial class SkydiveHudWindow
 {

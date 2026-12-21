@@ -1,5 +1,5 @@
 """
-Zalvryx Plus v9.9.3 — Studio-Grade Parametric bmesh & Modifier Toolkit (Blender 4.1+ / 5.x safe).
+Zulvako v9.9.3 — Studio-Grade Parametric bmesh & Modifier Toolkit (Blender 4.1+ / 5.x safe).
 Provides clean multi-part hard-surface (panel seams, lofts, vents, radial bolts), organic subsurf
 with controlled creases/deformers, revolved lathes, NURBS curve tubes, safe booleans, collection
 hierarchy, Smart UVs, and exact Z=0 grounding.

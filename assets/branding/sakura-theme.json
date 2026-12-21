@@ -1,0 +1,45 @@
+{
+  "brand": {
+    "organization": "Saniko",
+    "product": "Zulvako",
+    "theme": "japanese-minimalist-sakura",
+    "version": "1.0.0"
+  },
+  "palette": {
+    "dark": {
+      "bgPrimary": "#16131A",
+      "bgSurface": "#201B26",
+      "bgElevated": "#2A2333",
+      "border": "#3B3147",
+      "sakuraPrimary": "#F7A8B8",
+      "sakuraHover": "#F48FB1",
+      "petalSoft": "#FFD1DC",
+      "accentTsubaki": "#D8436A",
+      "textPrimary": "#FDF6F8",
+      "textSecondary": "#CBBBC2",
+      "success": "#7EE0B8",
+      "warning": "#F7C873",
+      "danger": "#F06277"
+    },
+    "light": {
+      "bgPrimary": "#FFF7F9",
+      "bgSurface": "#FFEBF0",
+      "bgElevated": "#FFFFFF",
+      "border": "#F3D1DA",
+      "sakuraPrimary": "#E06D88",
+      "sakuraHover": "#D8436A",
+      "petalSoft": "#FFD1DC",
+      "accentTsubaki": "#B92D53",
+      "textPrimary": "#231920",
+      "textSecondary": "#614C56",
+      "success": "#1F7A5A",
+      "warning": "#9A6700",
+      "danger": "#B92D53"
+    }
+  },
+  "contrast": {
+    "standard": "WCAG AA",
+    "darkTextOnBg": "15.8:1",
+    "lightTextOnBg": "14.2:1"
+  }
+}

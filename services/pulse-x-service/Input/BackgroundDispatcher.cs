@@ -7,14 +7,14 @@ using System.Text.Json.Nodes;
 using System.Threading;
 using System.Threading.Tasks;
 using SWA = System.Windows.Automation;
-using ZalvryxPulseX.Capture;
-using ZalvryxPulseX.Native;
-using ZalvryxPulseX.Ocr;
-using ZalvryxPulseX.Overlay;
-using ZalvryxPulseX.Safety;
-using ZalvryxPulseX.Uia;
+using ZulvakoPulseX.Capture;
+using ZulvakoPulseX.Native;
+using ZulvakoPulseX.Ocr;
+using ZulvakoPulseX.Overlay;
+using ZulvakoPulseX.Safety;
+using ZulvakoPulseX.Uia;
 
-namespace ZalvryxPulseX.Input;
+namespace ZulvakoPulseX.Input;
 
 internal static partial class BackgroundDispatcher
 {
@@ -33,7 +33,7 @@ internal static partial class BackgroundDispatcher
     public static object SetHudState(JsonObject b)
     {
         string state = b["state"]?.GetValue<string>() ?? "idle";
-        string label = b["label"]?.GetValue<string>() ?? "Zalvryx Plus";
+        string label = b["label"]?.GetValue<string>() ?? "Zulvako";
         string icon = b["icon"]?.GetValue<string>() ?? "";
         string source = b["source"]?.GetValue<string>() ?? "";
         string agentId = b["agent_id"]?.GetValue<string>() ?? "";
@@ -48,9 +48,9 @@ internal static partial class BackgroundDispatcher
         int? standbyMs = b["standby_ms"] != null ? b["standby_ms"].GetValue<int>() : null;
 
         if (b["sound_muted"] != null)
-            ZalvryxPulseX.Overlay.HudAudioMixer.SetMuted(b["sound_muted"].GetValue<bool>());
+            ZulvakoPulseX.Overlay.HudAudioMixer.SetMuted(b["sound_muted"].GetValue<bool>());
         if (b["sound_volume"] != null)
-            ZalvryxPulseX.Overlay.HudAudioMixer.SetMasterVolume((float)b["sound_volume"].GetValue<double>());
+            ZulvakoPulseX.Overlay.HudAudioMixer.SetMasterVolume((float)b["sound_volume"].GetValue<double>());
 
         List<HudStepEntry> externalSteps = null;
         if (b["steps"] is JsonArray stepsArr)

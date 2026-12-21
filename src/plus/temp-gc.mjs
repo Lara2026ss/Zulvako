@@ -1,7 +1,7 @@
 /**
- * ZALVRYX PLUS v7.3.0 — AUTOMATIC TEMP ARTIFACTS GARBAGE COLLECTOR
- * Safely prunes stale staging folders in studio/scripts/motionweb/public/_zalvryx_tmp/
- * and orphaned zalvryx_* temp files in os.tmpdir() without blocking startup or leaking timers.
+ * ZULVAKO v7.3.0 — AUTOMATIC TEMP ARTIFACTS GARBAGE COLLECTOR
+ * Safely prunes stale staging folders in studio/scripts/motionweb/public/_zulvako_tmp/
+ * and orphaned zulvako_* temp files in os.tmpdir() without blocking startup or leaking timers.
  */
 
 import fs from "node:fs";
@@ -19,8 +19,8 @@ export function cleanStaleTempArtifacts({ maxAgeHours = 6, rootDir = DEFAULT_ROO
   const removedTmp = [];
   const errors = [];
 
-  // 1. Clean stale subfolders in studio/scripts/motionweb/public/_zalvryx_tmp/
-  const stageRoot = path.join(rootDir, "studio", "scripts", "motionweb", "public", "_zalvryx_tmp");
+  // 1. Clean stale subfolders in studio/scripts/motionweb/public/_zulvako_tmp/
+  const stageRoot = path.join(rootDir, "studio", "scripts", "motionweb", "public", "_zulvako_tmp");
   if (fs.existsSync(stageRoot)) {
     try {
       for (const entry of fs.readdirSync(stageRoot, { withFileTypes: true })) {
@@ -40,11 +40,11 @@ export function cleanStaleTempArtifacts({ maxAgeHours = 6, rootDir = DEFAULT_ROO
     }
   }
 
-  // 2. Clean orphaned zalvryx_* temp files/dirs in os.tmpdir()
+  // 2. Clean orphaned zulvako_* temp files/dirs in os.tmpdir()
   if (tmpDir && fs.existsSync(tmpDir)) {
     try {
       for (const entry of fs.readdirSync(tmpDir, { withFileTypes: true })) {
-        if (!entry.name.startsWith("zalvryx_")) continue;
+        if (!entry.name.startsWith("zulvako_")) continue;
         const full = path.join(tmpDir, entry.name);
         try {
           const st = fs.statSync(full);

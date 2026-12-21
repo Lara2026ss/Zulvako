@@ -8,6 +8,7 @@ import {
   blenderRefine,
   blenderLookdev,
   blenderAuditQuality,
+  blenderMeasureAssembly,
   blenderHdBuild,
 } from "../../../../src/plus/blender-hd.mjs";
 
@@ -41,6 +42,11 @@ export function registerBlenderHdDomain(kernel) {
         description: "Ejecuta el Quality Gate anti-slop sobre un .blend/.glb/.fbx/.obj devolviendo score 0..100, passed, issues y métricas.",
         params: { model_path: "string" },
         local: async ({ args }) => blenderAuditQuality(args.model_path || args.path, args),
+      },
+      measure_assembly: {
+        description: "Medición cuantitativa de ensamblaje (Reglas 09-11): compara dimensiones en cm contra parts.json, mide brechas padre-hijo en mm (target 0 mm), valida presupuesto de triángulos y devuelve hasta 5 correcciones numeradas.",
+        params: { model_path: "string", parts: "array (opcional)", parts_json_path: "string (opcional)", max_gap_mm: "number (default 2.0)", triangle_budget: "number (opcional)", target_dimensions_cm: "array (opcional [w,d,h])" },
+        local: async ({ args }) => blenderMeasureAssembly(args.model_path || args.path, args),
       },
       hd_build: {
         description: "Orquesta las 5 etapas completas con 1 auto-reparación si score < 80, export opcional (.glb/.fbx/.obj) y contact sheet 2x2.",

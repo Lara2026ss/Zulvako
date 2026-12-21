@@ -24,7 +24,7 @@ export async function runBuildTiktokShort({ kernel: k, args }) {
 
   const finalOut = path.resolve(manifest.outputPath);
   fs.mkdirSync(path.dirname(finalOut), { recursive: true });
-  const workDir = fs.mkdtempSync(path.join(os.tmpdir(), "zalvryx_tiktok_"));
+  const workDir = fs.mkdtempSync(path.join(os.tmpdir(), "zulvako_tiktok_"));
   const steps = {};
 
   try {

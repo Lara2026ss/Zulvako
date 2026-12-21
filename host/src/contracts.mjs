@@ -1,4 +1,4 @@
-/** Canonical Risk Levels, Error Taxonomy, ZalvryxError, and uniform Envelope contract. */
+/** Canonical Risk Levels, Error Taxonomy, ZulvakoError, and uniform Envelope contract. */
 
 export const RiskLevel = Object.freeze({
   READ: "READ",
@@ -21,7 +21,7 @@ export const ErrorCode = Object.freeze({
   EXECUTION_ERROR: "EXECUTION_ERROR",
 });
 
-export class ZalvryxError extends Error {
+export class ZulvakoError extends Error {
   /**
    * @param {string} code
    * @param {string} message
@@ -29,7 +29,7 @@ export class ZalvryxError extends Error {
    */
   constructor(code, message, opts = {}) {
     super(message);
-    this.name = "ZalvryxError";
+    this.name = "ZulvakoError";
     this.code = code;
     this.safeMessage = message;
     this.challenge = opts.challenge ?? null;

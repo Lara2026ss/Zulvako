@@ -51,7 +51,7 @@ export async function runGenerateTts({ args }) {
       usedProvider = "edge-tts";
       const mediaTarget = wantMp3
         ? outPath
-        : path.join(os.tmpdir(), `zalvryx_edge_${Date.now()}_${crypto.randomUUID().slice(0, 8)}.mp3`);
+        : path.join(os.tmpdir(), `zulvako_edge_${Date.now()}_${crypto.randomUUID().slice(0, 8)}.mp3`);
       if (!wantMp3) tempFiles.push(mediaTarget);
 
       const edgeArgs =
@@ -81,7 +81,7 @@ export async function runGenerateTts({ args }) {
       }
       usedProvider = "windows-sapi";
       const wavTarget = wantMp3
-        ? path.join(os.tmpdir(), `zalvryx_sapi_${Date.now()}_${crypto.randomUUID().slice(0, 8)}.wav`)
+        ? path.join(os.tmpdir(), `zulvako_sapi_${Date.now()}_${crypto.randomUUID().slice(0, 8)}.wav`)
         : outPath;
       if (wantMp3) tempFiles.push(wavTarget);
 
@@ -152,7 +152,7 @@ export async function runExpressiveDialogue({ args }) {
 
   const pref = String(args.provider || "auto").toLowerCase();
   const edgeInfo = pref === "windows-sapi" ? { available: false, mode: null } : await checkEdgeTts();
-  const workDir = fs.mkdtempSync(path.join(os.tmpdir(), "zalvryx_expr_dlg_"));
+  const workDir = fs.mkdtempSync(path.join(os.tmpdir(), "zulvako_expr_dlg_"));
 
   try {
     const wavParts = [];

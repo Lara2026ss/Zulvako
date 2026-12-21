@@ -10,7 +10,7 @@ using System.Text.Json.Nodes;
 using System.Threading;
 using System.Threading.Tasks;
 
-namespace ZalvryxPulseX.Http;
+namespace ZulvakoPulseX.Http;
 
 internal sealed class LocalAuthServer
 {
@@ -27,7 +27,7 @@ internal sealed class LocalAuthServer
         _tokenBytes = RandomNumberGenerator.GetBytes(32);
         _tokenHex = Convert.ToHexString(_tokenBytes).ToLowerInvariant();
         string localApp = Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData);
-        string secDir = Path.Combine(localApp, "ZalvryxHost", "security");
+        string secDir = Path.Combine(localApp, "ZulvakoHost", "security");
         Directory.CreateDirectory(secDir);
         _tokenFilePath = Path.Combine(secDir, $"pulsex_{port}.token");
         WriteRestrictedTokenFile(_tokenFilePath, _tokenHex);

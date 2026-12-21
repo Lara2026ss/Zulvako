@@ -7,7 +7,7 @@ description: "Fast root-cause bug triage, Flight Recorder inspection (Guide.diag
 
 ## Trigger & Scope
 
-Use this skill to diagnose and fix Zalvryx Plus bugs in one turn using the Flight Recorder, action auditor, and clean isolated test runs.
+Use this skill to diagnose and fix Zulvako bugs in one turn using the Flight Recorder, action auditor, and clean isolated test runs.
 
 ## Fast Workflow
 
@@ -17,7 +17,7 @@ Use this skill to diagnose and fix Zalvryx Plus bugs in one turn using the Fligh
 2. Audit catalog integrity:
    - Run `node scripts/audit-actions.mjs --json` to confirm 0 duplicate actions, 0 missing handlers, valid Zod schemas, and 0 double prefixes in `.d.ts`.
 3. Reproduce in isolation:
-   - Use temporary directories under `os.tmpdir()/zalvryx_*` and clean them up in `finally` (or `files.removeTempDir`).
+   - Use temporary directories under `os.tmpdir()/zulvako_*` and clean them up in `finally` (or `files.removeTempDir`).
 4. Add a minimal regression test in `tests/` and run `node --test <file>` (never use `--test-force-exit`).
 5. Before closing, run `npm run audit:all` (exit 0) and confirm zero local user paths or secrets in staged diffs.
 

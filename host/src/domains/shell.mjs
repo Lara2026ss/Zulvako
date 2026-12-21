@@ -2,7 +2,7 @@
 
 import { execFile, execFileSync, spawn } from "node:child_process";
 import { z } from "zod";
-import { ErrorCode, RiskLevel, ZalvryxError } from "../contracts.mjs";
+import { ErrorCode, RiskLevel, ZulvakoError } from "../contracts.mjs";
 import { DomainDefinition } from "../engine.mjs";
 import { assessCriticalShellCommand, buildSandboxedEnv, redactString, validateSafePath, validateShellCommand } from "../security/index.mjs";
 import {
@@ -83,7 +83,7 @@ function runSpawnCaptured(exe, args, { cwd, timeoutMs, envExtra = null, tail = n
     proc.on("close", (code) => {
       clearTimeout(timer);
       if (timedOut) {
-        reject(new ZalvryxError(ErrorCode.TIMEOUT, `El comando excedió ${Math.round(timeoutMs / 1000)}s (árbol de procesos terminado).`));
+        reject(new ZulvakoError(ErrorCode.TIMEOUT, `El comando excedió ${Math.round(timeoutMs / 1000)}s (árbol de procesos terminado).`));
         return;
       }
       const outRes = clipAndRedactWithMeta(applyTailGrep(Buffer.concat(outChunks).toString("utf8"), { tail, grep }));
@@ -118,7 +118,7 @@ function runExecFileCaptured(bin, args = [], { cwd = null, timeoutMs = 30_000, e
         const outRes = clipAndRedactWithMeta(applyTailGrep(stdout || "", { tail, grep }));
         const errRes = clipAndRedactWithMeta(applyTailGrep(stderr || "", { tail, grep }));
         if (err && err.killed && err.signal) {
-          reject(new ZalvryxError(ErrorCode.TIMEOUT, `execFile '${bin}' excedió ${Math.round(timeoutMs / 1000)}s.`));
+          reject(new ZulvakoError(ErrorCode.TIMEOUT, `execFile '${bin}' excedió ${Math.round(timeoutMs / 1000)}s.`));
           return;
         }
         const exitCode = err ? (typeof err.code === "number" ? err.code : 1) : 0;
@@ -333,12 +333,12 @@ export function createShellDomain() {
     handler: async (args) => {
       const bin = String(args.bin || "").trim();
       if (!bin || bin.includes("\0")) {
-        throw new ZalvryxError(ErrorCode.INVALID_ARGUMENT, "Binario inválido para exec_file.");
+        throw new ZulvakoError(ErrorCode.INVALID_ARGUMENT, "Binario inválido para exec_file.");
       }
       const safeArgs = (args.args || []).map((a) => {
         const s = String(a ?? "");
         if (s.includes("\0")) {
-          throw new ZalvryxError(ErrorCode.SECURITY_VIOLATION, "Byte nulo detectado en argumentos de exec_file.");
+          throw new ZulvakoError(ErrorCode.SECURITY_VIOLATION, "Byte nulo detectado en argumentos de exec_file.");
         }
         return s;
       });
@@ -428,7 +428,7 @@ export function createShellDomain() {
     handler: async (args) => {
       const running = [...jobs.values()].filter((j) => j.exitCode === null);
       if (running.length >= 10) {
-        throw new ZalvryxError(ErrorCode.RATE_LIMITED, "Máximo de 10 procesos simultáneos en segundo plano alcanzado.");
+        throw new ZulvakoError(ErrorCode.RATE_LIMITED, "Máximo de 10 procesos simultáneos en segundo plano alcanzado.");
       }
       const cmd = validateShellCommand(args.command, "powershell");
       const cwd = args.cwd ? validateSafePath(args.cwd, { mustExist: true }) : null;
@@ -494,7 +494,7 @@ export function createShellDomain() {
     inputSchema: z.object({ job_id: z.number().int().min(1), tail: z.number().int().min(1).max(5000).optional() }).strict(),
     handler: async (args) => {
       const job = jobs.get(args.job_id);
-      if (!job) throw new ZalvryxError(ErrorCode.NOT_FOUND, `Trabajo #${args.job_id} no encontrado.`);
+      if (!job) throw new ZulvakoError(ErrorCode.NOT_FOUND, `Trabajo #${args.job_id} no encontrado.`);
       return {
         job_id: job.id,
         pid: job.pid,
@@ -513,7 +513,7 @@ export function createShellDomain() {
     inputSchema: z.object({ job_id: z.number().int().min(1) }).strict(),
     handler: async (args) => {
       const job = jobs.get(args.job_id);
-      if (!job) throw new ZalvryxError(ErrorCode.NOT_FOUND, `Trabajo #${args.job_id} no encontrado.`);
+      if (!job) throw new ZulvakoError(ErrorCode.NOT_FOUND, `Trabajo #${args.job_id} no encontrado.`);
       killProcessTree(job.pid);
       return { job_id: job.id, terminated: true };
     },

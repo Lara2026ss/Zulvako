@@ -1,5 +1,5 @@
 /**
- * ZALVRYX PLUS — ZERO-DEPENDENCY TERMINAL UX HELPER (v9.5.1)
+ * ZULVAKO — ZERO-DEPENDENCY TERMINAL UX HELPER (v9.5.1)
  * Supports NO_COLOR, FORCE_COLOR, non-TTY fallback, --plain, --json,
  * responsive box width, key/value alignment, status badges, and secret redaction.
  */
@@ -84,5 +84,5 @@ export function formatBytes(bytes = 0) {
 export function redactTerminalText(raw) {
   return String(raw ?? "")
     .replace(/(bearer\s+)[a-zA-Z0-9._-]+/gi, "$1[REDACTED]")
-    .replace(/((?:x-zalvryx-admin-token|x-pulse-token|token|secret|password|authorization)\s*[:=]\s*)\S+/gi, "$1[REDACTED]");
+    .replace(/((?:x-zulvako-admin-token|x-pulse-token|token|secret|password|authorization)\s*[:=]\s*)\S+/gi, "$1[REDACTED]");
 }

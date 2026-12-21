@@ -1,5 +1,5 @@
 /**
- * ZALVRYX STUDIO — $0 FFMPEG / FFPROBE / FILMORA MEDIA UTILITIES
+ * ZULVAKO STUDIO — $0 FFMPEG / FFPROBE / FILMORA MEDIA UTILITIES
  * Shared helpers for programmatic TikTok video editing, probing, and ASS subtitle generation.
  */
 import fs from "node:fs";

@@ -1,4 +1,4 @@
-/** Domain 13: Workflows — Reproducible multi-step pipelines & isolated Zalvryx_* Windows Scheduled Tasks. */
+/** Domain 13: Workflows — Reproducible multi-step pipelines & isolated Zulvako_* Windows Scheduled Tasks. */
 
 import { execFile } from "node:child_process";
 import fs from "node:fs";
@@ -6,7 +6,7 @@ import os from "node:os";
 import path from "node:path";
 import { promisify } from "node:util";
 import { z } from "zod";
-import { ErrorCode, RiskLevel, ZalvryxError } from "../contracts.mjs";
+import { ErrorCode, RiskLevel, ZulvakoError } from "../contracts.mjs";
 import { DomainDefinition } from "../engine.mjs";
 import { buildSandboxedEnv, validateSafePath } from "../security/index.mjs";
 
@@ -14,7 +14,7 @@ const execFileAsync = promisify(execFile);
 
 function workflowsStorePath() {
   const localApp = process.env.LOCALAPPDATA || path.join(os.homedir(), "AppData", "Local");
-  const p = path.join(localApp, "ZalvryxHost", "workflows", "definitions.json");
+  const p = path.join(localApp, "ZulvakoHost", "workflows", "definitions.json");
   fs.mkdirSync(path.dirname(p), { recursive: true });
   return p;
 }
@@ -22,7 +22,7 @@ function workflowsStorePath() {
 export function createWorkflowsDomain() {
   const dom = new DomainDefinition(
     "Workflows",
-    "Pipelines multi-paso reproducibles y gestión de tareas programadas locales con prefijo aislado 'Zalvryx_'."
+    "Pipelines multi-paso reproducibles y gestión de tareas programadas locales con prefijo aislado 'Zulvako_'."
   );
 
   dom.register({
@@ -45,9 +45,9 @@ export function createWorkflowsDomain() {
         const st = args.steps[i];
         const dDef = engine.domains.get(st.domain);
         const sp = dDef?.operations.get(st.operation);
-        if (!sp) throw new ZalvryxError(ErrorCode.INVALID_ARGUMENT, `Paso #${i + 1} referencia '${st.domain}.${st.operation}' inexistente.`);
+        if (!sp) throw new ZulvakoError(ErrorCode.INVALID_ARGUMENT, `Paso #${i + 1} referencia '${st.domain}.${st.operation}' inexistente.`);
         if (sp.risk === RiskLevel.SENSITIVE || sp.risk === RiskLevel.DESTRUCTIVE) {
-          throw new ZalvryxError(
+          throw new ZulvakoError(
             ErrorCode.SECURITY_VIOLATION,
             `Paso #${i + 1} ('${st.domain}.${st.operation}') es ${sp.risk} y no puede guardarse en un workflow desatendido.`
           );
@@ -89,7 +89,7 @@ export function createWorkflowsDomain() {
       const spPath = workflowsStorePath();
       const store = fs.existsSync(spPath) ? JSON.parse(fs.readFileSync(spPath, "utf8")) : {};
       const wf = store[args.workflow_id];
-      if (!wf) throw new ZalvryxError(ErrorCode.NOT_FOUND, `Workflow '${args.workflow_id}' no existe.`);
+      if (!wf) throw new ZulvakoError(ErrorCode.NOT_FOUND, `Workflow '${args.workflow_id}' no existe.`);
 
       const results = [];
       for (let i = 0; i < wf.steps.length; i++) {
@@ -108,7 +108,7 @@ export function createWorkflowsDomain() {
     name: "list_scheduled_tasks",
     description: "Consulta tareas programadas locales de Windows filtradas por prefijo.",
     risk: RiskLevel.READ,
-    inputSchema: z.object({ prefix_filter: z.string().default("Zalvryx_") }).strict(),
+    inputSchema: z.object({ prefix_filter: z.string().default("Zulvako_") }).strict(),
     handler: async (args) => {
       const { stdout } = await execFileAsync("schtasks.exe", ["/Query", "/FO", "CSV", "/NH"], {
         env: buildSandboxedEnv(),
@@ -129,10 +129,10 @@ export function createWorkflowsDomain() {
 
   dom.register({
     name: "create_scheduled_task",
-    description: "Crea una tarea programada de usuario con prefijo 'Zalvryx_'.",
+    description: "Crea una tarea programada de usuario con prefijo 'Zulvako_'.",
     risk: RiskLevel.DESTRUCTIVE,
     inputSchema: z.object({
-      task_name: z.string().regex(/^Zalvryx_[a-zA-Z0-9_-]{2,40}$/),
+      task_name: z.string().regex(/^Zulvako_[a-zA-Z0-9_-]{2,40}$/),
       executable_path: z.string().min(1),
       arguments: z.string().default(""),
       schedule: z.enum(["ONCE", "HOURLY", "DAILY", "WEEKLY"]).default("DAILY"),
@@ -152,9 +152,9 @@ export function createWorkflowsDomain() {
 
   dom.register({
     name: "delete_scheduled_task",
-    description: "Elimina una tarea programada con prefijo 'Zalvryx_'.",
+    description: "Elimina una tarea programada con prefijo 'Zulvako_'.",
     risk: RiskLevel.DESTRUCTIVE,
-    inputSchema: z.object({ task_name: z.string().regex(/^Zalvryx_[a-zA-Z0-9_-]{2,40}$/) }).strict(),
+    inputSchema: z.object({ task_name: z.string().regex(/^Zulvako_[a-zA-Z0-9_-]{2,40}$/) }).strict(),
     handler: async (args) => {
       await execFileAsync("schtasks.exe", ["/Delete", "/F", "/TN", args.task_name], {
         env: buildSandboxedEnv(),

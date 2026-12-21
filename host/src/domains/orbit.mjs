@@ -5,7 +5,7 @@ import fs from "node:fs";
 import os from "node:os";
 import path from "node:path";
 import { z } from "zod";
-import { ErrorCode, RiskLevel, ZalvryxError } from "../contracts.mjs";
+import { ErrorCode, RiskLevel, ZulvakoError } from "../contracts.mjs";
 import { DomainDefinition } from "../engine.mjs";
 import { redactData, redactString, validateSafePath } from "../security/index.mjs";
 
@@ -37,7 +37,7 @@ const BLOCKED_ORBIT_SELECTORS = [
 ];
 
 const CURSOR_PROFILES = {
-  zalvryx: { primary: "#0EA5E9", secondary: "#38BDF8", label: "ZALVRYX" },
+  zulvako: { primary: "#0EA5E9", secondary: "#38BDF8", label: "ZULVAKO" },
   agy: { primary: "#2563EB", secondary: "#60A5FA", label: "AGY" },
   claude: { primary: "#D97757", secondary: "#F59E0B", label: "CLAUDE" },
   codex: { primary: "#10B981", secondary: "#34D399", label: "CODEX" },
@@ -48,7 +48,7 @@ function validateOrbitUrl(url) {
   if (!u || u === "about:blank") return "about:blank";
   for (const pat of BLOCKED_ORBIT_URLS) {
     if (pat.test(u)) {
-      throw new ZalvryxError(ErrorCode.SECURITY_VIOLATION, `[ORBIT_GUARD] URL protegida o sensible bloqueada: '${redactString(u)}'.`);
+      throw new ZulvakoError(ErrorCode.SECURITY_VIOLATION, `[ORBIT_GUARD] URL protegida o sensible bloqueada: '${redactString(u)}'.`);
     }
   }
   return u;
@@ -57,7 +57,7 @@ function validateOrbitUrl(url) {
 function validateOrbitScript(script) {
   for (const pat of BLOCKED_ORBIT_SCRIPTS) {
     if (pat.test(String(script || ""))) {
-      throw new ZalvryxError(ErrorCode.SECURITY_VIOLATION, "[ORBIT_GUARD] Script bloqueado por intentar acceder a cookies, storage o contraseñas.");
+      throw new ZulvakoError(ErrorCode.SECURITY_VIOLATION, "[ORBIT_GUARD] Script bloqueado por intentar acceder a cookies, storage o contraseñas.");
     }
   }
   return script;
@@ -66,7 +66,7 @@ function validateOrbitScript(script) {
 function validateOrbitSelector(selector) {
   for (const pat of BLOCKED_ORBIT_SELECTORS) {
     if (pat.test(String(selector || ""))) {
-      throw new ZalvryxError(ErrorCode.SECURITY_VIOLATION, `[ORBIT_GUARD] Selector sensible bloqueado: '${selector}'.`);
+      throw new ZulvakoError(ErrorCode.SECURITY_VIOLATION, `[ORBIT_GUARD] Selector sensible bloqueado: '${selector}'.`);
     }
   }
   return selector;
@@ -81,7 +81,7 @@ export function findChrome() {
 
 export function isolatedProfileDir() {
   const localApp = process.env.LOCALAPPDATA || path.join(os.homedir(), "AppData", "Local");
-  const d = path.join(localApp, "ZalvryxHost", "OrbitProfile");
+  const d = path.join(localApp, "ZulvakoHost", "OrbitProfile");
   fs.mkdirSync(d, { recursive: true });
   return d;
 }
@@ -100,7 +100,7 @@ export async function listCdpTabs(port) {
 export async function cdpCall(port, method, params = {}) {
   const tabs = await listCdpTabs(port);
   if (tabs.length === 0 || !tabs[0].webSocketDebuggerUrl) {
-    throw new ZalvryxError(
+    throw new ZulvakoError(
       ErrorCode.NOT_FOUND,
       `No hay instancia aislada de Orbit activa en 127.0.0.1:${port}. Ejecuta primero Orbit.launch_isolated.`
     );
@@ -110,7 +110,7 @@ export async function cdpCall(port, method, params = {}) {
     const ws = new WebSocket(wsUrl);
     const timer = setTimeout(() => {
       try { ws.close(); } catch {}
-      reject(new ZalvryxError(ErrorCode.TIMEOUT, `Timeout CDP en ${method}.`));
+      reject(new ZulvakoError(ErrorCode.TIMEOUT, `Timeout CDP en ${method}.`));
     }, 10_000);
 
     ws.addEventListener("open", () => {
@@ -123,7 +123,7 @@ export async function cdpCall(port, method, params = {}) {
           clearTimeout(timer);
           ws.close();
           if (msg.error) {
-            reject(new ZalvryxError(ErrorCode.EXECUTION_ERROR, `CDP error: ${msg.error.message}`));
+            reject(new ZulvakoError(ErrorCode.EXECUTION_ERROR, `CDP error: ${msg.error.message}`));
           } else {
             resolve(msg.result || {});
           }
@@ -134,21 +134,21 @@ export async function cdpCall(port, method, params = {}) {
     });
     ws.addEventListener("error", () => {
       clearTimeout(timer);
-      reject(new ZalvryxError(ErrorCode.EXECUTION_ERROR, "Error de conexión WebSocket CDP."));
+      reject(new ZulvakoError(ErrorCode.EXECUTION_ERROR, "Error de conexión WebSocket CDP."));
     });
   });
 }
 
-function buildVirtualCursorJs(profileKey = "zalvryx") {
-  const prof = CURSOR_PROFILES[profileKey] || CURSOR_PROFILES.zalvryx;
+function buildVirtualCursorJs(profileKey = "zulvako") {
+  const prof = CURSOR_PROFILES[profileKey] || CURSOR_PROFILES.zulvako;
   return `(() => {
-    if (window.__zalvryxOrbit) return true;
+    if (window.__zulvakoOrbit) return true;
     const ptr = document.createElement('div');
     ptr.id = '__zlv_cursor';
     ptr.style.cssText = 'position:fixed;left:40px;top:40px;z-index:2147483647;pointer-events:none;transition:transform 0.22s cubic-bezier(0.22,1,0.36,1);';
     ptr.innerHTML = '<svg width="26" height="30" viewBox="0 0 26 30"><path d="M2.5 2L2.5 23L8.2 18L12.8 27L16.5 25.2L11.9 16.2L20.5 16.2Z" fill="${prof.primary}" stroke="#FFF" stroke-width="1.6"/></svg><span id="__zlv_hud" style="margin-left:16px;padding:3px 9px;border-radius:999px;background:rgba(10,20,38,0.9);color:#F8FAFC;font:600 11px Segoe UI,sans-serif;border:1px solid ${prof.secondary}">${prof.label}</span>';
     document.documentElement.appendChild(ptr);
-    window.__zalvryxOrbit = {
+    window.__zulvakoOrbit = {
       profile: '${profileKey}',
       moveTo(x, y) { ptr.style.transform = 'translate3d(' + x + 'px,' + y + 'px,0)'; },
       setStatus(text) { const h = document.getElementById('__zlv_hud'); if (h) h.textContent = '${prof.label} · ' + text; }
@@ -158,7 +158,7 @@ function buildVirtualCursorJs(profileKey = "zalvryx") {
 }
 
 export function createOrbitDomain() {
-  const state = { cursorProfile: "zalvryx" };
+  const state = { cursorProfile: "zulvako" };
   const dom = new DomainDefinition(
     "Orbit",
     "Automatización web CDP en 127.0.0.1 sobre perfil aislado (OrbitProfile), cursor virtual multi-agente y bloqueo de credenciales."
@@ -204,9 +204,9 @@ export function createOrbitDomain() {
 
   dom.register({
     name: "set_cursor_profile",
-    description: "Configura el perfil visual del cursor virtual (zalvryx, agy, claude, codex).",
+    description: "Configura el perfil visual del cursor virtual (zulvako, agy, claude, codex).",
     risk: RiskLevel.WRITE,
-    inputSchema: z.object({ profile: z.enum(["zalvryx", "agy", "claude", "codex"]) }).strict(),
+    inputSchema: z.object({ profile: z.enum(["zulvako", "agy", "claude", "codex"]) }).strict(),
     handler: async (args) => {
       state.cursorProfile = args.profile;
       return { cursor_profile: state.cursorProfile, theme: CURSOR_PROFILES[args.profile] };
@@ -220,11 +220,11 @@ export function createOrbitDomain() {
     inputSchema: z.object({
       port: z.number().int().min(1024).max(65535).default(9222),
       url: z.string().default("about:blank"),
-      cursor_profile: z.enum(["zalvryx", "agy", "claude", "codex"]).default("zalvryx"),
+      cursor_profile: z.enum(["zulvako", "agy", "claude", "codex"]).default("zulvako"),
     }).strict(),
     handler: async (args) => {
       const chrome = findChrome();
-      if (!chrome) throw new ZalvryxError(ErrorCode.NOT_FOUND, "No se encontró Google Chrome ni Microsoft Edge.");
+      if (!chrome) throw new ZulvakoError(ErrorCode.NOT_FOUND, "No se encontró Google Chrome ni Microsoft Edge.");
       const safeUrl = validateOrbitUrl(args.url);
       const profDir = isolatedProfileDir();
       state.cursorProfile = args.cursor_profile;
@@ -279,14 +279,14 @@ export function createOrbitDomain() {
         const r = el.getBoundingClientRect();
         const cx = Math.round(r.left + r.width / 2);
         const cy = Math.round(r.top + r.height / 2);
-        if (window.__zalvryxOrbit) { window.__zalvryxOrbit.moveTo(cx, cy); window.__zalvryxOrbit.setStatus('Click'); }
+        if (window.__zulvakoOrbit) { window.__zulvakoOrbit.moveTo(cx, cy); window.__zulvakoOrbit.setStatus('Click'); }
         el.click();
         return { found: true, x: cx, y: cy, tag: el.tagName };
       })()`;
       const res = await cdpCall(args.port, "Runtime.evaluate", { expression: expr, returnByValue: true });
       const val = res.result?.value || {};
-      if (val.blocked) throw new ZalvryxError(ErrorCode.SECURITY_VIOLATION, "[ORBIT_GUARD] Interacción bloqueada sobre campo de contraseña.");
-      if (!val.found) throw new ZalvryxError(ErrorCode.NOT_FOUND, `Elemento no encontrado: '${sel}'.`);
+      if (val.blocked) throw new ZulvakoError(ErrorCode.SECURITY_VIOLATION, "[ORBIT_GUARD] Interacción bloqueada sobre campo de contraseña.");
+      if (!val.found) throw new ZulvakoError(ErrorCode.NOT_FOUND, `Elemento no encontrado: '${sel}'.`);
       return { clicked: true, ...val };
     },
   });
@@ -315,8 +315,8 @@ export function createOrbitDomain() {
       })()`;
       const res = await cdpCall(args.port, "Runtime.evaluate", { expression: expr, returnByValue: true });
       const val = res.result?.value || {};
-      if (val.blocked) throw new ZalvryxError(ErrorCode.SECURITY_VIOLATION, "[ORBIT_GUARD] Prohibido escribir en campos de credenciales o pagos.");
-      if (!val.found) throw new ZalvryxError(ErrorCode.NOT_FOUND, `Campo no encontrado: '${sel}'.`);
+      if (val.blocked) throw new ZulvakoError(ErrorCode.SECURITY_VIOLATION, "[ORBIT_GUARD] Prohibido escribir en campos de credenciales o pagos.");
+      if (!val.found) throw new ZulvakoError(ErrorCode.NOT_FOUND, `Campo no encontrado: '${sel}'.`);
       return { typed: true, ...val };
     },
   });

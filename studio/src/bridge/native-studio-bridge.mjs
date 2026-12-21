@@ -1,10 +1,10 @@
 /**
- * ZALVRYX ROBLOX + BLENDER SUITE v4.0 — NATIVE ROBLOX STUDIO BRIDGE
+ * ZULVAKO ROBLOX + BLENDER SUITE v4.0 — NATIVE ROBLOX STUDIO BRIDGE
  *
  * Wraps Roblox's official C++ `StudioMCP.exe` over stdio JSON-RPC AND provides:
  * 1. Zero-popup native connection to all open Roblox Studio windows (Edit, Server, Client DataModels).
- * 2. Automatic live injection of `ZalvryxRobloxBridge.lua` (`_G.__ZALVRYX_DISPATCH`) into Studio
- *    via `execute_luau` so ALL 200+ Zalvryx domain handlers work WITHOUT HTTP permissions or Studio restarts!
+ * 2. Automatic live injection of `ZulvakoRobloxBridge.lua` (`_G.__ZULVAKO_DISPATCH`) into Studio
+ *    via `execute_luau` so ALL 200+ Zulvako domain handlers work WITHOUT HTTP permissions or Studio restarts!
  * 3. Direct access to all official C++ StudioMCP tools (`save_place`, `screen_capture`, `start_stop_play`,
  *    `user_keyboard_input`, `user_mouse_input`, `character_navigation`, `open_cloud_invoke`, AI generators, etc.).
  * 4. Windows 11 `RobloxStudioBeta.exe` launcher, window focus/maximize, and clean `Baseplate.rbxlx` generator.
@@ -96,7 +96,7 @@ if (-not $procs) {
 Add-Type @"
 using System;
 using System.Runtime.InteropServices;
-public class ZalvryxRbxWin32 {
+public class ZulvakoRbxWin32 {
   [DllImport("user32.dll")] public static extern bool ShowWindowAsync(IntPtr hWnd, int nCmdShow);
   [DllImport("user32.dll")] public static extern bool SetForegroundWindow(IntPtr hWnd);
 }
@@ -104,9 +104,9 @@ public class ZalvryxRbxWin32 {
 $list = @()
 foreach ($p in $procs) {
   if ($p.MainWindowHandle -ne 0 -and "${act}" -ne "list") {
-    [ZalvryxRbxWin32]::ShowWindowAsync($p.MainWindowHandle, ${swCode}) | Out-Null
+    [ZulvakoRbxWin32]::ShowWindowAsync($p.MainWindowHandle, ${swCode}) | Out-Null
     if ("${act}" -in @("focus","bring_to_front","maximize","restore")) {
-      [ZalvryxRbxWin32]::SetForegroundWindow($p.MainWindowHandle) | Out-Null
+      [ZulvakoRbxWin32]::SetForegroundWindow($p.MainWindowHandle) | Out-Null
     }
   }
   $list += @{ pid = $p.Id; title = $p.MainWindowTitle; hasWindow = ($p.MainWindowHandle -ne 0) }
@@ -223,7 +223,7 @@ foreach ($p in $procs) {
           {
             protocolVersion: "2024-11-05",
             capabilities: {},
-            clientInfo: { name: "zalvryx-hybrid-bridge", version: "4.0.0" },
+            clientInfo: { name: "zulvako-hybrid-bridge", version: "4.0.0" },
           },
           6000
         );
@@ -344,14 +344,14 @@ foreach ($p in $procs) {
     return this.activeStudioId;
   }
 
-  async ensureZalvryxInjected(studioId, datamodelType = "Edit") {
+  async ensureZulvakoInjected(studioId, datamodelType = "Edit") {
     const key = `${studioId}:${datamodelType}`;
     const check = await this.callNativeTool(
       "execute_luau",
       {
         studio_id: studioId,
         datamodel_type: datamodelType,
-        code: `return type(_G.__ZALVRYX_DISPATCH) == "function" and tostring(_G.__ZALVRYX_VERSION or "loaded") or "missing"`,
+        code: `return type(_G.__ZULVAKO_DISPATCH) == "function" and tostring(_G.__ZULVAKO_VERSION or "loaded") or "missing"`,
       },
       10_000
     );
@@ -361,13 +361,13 @@ foreach ($p in $procs) {
       return { ok: true, alreadyLoaded: true };
     }
 
-    const luaPath = path.join(this.rootDir, "plugin", "ZalvryxRobloxBridge.lua");
+    const luaPath = path.join(this.rootDir, "plugin", "ZulvakoRobloxBridge.lua");
     if (!fs.existsSync(luaPath)) {
       return { ok: false, error: `Missing ${luaPath}` };
     }
     const luaSource = fs.readFileSync(luaPath, "utf8").replace(/^\uFEFF/, "");
-    // Strip top `--!nocheck` and wrap so it registers `_G.__ZALVRYX_DISPATCH` cleanly without creating duplicate toolbar buttons
-    const injectionCode = `_G.__ZALVRYX_HEADLESS_INJECT = true\ndo\n${luaSource}\nend\nreturn tostring(_G.__ZALVRYX_VERSION or "injected")`;
+    // Strip top `--!nocheck` and wrap so it registers `_G.__ZULVAKO_DISPATCH` cleanly without creating duplicate toolbar buttons
+    const injectionCode = `_G.__ZULVAKO_HEADLESS_INJECT = true\ndo\n${luaSource}\nend\nreturn tostring(_G.__ZULVAKO_VERSION or "injected")`;
 
     const injRes = await this.callNativeTool(
       "execute_luau",
@@ -383,7 +383,7 @@ foreach ($p in $procs) {
     return { ok: true, injected: true, version: injRes.rawText };
   }
 
-  async dispatchZalvryxHandler(domain, operation, args = {}, options = {}) {
+  async dispatchZulvakoHandler(domain, operation, args = {}, options = {}) {
     const datamodelType = options.datamodelType || args?.datamodelType || "Edit";
     const studioId = await this.resolveStudioId(options.sessionId || args?.studioId);
     if (!studioId) {
@@ -399,14 +399,14 @@ foreach ($p in $procs) {
       };
     }
 
-    const inj = await this.ensureZalvryxInjected(studioId, datamodelType);
+    const inj = await this.ensureZulvakoInjected(studioId, datamodelType);
     if (!inj.ok) return inj;
 
     const argsJson = JSON.stringify(args ?? {}, (_k, v) => (typeof v === "bigint" ? v.toString() : v));
     // Safe Luau long-bracket string literal for arbitrary JSON
     let eq = "=";
     while (argsJson.includes(`]${eq}]`) || argsJson.includes(`[${eq}[`)) eq += "=";
-    const callCode = `return _G.__ZALVRYX_DISPATCH(${JSON.stringify(domain)}, ${JSON.stringify(operation)}, [${eq}[${argsJson}]${eq}])`;
+    const callCode = `return _G.__ZULVAKO_DISPATCH(${JSON.stringify(domain)}, ${JSON.stringify(operation)}, [${eq}[${argsJson}]${eq}])`;
 
     const startedAt = Date.now();
     const execRes = await this.callNativeTool(
@@ -468,7 +468,7 @@ foreach ($p in $procs) {
     }
     const callArgs = {
       studio_id: resolvedId,
-      capture_id: `ZalvryxCapture_${crypto.randomBytes(3).toString("hex")}`,
+      capture_id: `ZulvakoCapture_${crypto.randomBytes(3).toString("hex")}`,
     };
     if (Array.isArray(cameraPosition) && cameraPosition.length >= 3) callArgs.camera_position = cameraPosition.slice(0, 3).map(Number);
     if (Array.isArray(lookAtPosition) && lookAtPosition.length >= 3) callArgs.look_at_position = lookAtPosition.slice(0, 3).map(Number);

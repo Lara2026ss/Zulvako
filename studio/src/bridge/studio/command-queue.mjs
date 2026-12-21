@@ -124,7 +124,7 @@ export async function dispatchLocal(bridge, { domain, operation, args = {}, sess
   }
 
   if (datamodelType && datamodelType !== "Edit" && bridge.native?.enabled) {
-    return bridge.native.dispatchZalvryxHandler(domain, operation, args, {
+    return bridge.native.dispatchZulvakoHandler(domain, operation, args, {
       sessionId,
       datamodelType,
       timeoutMs,
@@ -134,7 +134,7 @@ export async function dispatchLocal(bridge, { domain, operation, args = {}, sess
   const resolved = resolveTargetSession(bridge, sessionId);
   if (!resolved || (typeof resolved === "object" && resolved.missing)) {
     if (bridge.native?.enabled) {
-      return bridge.native.dispatchZalvryxHandler(domain, operation, args, {
+      return bridge.native.dispatchZulvakoHandler(domain, operation, args, {
         sessionId,
         datamodelType: datamodelType || "Edit",
         timeoutMs,

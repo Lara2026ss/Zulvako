@@ -1,13 +1,13 @@
 ---
-name: zalvryx-core-dev
-description: "Core architecture, development, modularization, security hardening, and release workflow for Zalvryx Plus v10.0.1 (Node.js 24 ESM + .NET 10 Win32). Use when: modifying server.mjs, src/plus/, host/src/, studio/src/, services/pulse-x-service/, or cutting releases. Do NOT use when: merely operating MCP tools on user tasks (use zalvryx-agent-ops) or modeling 3D assets (use blender-hd-mastery)."
+name: zulvako-core-dev
+description: "Core architecture, development, modularization, security hardening, and release workflow for Zulvako v10.0.1 (Node.js 24 ESM + .NET 10 Win32). Use when: modifying server.mjs, src/plus/, host/src/, studio/src/, services/pulse-x-service/, or cutting releases. Do NOT use when: merely operating MCP tools on user tasks (use zulvako-agent-ops) or modeling 3D assets (use blender-hd-mastery)."
 ---
 
-# Zalvryx Core Dev (v10.0.1)
+# Zulvako Core Dev (v10.0.1)
 
 ## Trigger & Scope
 
-Use this skill when designing, refactoring, securing, compiling, testing, or releasing `zalvryx-plus` (`v9.9.x`). Covers Node.js 24 ESM, `.NET 10` (`net10.0-windows10.0.19041.0`), Cloudflare 2-tool Code Mode, Pulse X Win32 service, and release hygiene.
+Use this skill when designing, refactoring, securing, compiling, testing, or releasing `zulvako` (`v9.9.x`). Covers Node.js 24 ESM, `.NET 10` (`net10.0-windows10.0.19041.0`), Cloudflare 2-tool Code Mode, Pulse X Win32 service, and release hygiene.
 
 ## Architecture Map
 
@@ -22,15 +22,15 @@ Use this skill when designing, refactoring, securing, compiling, testing, or rel
 
 1. Inspect real files before editing. Check `git branch --show-current`, `git status -s`, and `package.json`.
 2. Preserve hard invariants:
-   - `ZALVRYX_TOOL_MODE=compact` default (4 tools: `Search`, `Code`, `Terminal`, `Plus`) with opt-in `cloudflare` (2 tools, >= 90% `tools/list` reduction) and `full` (9 Mega-Domains).
-   - `ZALVRYX_SECURITY_PROFILE=personal` default (`strict` opt-in) and `ZALVRYX_REMOTE_POLICY=balanced` default.
+   - `ZULVAKO_TOOL_MODE=compact` default (4 tools: `Search`, `Code`, `Terminal`, `Plus`) with opt-in `cloudflare` (2 tools, >= 90% `tools/list` reduction) and `full` (9 Mega-Domains).
+   - `ZULVAKO_SECURITY_PROFILE=personal` default (`strict` opt-in) and `ZULVAKO_REMOTE_POLICY=balanced` default.
    - `deliverInVm`, `_runWithSecurity`, `validateSafePath`, `guards.mjs`, `redactor.mjs`, and `403` on `/ui` and `/admin/*` behind tunnel headers.
 3. For `.NET 10` changes in `services/pulse-x-service/`:
-   - Stop ONLY `ZalvryxPulseX.exe` (never `WindowsTerminal` or `:8765`).
-   - Run `"$env:LOCALAPPDATA\Microsoft\dotnet\dotnet.exe" publish services/pulse-x-service/ZalvryxPulseX.csproj -c Release -r win-x64 --self-contained true -o services/pulse-x-service/bin/publish` (`0` errors, `0` warnings).
-   - Relaunch `services/pulse-x-service/bin/publish/ZalvryxPulseX.exe` and verify `node bin/zalvryx-plus.mjs pulse status --json`.
+   - Stop ONLY `ZulvakoPulseX.exe` (never `WindowsTerminal` or `:8765`).
+   - Run `"$env:LOCALAPPDATA\Microsoft\dotnet\dotnet.exe" publish services/pulse-x-service/ZulvakoPulseX.csproj -c Release -r win-x64 --self-contained true -o services/pulse-x-service/bin/publish` (`0` errors, `0` warnings).
+   - Relaunch `services/pulse-x-service/bin/publish/ZulvakoPulseX.exe` and verify `node bin/zulvako.mjs pulse status --json`.
 4. Synchronize version across `package.json`, `host/src/version.mjs`, `services/pulse-x-service/Program.cs`, `src/remote/local-dashboard.mjs`, `README.md`, `CHANGELOG.md`, and `tests/security.test.mjs`.
-5. Run all release gates: `npm run audit:all` (must exit 0 without `--test-force-exit`), `npm run bench`, `npm run remote:check`, and `node bin/zalvryx-plus.mjs doctor --json`.
+5. Run all release gates: `npm run audit:all` (must exit 0 without `--test-force-exit`), `npm run bench`, `npm run remote:check`, and `node bin/zulvako.mjs doctor --json`.
 
 ## Guardrails & Verification
 

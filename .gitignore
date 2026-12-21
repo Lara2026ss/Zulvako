@@ -43,3 +43,10 @@ tmp/
 temp/
 .DS_Store
 Thumbs.db
+.zalvryx_backups/
+.zulvako_backups/
+**/.zalvryx_backups/
+**/.zulvako_backups/
+oauth-store*.json
+studio/scripts/motionweb/public/_zulvako_tmp/
+zulvako_migration_ledger.json

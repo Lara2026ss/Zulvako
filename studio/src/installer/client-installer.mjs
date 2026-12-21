@@ -1,5 +1,5 @@
 /**
- * ZALVRYX ROBLOX STUDIO MCP — CROSS-CLIENT INSTALLER & DOCTOR
+ * ZULVAKO ROBLOX STUDIO MCP — CROSS-CLIENT INSTALLER & DOCTOR
  * Atomically installs/updates/removes MCP server entries for Antigravity,
  * Claude Desktop, Cursor, and Codex, plus Roblox Studio plugin verification.
  */
@@ -8,7 +8,7 @@ import os from "node:os";
 import path from "node:path";
 import crypto from "node:crypto";
 
-export const DEFAULT_SERVER_NAME = "Zalvryx_Studio";
+export const DEFAULT_SERVER_NAME = "Zulvako_Studio";
 export const DEFAULT_BRIDGE_PORT = 44755;
 
 export function getRobloxPluginsDir() {
@@ -64,15 +64,15 @@ export function buildServerEntry(rootDir, options = {}) {
 }
 
 export function installStudioPlugin(rootDir, bridgePort = Number(process.env.ROBLOX_BRIDGE_PORT || DEFAULT_BRIDGE_PORT)) {
-  const srcPath = path.join(rootDir, "plugin", "ZalvryxRobloxBridge.lua");
+  const srcPath = path.join(rootDir, "plugin", "ZulvakoRobloxBridge.lua");
   if (!fs.existsSync(srcPath)) {
     return { ok: false, error: `No se encontró el archivo del plugin en ${srcPath}` };
   }
   try {
     const pluginsDir = getRobloxPluginsDir();
     fs.mkdirSync(pluginsDir, { recursive: true });
-    const destPath = path.join(pluginsDir, "ZalvryxRobloxBridge.lua");
-    const tmpPath = path.join(pluginsDir, `.ZalvryxRobloxBridge.${process.pid}.tmp`);
+    const destPath = path.join(pluginsDir, "ZulvakoRobloxBridge.lua");
+    const tmpPath = path.join(pluginsDir, `.ZulvakoRobloxBridge.${process.pid}.tmp`);
 
     // Atomic write so Roblox Studio never reads a half-written plugin file
     fs.copyFileSync(srcPath, tmpPath);
@@ -88,7 +88,7 @@ export function installStudioPlugin(rootDir, bridgePort = Number(process.env.ROB
       bridgeUrl: `http://127.0.0.1:${bridgePort}`,
       nextSteps: [
         "Abre (o reinicia) Roblox Studio.",
-        "El plugin 'Zalvryx MCP' se cargará automáticamente en la pestaña Plugins.",
+        "El plugin 'Zulvako MCP' se cargará automáticamente en la pestaña Plugins.",
         `Si Roblox Studio pregunta permiso de HttpRequests para http://127.0.0.1:${bridgePort}, haz clic en Allow.`,
         "Verifica la conexión con Studio(operation='list_sessions') o Studio(operation='ping').",
       ],
@@ -99,7 +99,7 @@ export function installStudioPlugin(rootDir, bridgePort = Number(process.env.ROB
 }
 
 export function uninstallStudioPlugin() {
-  const destPath = path.join(getRobloxPluginsDir(), "ZalvryxRobloxBridge.lua");
+  const destPath = path.join(getRobloxPluginsDir(), "ZulvakoRobloxBridge.lua");
   if (!fs.existsSync(destPath)) {
     return { ok: true, removed: false, path: destPath, note: "El plugin no estaba instalado." };
   }
@@ -153,13 +153,13 @@ export function installMcpClient(rootDir, client = "antigravity", options = {}) 
     const previous = data.mcpServers[serverName] || null;
     const entry = buildServerEntry(rootDir, options);
     data.mcpServers[serverName] = entry;
-    // Remove legacy/duplicate entries so Zalvryx_Studio is the single unified MCP
+    // Remove legacy/duplicate entries so Zulvako_Studio is the single unified MCP
     const removedLegacyBlender = Boolean(data.mcpServers.Blender_Studio_MCP);
     if (removedLegacyBlender) delete data.mcpServers.Blender_Studio_MCP;
     const removedLegacyRoblox = Boolean(data.mcpServers.Roblox_Studio);
     if (removedLegacyRoblox) delete data.mcpServers.Roblox_Studio;
-    const removedOldZalvryx = serverName !== "Zalvryx_Roblox_Studio" && Boolean(data.mcpServers.Zalvryx_Roblox_Studio);
-    if (removedOldZalvryx) delete data.mcpServers.Zalvryx_Roblox_Studio;
+    const removedOldZulvako = serverName !== "Zulvako_Roblox_Studio" && Boolean(data.mcpServers.Zulvako_Roblox_Studio);
+    if (removedOldZulvako) delete data.mcpServers.Zulvako_Roblox_Studio;
 
     const backupPath = writeJsonAtomicWithBackup(configPath, data);
     return {
@@ -212,8 +212,8 @@ export function inspectInstallationDoctor(rootDir, options = {}) {
   const serverName = options.serverName || DEFAULT_SERVER_NAME;
   const serverScript = path.join(rootDir, "server.mjs");
   const nodeModulesDir = path.join(rootDir, "node_modules", "@modelcontextprotocol", "sdk");
-  const pluginSrc = path.join(rootDir, "plugin", "ZalvryxRobloxBridge.lua");
-  const pluginDest = path.join(getRobloxPluginsDir(), "ZalvryxRobloxBridge.lua");
+  const pluginSrc = path.join(rootDir, "plugin", "ZulvakoRobloxBridge.lua");
+  const pluginDest = path.join(getRobloxPluginsDir(), "ZulvakoRobloxBridge.lua");
 
   const srcHash = sha256File(pluginSrc);
   const destHash = sha256File(pluginDest);
@@ -252,8 +252,8 @@ export function inspectInstallationDoctor(rootDir, options = {}) {
   if (nodeMajor < 20) issues.push(`Node.js >= 20 requerido (actual: ${process.version}).`);
   if (!fs.existsSync(serverScript)) issues.push(`Falta server.mjs en ${serverScript}.`);
   if (!fs.existsSync(nodeModulesDir)) issues.push("Dependencias no instaladas (ejecuta npm install).");
-  if (!pluginInstalled) issues.push("Plugin ZalvryxRobloxBridge.lua no instalado en Roblox Studio.");
-  else if (!pluginUpToDate) issues.push("Plugin ZalvryxRobloxBridge.lua desactualizado respecto al repositorio.");
+  if (!pluginInstalled) issues.push("Plugin ZulvakoRobloxBridge.lua no instalado en Roblox Studio.");
+  else if (!pluginUpToDate) issues.push("Plugin ZulvakoRobloxBridge.lua desactualizado respecto al repositorio.");
   if (!clients.antigravity?.registered) issues.push(`'${serverName}' no registrado en Antigravity.`);
   else if (!clients.antigravity?.pointsToThisSuite) {
     issues.push(

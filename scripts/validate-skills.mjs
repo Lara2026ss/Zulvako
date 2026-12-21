@@ -1,6 +1,6 @@
 #!/usr/bin/env node
 /**
- * ZALVRYX PLUS v9.9.2 — SKILL CATALOG VALIDATOR
+ * ZULVAKO v9.9.2 — SKILL CATALOG VALIDATOR
  * Validates repository skills (skills/* /SKILL.md) and optionally checks global Antigravity skills read-only.
  * Rules:
  * - Valid YAML frontmatter with `name` (^[a-z0-9-]+$, <= 64 chars) and `description` (<= 900 chars)

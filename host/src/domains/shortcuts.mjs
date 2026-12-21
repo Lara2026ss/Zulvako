@@ -6,7 +6,7 @@ import os from "node:os";
 import path from "node:path";
 import { promisify } from "node:util";
 import { z } from "zod";
-import { ErrorCode, RiskLevel, ZalvryxError } from "../contracts.mjs";
+import { ErrorCode, RiskLevel, ZulvakoError } from "../contracts.mjs";
 import { DomainDefinition } from "../engine.mjs";
 import { validateSafePath } from "../security/index.mjs";
 
@@ -14,7 +14,7 @@ const execFileAsync = promisify(execFile);
 
 function macrosPath() {
   const localApp = process.env.LOCALAPPDATA || path.join(os.homedir(), "AppData", "Local");
-  const p = path.join(localApp, "ZalvryxHost", "shortcuts", "macros.json");
+  const p = path.join(localApp, "ZulvakoHost", "shortcuts", "macros.json");
   fs.mkdirSync(path.dirname(p), { recursive: true });
   return p;
 }
@@ -50,7 +50,7 @@ export function createShortcutsDomain() {
     handler: async (args) => {
       const lnk = validateSafePath(args.shortcut_path);
       if (path.extname(lnk).toLowerCase() !== ".lnk") {
-        throw new ZalvryxError(ErrorCode.INVALID_ARGUMENT, "El acceso directo debe terminar en '.lnk'.");
+        throw new ZulvakoError(ErrorCode.INVALID_ARGUMENT, "El acceso directo debe terminar en '.lnk'.");
       }
       const target = validateSafePath(args.target_path, { mustExist: true });
       const workDir = args.working_directory ? validateSafePath(args.working_directory, { mustExist: true }) : path.dirname(target);
@@ -91,7 +91,7 @@ export function createShortcutsDomain() {
 
   dom.register({
     name: "save_macro",
-    description: "Guarda una macro reusable hacia una operación segura de Zalvryx.",
+    description: "Guarda una macro reusable hacia una operación segura de Zulvako.",
     risk: RiskLevel.WRITE,
     inputSchema: z.object({
       macro_id: z.string().regex(/^[a-zA-Z0-9_-]{2,48}$/),
@@ -137,9 +137,9 @@ export function createShortcutsDomain() {
       const mf = macrosPath();
       const store = fs.existsSync(mf) ? JSON.parse(fs.readFileSync(mf, "utf8")) : {};
       const macro = store[args.macro_id];
-      if (!macro) throw new ZalvryxError(ErrorCode.NOT_FOUND, `Macro '${args.macro_id}' no existe.`);
+      if (!macro) throw new ZulvakoError(ErrorCode.NOT_FOUND, `Macro '${args.macro_id}' no existe.`);
       if (macro.domain.toLowerCase() === "shortcuts" && macro.target_operation === "run_macro") {
-        throw new ZalvryxError(ErrorCode.SECURITY_VIOLATION, "Recursión infinita de macros bloqueada.");
+        throw new ZulvakoError(ErrorCode.SECURITY_VIOLATION, "Recursión infinita de macros bloqueada.");
       }
       const env = await engine.execute(macro.domain, {
         operation: macro.target_operation,

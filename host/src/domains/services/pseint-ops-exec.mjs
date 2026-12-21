@@ -8,7 +8,7 @@ import os from "node:os";
 import path from "node:path";
 import { promisify } from "node:util";
 import { z } from "zod";
-import { ErrorCode, RiskLevel, ZalvryxError } from "../../contracts.mjs";
+import { ErrorCode, RiskLevel, ZulvakoError } from "../../contracts.mjs";
 import { buildSandboxedEnv, validateSafePath } from "../../security/index.mjs";
 import { defaultCapturePath, findPseintBinaries } from "./pseint-templates.mjs";
 import { buildExecutionTranscript, runPseintCli } from "./pseint-cli.mjs";
@@ -36,7 +36,7 @@ export function registerPseintExecOps(dom) {
       const filePath = validateSafePath(args.path, { mustExist: true });
       const bins = findPseintBinaries();
       if (!bins.cli_exe) {
-        throw new ZalvryxError(
+        throw new ZulvakoError(
           ErrorCode.NOT_FOUND,
           "No se encontró el intérprete CLI 'pseint.exe'. Instala PSeInt desde https://pseint.sourceforge.net/"
         );
@@ -71,14 +71,14 @@ export function registerPseintExecOps(dom) {
       const outPath = validateSafePath(args.output_path);
       const bins = findPseintBinaries();
       if (!bins.cli_exe || !bins.export_exe) {
-        throw new ZalvryxError(ErrorCode.NOT_FOUND, "No se encontró pseint.exe o psexport.exe en la instalación de PSeInt.");
+        throw new ZulvakoError(ErrorCode.NOT_FOUND, "No se encontró pseint.exe o psexport.exe en la instalación de PSeInt.");
       }
 
-      const psdPath = path.join(os.tmpdir(), `zalvryx_pseint_exp_${Date.now()}_${crypto.randomUUID().slice(0, 6)}.psd`);
+      const psdPath = path.join(os.tmpdir(), `zulvako_pseint_exp_${Date.now()}_${crypto.randomUUID().slice(0, 6)}.psd`);
       try {
         await runPseintCli({ cliExe: bins.cli_exe, filePath, extraArgs: ["--draw", psdPath], timeoutMs: 8000 });
         if (!fs.existsSync(psdPath)) {
-          throw new ZalvryxError(ErrorCode.EXECUTION_FAILED, "No se pudo generar el archivo intermedio .psd para exportar.");
+          throw new ZulvakoError(ErrorCode.EXECUTION_FAILED, "No se pudo generar el archivo intermedio .psd para exportar.");
         }
         fs.mkdirSync(path.dirname(outPath), { recursive: true });
         await execFileAsync(bins.export_exe, [`--lang=${args.language}`, psdPath, outPath], {
@@ -124,7 +124,7 @@ export function registerPseintExecOps(dom) {
 
       if (args.mode === "console") {
         if (!bins.cli_exe) {
-          throw new ZalvryxError(ErrorCode.NOT_FOUND, "No se encontró pseint.exe para ejecutar y capturar la consola.");
+          throw new ZulvakoError(ErrorCode.NOT_FOUND, "No se encontró pseint.exe para ejecutar y capturar la consola.");
         }
         const execRes = await runPseintCli({
           cliExe: bins.cli_exe,
@@ -151,11 +151,11 @@ export function registerPseintExecOps(dom) {
 
       if (args.mode === "flowchart") {
         if (!bins.cli_exe) {
-          throw new ZalvryxError(ErrorCode.NOT_FOUND, "No se encontró pseint.exe para validar y generar el diagrama.");
+          throw new ZulvakoError(ErrorCode.NOT_FOUND, "No se encontró pseint.exe para validar y generar el diagrama.");
         }
         const val = await runPseintCli({ cliExe: bins.cli_exe, filePath, extraArgs: ["--norun"], profile: args.profile || "" });
         if (val.exit_code !== 0) {
-          throw new ZalvryxError(ErrorCode.VALIDATION_FAILED, `El pseudocódigo tiene errores de sintaxis: ${val.stdout || val.stderr}`);
+          throw new ZulvakoError(ErrorCode.VALIDATION_FAILED, `El pseudocódigo tiene errores de sintaxis: ${val.stdout || val.stderr}`);
         }
         const sourceText = fs.readFileSync(filePath, "utf8");
         const title = `PSeInt - Diagrama de flujo (${path.basename(filePath)})`;
@@ -169,7 +169,7 @@ export function registerPseintExecOps(dom) {
       }
 
       if (!bins.gui_exe) {
-        throw new ZalvryxError(ErrorCode.NOT_FOUND, "No se encontró wxPSeInt.exe para capturar la ventana del editor.");
+        throw new ZulvakoError(ErrorCode.NOT_FOUND, "No se encontró wxPSeInt.exe para capturar la ventana del editor.");
       }
       const cap = await captureWindowByProcess({
         processNames: ["wxPSeInt"],

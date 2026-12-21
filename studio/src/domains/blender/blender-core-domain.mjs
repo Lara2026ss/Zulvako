@@ -3,6 +3,7 @@
  */
 import fs from "node:fs";
 import path from "node:path";
+import { blenderHeadlessRun } from "../../../../src/plus/blender-hd.mjs";
 
 export function registerBlenderCoreDomain(kernel) {
   kernel.registerDomain({
@@ -25,7 +26,7 @@ export function registerBlenderCoreDomain(kernel) {
           }),
       },
       open_live_gui: {
-        description: "Abre Blender 100% visible en pantalla en Windows 11 conectado en vivo al puente Zalvryx, lo trae al frente y activa vista de materiales.",
+        description: "Abre Blender 100% visible en pantalla en Windows 11 conectado en vivo al puente Zulvako, lo trae al frente y activa vista de materiales.",
         params: { blendFile: "string (opcional .blend)", maximize: "boolean (default false)" },
         local: async ({ blender, args }) => {
           const res = await blender.launch({
@@ -64,7 +65,7 @@ export function registerBlenderCoreDomain(kernel) {
         local: async ({ blender, args }) => blender.setBlenderPath(args.path || args.executable),
       },
       install_startup_bridge: {
-        description: "Instala el script de auto-inicio zalvryx_blender_startup.py en Blender (incluyendo Microsoft Store MSIX) para que cualquier ventana abierta manualmente se conecte sola al MCP.",
+        description: "Instala el script de auto-inicio zulvako_blender_startup.py en Blender (incluyendo Microsoft Store MSIX) para que cualquier ventana abierta manualmente se conecte sola al MCP.",
         local: async ({ blender }) => blender.installStartupBridge(),
       },
       new_scene: {
@@ -222,23 +223,45 @@ export function registerBlenderCoreDomain(kernel) {
         local: async ({ blender, args }) => blender.ensureAndSend("execute_python", { code: String(args.code || "") }, 180_000),
       },
       execute_python_file: {
-        description: "Lee un script .py del disco local y lo ejecuta dentro de Blender.",
-        params: { filePath: "string" },
+        description: "Lee un script .py del disco local y lo ejecuta dentro de Blender (en vivo vía daemon TCP, o headless CLI si headless=true).",
+        params: { filePath: "string", headless: "boolean (opcional, default false)", blendFile: "string (opcional .blend para modo headless)" },
         local: async ({ blender, args }) => {
-          if (!args.filePath || typeof args.filePath !== "string") {
+          const rawPath = args.filePath || args.filepath || args.path;
+          if (!rawPath || typeof rawPath !== "string") {
             return { ok: false, error: "Se requiere 'filePath' (.py)." };
           }
+          if (args.headless) {
+            return blenderHeadlessRun(rawPath, { blend_path: args.blendFile || args.blend_path, backup: args.backup !== false });
+          }
           try {
-            const resolved = path.resolve(args.filePath);
+            const resolved = path.resolve(rawPath);
             if (!fs.existsSync(resolved) || !fs.statSync(resolved).isFile()) {
-              return { ok: false, error: `Archivo Python no encontrado: ${args.filePath}` };
+              return { ok: false, error: `Archivo Python no encontrado: ${rawPath}` };
             }
             const code = fs.readFileSync(resolved, "utf8").replace(/^\uFEFF/, "");
-            return blender.ensureAndSend("execute_python", { code }, 180_000);
+            return blender.ensureAndSend("execute_python", { code, filePath: resolved }, 180_000);
           } catch (err) {
             return { ok: false, error: `Error leyendo archivo Python: ${err.message}` };
           }
         },
+      },
+      run_headless_script: {
+        description: "Ejecuta un script Python .py en Blender headless (--background --factory-startup) sin abrir ventana ni consumir tokens de viewport, con respaldo automático del .blend.",
+        params: { filePath: "string", blendFile: "string (opcional .blend)", backup: "boolean (default true)", timeout_ms: "number (default 150000)" },
+        local: async ({ args }) => {
+          const rawPath = args.filePath || args.filepath || args.path || args.script_path;
+          if (!rawPath) return { ok: false, error: "Se requiere 'filePath' (.py)." };
+          return blenderHeadlessRun(rawPath, {
+            blend_path: args.blendFile || args.blend_path,
+            backup: args.backup !== false,
+            timeout_ms: args.timeout_ms,
+          });
+        },
+      },
+      backup_blend: {
+        description: "Crea una copia de seguridad con timestamp de un archivo .blend en .zulvako_blend_backups antes de ediciones destructivas.",
+        params: { filePath: "string" },
+        local: async ({ blender, args }) => blender.backupBlend(args.filePath || args.filepath || args.path || args.blendFile),
       },
     },
   });

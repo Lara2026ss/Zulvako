@@ -3,7 +3,7 @@ using System.Collections.Generic;
 using System.Drawing;
 using System.Drawing.Drawing2D;
 
-namespace ZalvryxPulseX.Overlay;
+namespace ZulvakoPulseX.Overlay;
 
 /// <summary>
 /// Computes dynamic pill geometry, task-adaptive accent colors, workArea clamping,

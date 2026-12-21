@@ -1,5 +1,5 @@
 /**
- * ZALVRYX BLENDER + ROBLOX STUDIO SUITE v3.1 — WINDOWS 11 NATIVE BLENDER BRIDGE
+ * ZULVAKO BLENDER + ROBLOX STUDIO SUITE v3.1 — WINDOWS 11 NATIVE BLENDER BRIDGE
  *
  * Full Windows 11 discovery & control:
  * 1. Persisted override (`data/blender-config.json`) or `BLENDER_PATH` env var
@@ -9,7 +9,7 @@
  * 3. `where.exe blender` / `where.exe blender-launcher`
  * 4. Standard Program Files, Steam, Scoop, Chocolatey, LocalAppData\Programs, and Registry App Paths / .blend
  * 5. Active running Blender process inspection (`Get-CimInstance Win32_Process`)
- * 6. Auto-installable Blender startup bridge (`zalvryx_blender_startup.py`) so manually opened
+ * 6. Auto-installable Blender startup bridge (`zulvako_blender_startup.py`) so manually opened
  *    Blender windows ALSO connect automatically to the MCP on port 9876!
  */
 import { spawn, spawnSync } from "node:child_process";
@@ -35,7 +35,7 @@ export class BlenderBridge {
     this.rootDir = options.rootDir;
     this.host = options.host || DEFAULT_BLENDER_HOST;
     this.port = Number(options.port || DEFAULT_BLENDER_PORT);
-    this.daemonScript = path.join(this.rootDir, "blender", "zalvryx_blender_daemon.py");
+    this.daemonScript = path.join(this.rootDir, "blender", "zulvako_blender_daemon.py");
     this.configFile = path.join(this.rootDir, "data", "blender-config.json");
     this.managedChild = null;
   }
@@ -135,8 +135,8 @@ export class BlenderBridge {
 
     const daemonPathEscaped = this.daemonScript.replace(/\\/g, "\\\\");
     const loaderSource = `"""
-Zalvryx Blender Auto-Start Bridge (loaded automatically by Blender on startup).
-Starts the Zalvryx TCP JSON-RPC bridge on 127.0.0.1:${this.port} if not already bound.
+Zulvako Blender Auto-Start Bridge (loaded automatically by Blender on startup).
+Starts the Zulvako TCP JSON-RPC bridge on 127.0.0.1:${this.port} if not already bound.
 """
 import importlib.util
 import os
@@ -158,12 +158,12 @@ def _deferred_start():
     if _port_in_use(HOST, PORT):
         return None
     try:
-        spec = importlib.util.spec_from_file_location("zalvryx_blender_daemon", DAEMON_PATH)
+        spec = importlib.util.spec_from_file_location("zulvako_blender_daemon", DAEMON_PATH)
         mod = importlib.util.module_from_spec(spec)
         spec.loader.exec_module(mod)
         mod.main()
     except Exception as exc:
-        print(f"[Zalvryx Blender Startup] Failed to start bridge: {exc}")
+        print(f"[Zulvako Blender Startup] Failed to start bridge: {exc}")
     return None
 
 def register():
@@ -174,11 +174,11 @@ def register():
     try:
         import bpy
         if bpy.app.background:
-            # In --background mode when --python zalvryx_blender_daemon.py is passed, let --python handle startup
+            # In --background mode when --python zulvako_blender_daemon.py is passed, let --python handle startup
             return
         bpy.app.timers.register(_deferred_start, first_interval=1.0)
     except Exception as exc:
-        print(f"[Zalvryx Blender Startup] Timer registration failed: {exc}")
+        print(f"[Zulvako Blender Startup] Timer registration failed: {exc}")
 
 def unregister():
     pass
@@ -188,7 +188,7 @@ def unregister():
     for (const dir of [...new Set(startupRoots)]) {
       try {
         fs.mkdirSync(dir, { recursive: true });
-        const dest = path.join(dir, "zalvryx_blender_startup.py");
+        const dest = path.join(dir, "zulvako_blender_startup.py");
         fs.writeFileSync(dest, loaderSource, "utf8");
         installed.push(dest);
       } catch {}
@@ -199,7 +199,7 @@ def unregister():
       installedPaths: installed,
       daemonScript: this.daemonScript,
       port: this.port,
-      note: "Al abrir Blender normalmente en Windows 11, el puente Zalvryx se activará automáticamente en el puerto " + this.port + ".",
+      note: "Al abrir Blender normalmente en Windows 11, el puente Zulvako se activará automáticamente en el puerto " + this.port + ".",
     };
   }
 
@@ -255,6 +255,38 @@ def unregister():
     }
   }
 
+  async _isPortOpen(timeoutMs = 600) {
+    return new Promise((resolve) => {
+      const sock = net.createConnection({ host: this.host, port: this.port });
+      let done = false;
+      const finish = (val) => {
+        if (done) return;
+        done = true;
+        try { sock.destroy(); } catch {}
+        resolve(val);
+      };
+      const t = setTimeout(() => finish(false), timeoutMs);
+      t.unref?.();
+      sock.once("connect", () => { clearTimeout(t); finish(true); });
+      sock.once("error", () => { clearTimeout(t); finish(false); });
+    });
+  }
+
+  backupBlend(blendPath) {
+    if (!blendPath || !fs.existsSync(blendPath)) {
+      return { ok: false, error: `Archivo .blend no encontrado para respaldo: ${blendPath}` };
+    }
+    const resolved = path.resolve(blendPath);
+    const dir = path.dirname(resolved);
+    const base = path.basename(resolved, path.extname(resolved));
+    const stamp = new Date().toISOString().replace(/[:.]/g, "-");
+    const backupDir = path.join(dir, ".zulvako_blend_backups");
+    fs.mkdirSync(backupDir, { recursive: true });
+    const backupPath = path.join(backupDir, `${base}_${stamp}.blend`);
+    fs.copyFileSync(resolved, backupPath);
+    return { ok: true, originalPath: resolved, backupPath, bytes: fs.statSync(backupPath).size };
+  }
+
   async getStatus(opts = {}) {
     const force = Boolean(opts?.refresh);
     const now = Date.now();
@@ -266,7 +298,9 @@ def unregister():
     }
     const { found, version } = this._statusCache;
     const daemon = await this.isAlive();
+    const portConflict = !daemon && (await this._isPortOpen(500));
     const runningProcesses = daemon ? this._queryRunningBlenderWindows() : [];
+    const daemonExists = fs.existsSync(this.daemonScript);
     return {
       ok: true,
       installed: Boolean(found),
@@ -275,7 +309,12 @@ def unregister():
       isStoreInstall: Boolean(found?.isStoreLauncher),
       version: daemon?.blender_version ? `Blender ${daemon.blender_version}` : version,
       daemonRunning: Boolean(daemon),
+      daemonScriptExists: daemonExists,
       daemonInfo: daemon,
+      portConflict,
+      conflictHint: portConflict
+        ? `El puerto ${this.port} está ocupado por otro proceso (p. ej. Blender Lab MCP oficial o mcp-for-blender). Desactiva uno de los dos add-ons o cambia BLENDER_MCP_PORT.`
+        : null,
       runningBlenderProcesses: runningProcesses.length,
       host: this.host,
       port: this.port,
@@ -303,7 +342,7 @@ if (-not $procs) {
 Add-Type @"
 using System;
 using System.Runtime.InteropServices;
-public class ZalvryxWin32 {
+public class ZulvakoWin32 {
   [DllImport("user32.dll")] public static extern bool ShowWindowAsync(IntPtr hWnd, int nCmdShow);
   [DllImport("user32.dll")] public static extern bool SetForegroundWindow(IntPtr hWnd);
 }
@@ -311,9 +350,9 @@ public class ZalvryxWin32 {
 $list = @()
 foreach ($p in $procs) {
   if ("${act}" -ne "list") {
-    [ZalvryxWin32]::ShowWindowAsync($p.MainWindowHandle, ${swCode}) | Out-Null
+    [ZulvakoWin32]::ShowWindowAsync($p.MainWindowHandle, ${swCode}) | Out-Null
     if ("${act}" -in @("focus","bring_to_front","maximize","restore")) {
-      [ZalvryxWin32]::SetForegroundWindow($p.MainWindowHandle) | Out-Null
+      [ZulvakoWin32]::SetForegroundWindow($p.MainWindowHandle) | Out-Null
     }
   }
   $list += @{ pid = $p.Id; title = $p.MainWindowTitle }
@@ -371,7 +410,7 @@ foreach ($p in $procs) {
     args.push("--python", this.daemonScript);
 
     const beforePids = new Set(this._queryRunningBlenderWindows().map((p) => Number(p.ProcessId)));
-    const logPath = !gui ? path.join(os.tmpdir(), `zalvryx_blender_${Date.now()}.log`) : null;
+    const logPath = !gui ? path.join(os.tmpdir(), `zulvako_blender_${Date.now()}.log`) : null;
     let logFd = null;
     if (logPath) {
       try { logFd = fs.openSync(logPath, "w"); } catch { logFd = null; }

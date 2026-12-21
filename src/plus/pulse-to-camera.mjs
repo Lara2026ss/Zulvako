@@ -1,5 +1,5 @@
 /**
- * ZALVRYX PLUS — PULSE X TO CAMERA RIG COMPILER (`pulse_to_camera`)
+ * ZULVAKO — PULSE X TO CAMERA RIG COMPILER (`pulse_to_camera`)
  * Converts a `pulse_run` execution trace (steps with elapsed_ms, op/verb, label, bbox & window_rect)
  * into `TimelineProjectV7`-ready `camera_keyframes`, `foley_events`, and `callout_suggestions`.
  */

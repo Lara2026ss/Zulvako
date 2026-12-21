@@ -12,9 +12,9 @@ using System.Reflection;
 using System.Runtime.InteropServices;
 using System.Threading;
 using SWF = System.Windows.Forms;
-using ZalvryxPulseX.Native;
+using ZulvakoPulseX.Native;
 
-namespace ZalvryxPulseX.Overlay;
+namespace ZulvakoPulseX.Overlay;
 
 internal sealed partial class SkydiveHudWindow : IDisposable
 {
@@ -305,7 +305,7 @@ internal sealed partial class SkydiveHudWindow : IDisposable
             }
             return Win32.DefWindowProc(hWnd, msg, wParam, lParam);
         };
-        string cls = "ZalvryxPulseXIsland_" + Environment.ProcessId;
+        string cls = "ZulvakoPulseXIsland_" + Environment.ProcessId;
         var wcx = new Win32.WNDCLASSEX
         {
             cbSize = (uint)Marshal.SizeOf<Win32.WNDCLASSEX>(),
@@ -406,7 +406,7 @@ internal sealed partial class SkydiveHudWindow : IDisposable
     private static int ResolveHoldMs(int? overrideMs)
     {
         if (overrideMs.HasValue) return Math.Clamp(overrideMs.Value, 200, 15000);
-        string raw = (Environment.GetEnvironmentVariable("ZALVRYX_PULSE_HUD_HOLD_MS") ?? "").Trim();
+        string raw = (Environment.GetEnvironmentVariable("ZULVAKO_PULSE_HUD_HOLD_MS") ?? "").Trim();
         if (int.TryParse(raw, out int envVal)) return Math.Clamp(envVal, 200, 15000);
         return 750;
     }
@@ -1040,7 +1040,7 @@ internal sealed partial class SkydiveHudWindow : IDisposable
             _jellyScale = Math.Clamp(_jellyScale + _jellyScaleV * dt, 0.72f, 1.24f);
 
             // Global ESC kill-switch: permanently dismisses Pulse X visual until server/Pulse X restarts
-            if (_phase != "idle" && !_permanentlyDismissed && ZalvryxPulseX.Safety.EscKillSwitch.IsEscapePressed())
+            if (_phase != "idle" && !_permanentlyDismissed && ZulvakoPulseX.Safety.EscKillSwitch.IsEscapePressed())
             {
                 DismissPermanentlyUntilRestart();
                 return;
@@ -1331,7 +1331,7 @@ internal sealed partial class SkydiveHudWindow : IDisposable
     private static readonly Dictionary<string, (Color Primary, Color Secondary)> IconPalette = BuildIconPalette();
     private static readonly Dictionary<string, byte[]> EmbeddedSounds = LoadEmbeddedSounds();
     private static readonly bool SoundDisabled = string.Equals(
-        Environment.GetEnvironmentVariable("ZALVRYX_PULSE_HUD_SOUND"), "off", StringComparison.OrdinalIgnoreCase);
+        Environment.GetEnvironmentVariable("ZULVAKO_PULSE_HUD_SOUND"), "off", StringComparison.OrdinalIgnoreCase);
 
     private int _agentCount = 1;
 
@@ -2357,8 +2357,8 @@ internal sealed partial class SkydiveHudWindow : IDisposable
         DumpFrameIfRequested(bmp);
     }
 
-    // Debug aid (off by default): ZALVRYX_PULSE_HUD_DUMP_DIR=<dir> saves rendered HUD frames (the live window is excluded from screen capture).
-    private static readonly string DumpDir = Environment.GetEnvironmentVariable("ZALVRYX_PULSE_HUD_DUMP_DIR");
+    // Debug aid (off by default): ZULVAKO_PULSE_HUD_DUMP_DIR=<dir> saves rendered HUD frames (the live window is excluded from screen capture).
+    private static readonly string DumpDir = Environment.GetEnvironmentVariable("ZULVAKO_PULSE_HUD_DUMP_DIR");
     private int _dumpIndex;
 
     private void DumpFrameIfRequested(Bitmap bmp)
@@ -2742,7 +2742,7 @@ internal sealed partial class SkydiveHudWindow : IDisposable
         using (var aura = new PathGradientBrush(path)
         {
             CenterColor = Color.FromArgb(A(60), 139, 92, 246),
-            SurroundColors = new[] { Color.FromArgb(0, 59, 130, 246) }
+            SurroundColors = new[] { Color.FromArgb(0, 247, 168, 184) }
         })
         {
             var auraState = g.Save();

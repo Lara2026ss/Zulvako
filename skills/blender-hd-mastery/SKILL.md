@@ -1,15 +1,31 @@
 ---
 name: blender-hd-mastery
-description: "Studio-grade 5-stage 3D modeling pipeline for Blender 5.x (bmesh multi-part geometry, procedural PBR wear shaders, studio lighting, quality gate >= 85, and GLB/FBX/OBJ export) via Zalvryx_Plus Blender domain and studio/scripts/blender_pro/. Use when: creating, sculpting, refining, auditing, exporting, or rendering 3D models, hero props, image-to-3D assets, or Pulse X 3D icons. Do NOT use when: editing videos (use video-director-studio) or editing non-3D code (use zalvryx-agent-ops)."
+description: "Studio-grade 5-stage 3D modeling pipeline for Blender 5.x (bmesh multi-part geometry, procedural PBR wear shaders, studio lighting, quality gate >= 85, and GLB/FBX/OBJ export) via Zulvako_Plus Blender domain and studio/scripts/blender_pro/. Use when: creating, sculpting, refining, auditing, exporting, or rendering 3D models, hero props, image-to-3D assets, or Pulse X 3D icons. Do NOT use when: editing videos (use video-director-studio) or editing non-3D code (use zulvako-agent-ops)."
 ---
 
-# Blender HD Mastery (v9.9.3)
+# Blender HD Mastery (v10.1 - 13 Rules + Remote & Headless Ready)
 
 ## Trigger & Scope
 
-Use this skill for every 3D modeling, lookdev, image-to-3D, quality audit, preview render, or GLB/FBX/OBJ export task in Blender 5.x. All 3D execution runs through the `Zalvryx_Plus` MCP (`blender.*` in Cloudflare `execute` mode or `Blender` Mega-Domain).
+Use this skill for every 3D modeling, lookdev, image-to-3D, quality audit, assembly measurement, preview render, headless script build, or GLB/FBX/OBJ export task in Blender 5.x. All 3D execution runs through the `Zulvako_Plus` MCP (`blender.*` in `execute` mode or `Blender` / `BlenderHD` Mega-Domain, locally or via Remote Gateway).
 
-**Zero-tolerance anti-slop rule:** Never deliver raw un-beveled cubes, single-primitive placeholders, flat single-color Principled BSDF materials, ungrounded floating meshes, or models with `score < 85`.
+**Zero-tolerance anti-slop rule:** Never deliver raw un-beveled cubes, single-primitive placeholders, flat single-color Principled BSDF materials, ungrounded floating meshes, `gap_mm > 2.0`, or models with `score < 85`.
+
+## Live MCP vs. Headless CLI & Route Selection (13 Rules Core)
+
+1. **Choose execution mode:**
+   - **Live TCP Daemon (`Blender.launch` / `Blender.open_live_gui` / `blender.run`):** best for live viewport exploration, scene inspection (`get_scene_info`), and visual tweaking.
+   - **Headless CLI (`Blender.run_headless_script` / `blender.headlessRun`):** best for repeatable multi-step builds, lower token usage, and automatic `.blend` backups (`.zulvako_blend_backups/`). Freeze every working step into its own `.py` script.
+2. **Choose modeling route (`blender.plan` returns `recommended_route`):**
+   - **Pure `bmesh`/`bpy` code (`code`):** everything measurable with a ruler (vehicles, props, weapons, buildings, furniture, city blocks).
+   - **3D Generator + Blender (`generator_plus_blender`):** organic characters/creatures (generate from orthographic A-pose empty-hand turnaround via Hunyuan3D/Tripo/Meshy, then clean, split fused shell, rig with Mixamo `joints.json`, enforce strict coat/arm weight rules, and export FBX/GLB in Blender).
+3. **Numbers before geometry (`parts.json`):** Lock `dimensions_cm`, `attach_to`, `material`, and `triangle_budget` before creating vertices. Units in meters, origin at base center (`Z = 0`), forward `-Y`.
+4. **Measure, don't eyeball (`blender.measureAssembly` / `BlenderHD.measure_assembly`):** Verify parent-child `gap_mm <= 2.0` (target `0 mm`), `dimensions_cm` delta vs `parts.json`, `triangle_budget`, and `critic_fixes` (max 5 numbered fixes, max 3 fix rounds).
+5. **Safety & Remote Policy:**
+   - Always back up important `.blend` files with `blender.backupBlend(path)` (or `Blender.backup_blend`) before destructive ops.
+   - Check `Blender.status` for `portConflict` on port `9876` (only run one of: Zulvako daemon, official Blender Lab MCP, or `ahujasid/mcp-for-blender`).
+   - Under remote `balanced` policy, `Blender.execute_python` / `apply_geometry_nodes` are guarded against OS shell/network escapes (`os.system`, `subprocess`, `shutil.rmtree`, `socket`, `ctypes`, `winreg`), while pure `bpy`/`bmesh`/`mathutils` and `BlenderHD.*` work seamlessly.
+   - If an import or script times out, run `Blender.get_scene_info` before retrying to avoid duplicate objects.
 
 ## Mandatory 5-Stage Studio Pipeline
 

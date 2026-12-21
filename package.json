@@ -1,11 +1,11 @@
 {
-  "name": "zalvryx-plus",
-  "version": "10.0.2",
-  "description": "Zalvryx Plus v10.0.2 — Unified Windows MCP Server: 4-Tool Compact Default (Search, Code, Terminal, Plus), Classic Jelly3D Pulse X HUD (Smooth Spawn/Despawn, Anti-Disappear TTL & Enhanced Thought/Steps Drawer), Hardened OAuth 2.1 Remote Gateway & Studio Blender 5.x HD.",
+  "name": "zulvako",
+  "version": "1.0.0",
+  "description": "Zulvako by Saniko — Unified Windows MCP Server with Cloudflare Code Mode (2-tool default), Streamable HTTP + OAuth 2.1, Pulse X (.NET 10), and 9 Mega-Domains.",
   "type": "module",
   "main": "server.mjs",
   "bin": {
-    "zalvryx-plus": "./bin/zalvryx-plus.mjs"
+    "zulvako": "./bin/zulvako.mjs"
   },
   "engines": {
     "node": ">=22.0.0"
@@ -26,13 +26,21 @@
     "package:pulse": "node scripts/package-pulse-x.mjs",
     "remote": "node src/remote/remote-cli.mjs",
     "remote:check": "node src/remote/remote-cli.mjs --check-only",
-    "doctor": "node bin/zalvryx-plus.mjs doctor",
-    "status": "node bin/zalvryx-plus.mjs status",
+    "doctor": "node bin/zulvako.mjs doctor",
+    "status": "node bin/zulvako.mjs status",
     "smoke": "node server.mjs --smoke-check",
     "bench": "node scripts/benchmark.mjs",
     "test": "node --test tests/*.test.mjs",
     "audit:all": "node studio/scripts/audit-all.mjs"
   },
-  "author": "Mauri / Zalvryx",
-  "license": "MIT"
+  "author": "Saniko",
+  "license": "MIT",
+  "repository": {
+    "type": "git",
+    "url": "https://github.com/Lara2026ss/Zulvako.git"
+  },
+  "homepage": "https://github.com/Lara2026ss/Zulvako#readme",
+  "bugs": {
+    "url": "https://github.com/Lara2026ss/Zulvako/issues"
+  }
 }

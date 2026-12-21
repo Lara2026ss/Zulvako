@@ -8,7 +8,7 @@ import { detectClientConfigs, parseCliArgs, runInit, runStatus } from "../src/cl
 import { generateReleaseManifest } from "../scripts/package-pulse-x.mjs";
 
 test("CLI Onboarding: --dry-run, idempotent merge with .bak, strict/personal & cloudflare", () => {
-  const tmpRoot = fs.mkdtempSync(path.join(os.tmpdir(), "zalvryx_init_test_"));
+  const tmpRoot = fs.mkdtempSync(path.join(os.tmpdir(), "zulvako_init_test_"));
   try {
     const clientPaths = detectClientConfigs({
       homeDir: tmpRoot,
@@ -43,8 +43,8 @@ test("CLI Onboarding: --dry-run, idempotent merge with .bak, strict/personal & c
     const claudePreview = dry.results.find((r) => r.client === "claude").config_preview;
     assert.equal(claudePreview.theme, "dark");
     assert.ok(claudePreview.mcpServers.OtherServer);
-    assert.equal(claudePreview.mcpServers.Zalvryx_Plus.env.ZALVRYX_SECURITY_PROFILE, "strict");
-    assert.equal(claudePreview.mcpServers.Zalvryx_Plus.env.ZALVRYX_TOOL_MODE, "cloudflare");
+    assert.equal(claudePreview.mcpServers.Zulvako_Plus.env.ZULVAKO_SECURITY_PROFILE, "strict");
+    assert.equal(claudePreview.mcpServers.Zulvako_Plus.env.ZULVAKO_TOOL_MODE, "cloudflare");
 
     // 2. Real merge creates .bak and preserves OtherServer
     const real = runInit({
@@ -59,7 +59,7 @@ test("CLI Onboarding: --dry-run, idempotent merge with .bak, strict/personal & c
     assert.ok(fs.existsSync(`${clientPaths.claude}.bak`));
     const mergedClaude = JSON.parse(fs.readFileSync(clientPaths.claude, "utf8"));
     assert.ok(mergedClaude.mcpServers.OtherServer);
-    assert.equal(mergedClaude.mcpServers.Zalvryx_Plus.env.ZALVRYX_SECURITY_PROFILE, "personal");
+    assert.equal(mergedClaude.mcpServers.Zulvako_Plus.env.ZULVAKO_SECURITY_PROFILE, "personal");
 
     // 3. Idempotent second run keeps OtherServer intact
     const second = runInit({
@@ -90,13 +90,13 @@ test("CLI Onboarding: --dry-run, idempotent merge with .bak, strict/personal & c
 });
 
 test("Release Manifest: generates SHA256SUMS.txt and manifest.json on temp publish dir", () => {
-  const tmpRoot = fs.mkdtempSync(path.join(os.tmpdir(), "zalvryx_pkg_test_"));
+  const tmpRoot = fs.mkdtempSync(path.join(os.tmpdir(), "zulvako_pkg_test_"));
   try {
     const pubDir = path.join(tmpRoot, "publish");
     const outDir = path.join(tmpRoot, "out");
     fs.mkdirSync(pubDir, { recursive: true });
-    const fakeExe = path.join(pubDir, "ZalvryxPulseX.exe");
-    const fakeCfg = path.join(pubDir, "ZalvryxPulseX.runtimeconfig.json");
+    const fakeExe = path.join(pubDir, "ZulvakoPulseX.exe");
+    const fakeCfg = path.join(pubDir, "ZulvakoPulseX.runtimeconfig.json");
     fs.writeFileSync(fakeExe, Buffer.from("MZ_FAKE_BINARY_FOR_HASH_TEST"));
     fs.writeFileSync(fakeCfg, '{"runtimeOptions":{}}');
 
@@ -108,10 +108,10 @@ test("Release Manifest: generates SHA256SUMS.txt and manifest.json on temp publi
 
     const expectedSha = crypto.createHash("sha256").update(fs.readFileSync(fakeExe)).digest("hex");
     const sums = fs.readFileSync(res.sha256sums_path, "utf8");
-    assert.ok(sums.includes(`${expectedSha}  ZalvryxPulseX.exe`));
+    assert.ok(sums.includes(`${expectedSha}  ZulvakoPulseX.exe`));
 
     const manifest = JSON.parse(fs.readFileSync(res.manifest_path, "utf8"));
-    assert.equal(manifest.product, "ZalvryxPulseX");
+    assert.equal(manifest.product, "ZulvakoPulseX");
     assert.equal(manifest.arch, "win-x64");
     assert.equal(manifest.files.length, 2);
   } finally {

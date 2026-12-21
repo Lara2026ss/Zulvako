@@ -5,7 +5,7 @@ import net from "node:net";
 import os from "node:os";
 import path from "node:path";
 import { z } from "zod";
-import { ErrorCode, RiskLevel, ZalvryxError } from "../contracts.mjs";
+import { ErrorCode, RiskLevel, ZulvakoError } from "../contracts.mjs";
 import { DomainDefinition } from "../engine.mjs";
 import { redactData, validateSafePath } from "../security/index.mjs";
 
@@ -37,14 +37,14 @@ function parseHostsLines(text) {
 function validateHostEntry(ip, hostname) {
   const cleanIp = String(ip || "").trim();
   if (net.isIP(cleanIp) === 0) {
-    throw new ZalvryxError(ErrorCode.INVALID_ARGUMENT, `Dirección IP inválida para hosts: '${ip}'.`);
+    throw new ZulvakoError(ErrorCode.INVALID_ARGUMENT, `Dirección IP inválida para hosts: '${ip}'.`);
   }
   const h = String(hostname || "").trim().toLowerCase();
   if (!HOSTNAME_RE.test(h)) {
-    throw new ZalvryxError(ErrorCode.INVALID_ARGUMENT, `Hostname sintácticamente inválido: '${hostname}'.`);
+    throw new ZulvakoError(ErrorCode.INVALID_ARGUMENT, `Hostname sintácticamente inválido: '${hostname}'.`);
   }
   if (BLOCKED_DOMAINS.some((bd) => h === bd || h.endsWith(`.${bd}`))) {
-    throw new ZalvryxError(
+    throw new ZulvakoError(
       ErrorCode.SECURITY_VIOLATION,
       `[SECURITY_VIOLATION] Prohibido redirigir dominios críticos del sistema o proveedores en hosts: '${h}'.`
     );
@@ -54,7 +54,7 @@ function validateHostEntry(ip, hostname) {
 
 function backupHosts(target) {
   const localApp = process.env.LOCALAPPDATA || path.join(os.homedir(), "AppData", "Local");
-  const bakDir = path.join(localApp, "ZalvryxHost", "backups", "hosts");
+  const bakDir = path.join(localApp, "ZulvakoHost", "backups", "hosts");
   fs.mkdirSync(bakDir, { recursive: true });
   const bakFile = path.join(bakDir, `hosts.${Date.now()}.bak`);
   if (fs.existsSync(target)) fs.copyFileSync(target, bakFile);
@@ -105,7 +105,7 @@ export function createHostsDomain() {
     inputSchema: z.object({ custom_hosts_path: z.string().optional() }).strict(),
     handler: async (args) => {
       const target = resolveHostsTarget(args.custom_hosts_path);
-      if (!fs.existsSync(target)) throw new ZalvryxError(ErrorCode.NOT_FOUND, `Archivo hosts no encontrado: ${target}`);
+      if (!fs.existsSync(target)) throw new ZulvakoError(ErrorCode.NOT_FOUND, `Archivo hosts no encontrado: ${target}`);
       const entries = parseHostsLines(fs.readFileSync(target, "utf8"));
       return { path: target, entries_count: entries.length, entries };
     },
@@ -118,7 +118,7 @@ export function createHostsDomain() {
     inputSchema: z.object({
       ip: z.string().min(1),
       hostname: z.string().min(1),
-      comment: z.string().default("ZALVRYX-MANAGED"),
+      comment: z.string().default("ZULVAKO-MANAGED"),
       custom_hosts_path: z.string().optional(),
     }).strict(),
     handler: async (args) => {
@@ -160,7 +160,7 @@ export function createHostsDomain() {
         fs.renameSync(tmp, target);
       } catch (err) {
         if (err.code === "EPERM" || err.code === "EACCES") {
-          throw new ZalvryxError(ErrorCode.PERMISSION_DENIED, "Se requieren privilegios de Administrador para modificar el archivo hosts del sistema.");
+          throw new ZulvakoError(ErrorCode.PERMISSION_DENIED, "Se requieren privilegios de Administrador para modificar el archivo hosts del sistema.");
         }
         throw err;
       }
@@ -179,7 +179,7 @@ export function createHostsDomain() {
     handler: async (args) => {
       const h = args.hostname.trim().toLowerCase();
       const target = resolveHostsTarget(args.custom_hosts_path);
-      if (!fs.existsSync(target)) throw new ZalvryxError(ErrorCode.NOT_FOUND, `No existe: ${target}`);
+      if (!fs.existsSync(target)) throw new ZulvakoError(ErrorCode.NOT_FOUND, `No existe: ${target}`);
       const original = fs.readFileSync(target, "utf8");
       const bakFile = backupHosts(target);
 
@@ -210,7 +210,7 @@ export function createHostsDomain() {
         fs.renameSync(tmp, target);
       } catch (err) {
         if (err.code === "EPERM" || err.code === "EACCES") {
-          throw new ZalvryxError(ErrorCode.PERMISSION_DENIED, "Se requieren permisos elevados para modificar el archivo hosts.");
+          throw new ZulvakoError(ErrorCode.PERMISSION_DENIED, "Se requieren permisos elevados para modificar el archivo hosts.");
         }
         throw err;
       }

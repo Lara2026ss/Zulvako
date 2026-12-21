@@ -4,7 +4,7 @@ import fs from "node:fs";
 import fsp from "node:fs/promises";
 import path from "node:path";
 import { z } from "zod";
-import { ErrorCode, RiskLevel, ZalvryxError } from "../contracts.mjs";
+import { ErrorCode, RiskLevel, ZulvakoError } from "../contracts.mjs";
 import { redactString, validateOutboundUrl, validateSafePath } from "../security/index.mjs";
 import {
   downloadDirectUrl,
@@ -37,7 +37,7 @@ async function downloadVideoToSession({ url, sessionDir, maxHeight, binaries }) 
       if (binaries.ytdlp) {
         return await downloadWithYtdlp({ url: safeUrl, sessionDir, maxHeight, ytdlpExe: binaries.ytdlp });
       }
-      throw new ZalvryxError(
+      throw new ZulvakoError(
         ErrorCode.EXECUTION_ERROR,
         `Falló la descarga de YouTube con pytubefix: ${redactString(String(err.message).slice(-500))}`
       );
@@ -52,7 +52,7 @@ async function downloadVideoToSession({ url, sessionDir, maxHeight, binaries }) 
       if (/\.(mp4|mov|webm|mkv|avi|m4v)(\?|$)/i.test(safeUrl)) {
         return await downloadDirectUrl({ url: safeUrl, sessionDir });
       }
-      throw new ZalvryxError(
+      throw new ZulvakoError(
         ErrorCode.EXECUTION_ERROR,
         `Falló la descarga con yt-dlp: ${redactString(String(err.message).slice(-500))}`
       );
@@ -75,7 +75,7 @@ async function extractFramesFromVideo({
   metadata,
 }) {
   if (!ffmpegExe) {
-    throw new ZalvryxError(
+    throw new ZulvakoError(
       ErrorCode.NOT_FOUND,
       "FFmpeg no está instalado o no se encuentra en PATH para dividir el video en fotogramas."
     );
@@ -110,7 +110,7 @@ async function extractFramesFromVideo({
 
   const res = await runProcess(ffmpegExe, ffArgs, { cwd: sessionDir, timeoutMs: 180_000 });
   if (res.code !== 0) {
-    throw new ZalvryxError(
+    throw new ZulvakoError(
       ErrorCode.EXECUTION_ERROR,
       `FFmpeg falló al extraer fotogramas: ${redactString(res.stderr.slice(-600))}`
     );
@@ -166,7 +166,7 @@ function getDirStats(dirPath) {
 function readManifest(sessionDir) {
   const mPath = path.join(sessionDir, "manifest.json");
   if (!fs.existsSync(mPath)) {
-    throw new ZalvryxError(
+    throw new ZulvakoError(
       ErrorCode.NOT_FOUND,
       `No existe el manifiesto de la sesión '${path.basename(sessionDir)}'.`
     );
@@ -208,7 +208,7 @@ async function handleStatus() {
 
 async function handlePrepare(args) {
   if (!args.url && !args.video_path && !args.inspection_id) {
-    throw new ZalvryxError(
+    throw new ZulvakoError(
       ErrorCode.INVALID_ARGUMENT,
       "Proporciona 'url', 'video_path' o un 'inspection_id' existente para extraer fotogramas."
     );
@@ -241,7 +241,7 @@ async function handlePrepare(args) {
   } else {
     const prev = readManifest(sessionDir);
     if (!prev.video_path || !fs.existsSync(prev.video_path)) {
-      throw new ZalvryxError(
+      throw new ZulvakoError(
         ErrorCode.NOT_FOUND,
         `La sesión '${sessionId}' ya no tiene el archivo de video original para re-extraer fotogramas.`
       );
@@ -327,7 +327,7 @@ async function handlePrepare(args) {
 
 async function handleViewFrames(args) {
   if (!args.inspection_id) {
-    throw new ZalvryxError(ErrorCode.INVALID_ARGUMENT, "Se requiere 'inspection_id' para ver fotogramas.");
+    throw new ZulvakoError(ErrorCode.INVALID_ARGUMENT, "Se requiere 'inspection_id' para ver fotogramas.");
   }
   const sessionDir = resolveSessionDir(args.inspection_id);
   const manifest = readManifest(sessionDir);
@@ -437,14 +437,14 @@ async function handleCleanup(args) {
   } else if (args.inspection_id) {
     const sDir = resolveSessionDir(args.inspection_id);
     if (!fs.existsSync(sDir)) {
-      throw new ZalvryxError(ErrorCode.NOT_FOUND, `La sesión '${args.inspection_id}' no existe.`);
+      throw new ZulvakoError(ErrorCode.NOT_FOUND, `La sesión '${args.inspection_id}' no existe.`);
     }
     const { totalBytes } = getDirStats(sDir);
     fs.rmSync(sDir, { recursive: true, force: true });
     deleted.push(args.inspection_id);
     freedBytes += totalBytes;
   } else {
-    throw new ZalvryxError(
+    throw new ZulvakoError(
       ErrorCode.INVALID_ARGUMENT,
       "Indica 'inspection_id', 'all: true' o 'older_than_minutes' para limpiar."
     );
@@ -500,7 +500,7 @@ export function registerVideoInspector(dom) {
         case "cleanup":
           return await handleCleanup(args);
         default:
-          throw new ZalvryxError(ErrorCode.INVALID_ARGUMENT, `Acción desconocida: ${args.action}`);
+          throw new ZulvakoError(ErrorCode.INVALID_ARGUMENT, `Acción desconocida: ${args.action}`);
       }
     },
   });

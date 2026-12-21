@@ -47,7 +47,7 @@ export function safeFiniteVec3(vec, fallback = [0, 0, 0]) {
   });
 }
 
-export function sanitizeFileBaseName(raw, fallback = "ZalvryxAsset") {
+export function sanitizeFileBaseName(raw, fallback = "ZulvakoAsset") {
   const cleaned = String(raw || fallback).replace(/[<>:"/\\|?*\x00-\x1f]/g, "_").trim();
   return cleaned || fallback;
 }

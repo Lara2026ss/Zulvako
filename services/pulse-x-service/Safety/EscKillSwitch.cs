@@ -2,9 +2,9 @@ using System;
 using System.Diagnostics;
 using System.Threading;
 using System.Threading.Tasks;
-using ZalvryxPulseX.Native;
+using ZulvakoPulseX.Native;
 
-namespace ZalvryxPulseX.Safety;
+namespace ZulvakoPulseX.Safety;
 
 internal static class EscKillSwitch
 {

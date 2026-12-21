@@ -1,5 +1,5 @@
 /**
- * ZALVRYX PLUS v7.0 — VIDEO DIRECTOR (UNIFIED EDITORIAL SCENE-GRAPH COMPILER)
+ * ZULVAKO v7.0 — VIDEO DIRECTOR (UNIFIED EDITORIAL SCENE-GRAPH COMPILER)
  * Compiles `TimelineProjectV7` -> Remotion (`EditorialExplainer`) + SVG 2.0 (`@resvg/resvg-js`)
  * + `MusicStudio` BGM + Auto-Foley SFX Sync + FFmpeg Sidechain Ducking (-14 LUFS) + Preview Contact Sheet.
  */
@@ -265,8 +265,8 @@ export function compileTimelineProject(timeline = {}, { stageMedia = false, jobI
   if (rawScenes.length === 0) throw new Error("TimelineProjectV7 requiere al menos 1 escena en 'scenes'.");
 
   const jobId = customJobId || crypto.randomBytes(5).toString("hex");
-  const publicStageRel = path.posix.join("_zalvryx_tmp", jobId);
-  const publicStageAbs = path.join(MOTIONWEB_DIR, "public", "_zalvryx_tmp", jobId);
+  const publicStageRel = path.posix.join("_zulvako_tmp", jobId);
+  const publicStageAbs = path.join(MOTIONWEB_DIR, "public", "_zulvako_tmp", jobId);
 
   const markerMap = buildMarkerLookup(
     extraMarkers ? { ...timeline, markers: { ...(timeline.markers || {}), ...extraMarkers } } : timeline
@@ -381,7 +381,7 @@ export async function directEditorialVideo(rawTimeline = {}, options = {}) {
     scenes: timeline.scenes || [],
   }, externalFiles);
 
-  const outPath = path.resolve(timeline.output_path || path.join(os.tmpdir(), `zalvryx_direct_${renderKey.slice(0, 10)}.mp4`));
+  const outPath = path.resolve(timeline.output_path || path.join(os.tmpdir(), `zulvako_direct_${renderKey.slice(0, 10)}.mp4`));
   ensureDir(outPath);
 
   if (!noCache) {

@@ -1,5 +1,5 @@
 /**
- * ZALVRYX PLUS v9.6.1 — BLENDER 5.x PRO MODULE (IMAGE-TO-3D, INSPECT, EXPORT, PREVIEW)
+ * ZULVAKO v9.6.1 — BLENDER 5.x PRO MODULE (IMAGE-TO-3D, INSPECT, EXPORT, PREVIEW)
  * Tailored for Blender 5.3.x (including Microsoft Store blender-launcher.exe alias)
  * and low-RAM hosts (~16 GB installed / ~9.7 GB usable):
  * - Always captures results & Python tracebacks via a temp JSON file (cleaned in finally).
@@ -31,7 +31,7 @@ function resolveBlenderExe() {
 }
 
 function makeTempFile(prefix, ext) {
-  return path.join(os.tmpdir(), `zalvryx_bl_${prefix}_${crypto.randomBytes(4).toString("hex")}${ext}`);
+  return path.join(os.tmpdir(), `zulvako_bl_${prefix}_${crypto.randomBytes(4).toString("hex")}${ext}`);
 }
 
 export async function runBlenderJsonJob(pyBody, payload = {}, opts = {}) {
@@ -154,12 +154,12 @@ def _import_model(model_path):
 export async function blenderFromImage(params = {}, ctx = {}) {
   const mode = String(params.mode || "relief").trim().toLowerCase();
   if (mode === "depth_external") {
-    const extUrl = params.depth_api_url || process.env.ZALVRYX_DEPTH_API_URL;
+    const extUrl = params.depth_api_url || process.env.ZULVAKO_DEPTH_API_URL;
     if (!extUrl) {
       return {
         ok: false,
         code: "DEPTH_EXTERNAL_UNCONFIGURED",
-        error: "Modo 'depth_external' no configurado (sin ZALVRYX_DEPTH_API_URL ni depth_api_url). Usa los modos offline: 'relief', 'silhouette' o 'reference'.",
+        error: "Modo 'depth_external' no configurado (sin ZULVAKO_DEPTH_API_URL ni depth_api_url). Usa los modos offline: 'relief', 'silhouette' o 'reference'.",
       };
     }
     return {

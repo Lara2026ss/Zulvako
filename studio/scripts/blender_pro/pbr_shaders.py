@@ -1,5 +1,5 @@
 """
-Zalvryx Plus v9.9.3 — Studio Procedural PBR Material Library (Blender 4.x / 5.x safe).
+Zulvako v9.9.3 — Studio Procedural PBR Material Library (Blender 4.x / 5.x safe).
 Always looks up Principled BSDF sockets by name (never hardcoded integer index).
 Includes physical micro-imperfections: roughness breakup, Geometry.Pointiness + AmbientOcclusion
 edge wear/curvature gleam, clearcoat, metal anisotropy, ceramic/jelly subsurface scattering,

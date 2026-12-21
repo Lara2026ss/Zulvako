@@ -1,6 +1,6 @@
 #!/usr/bin/env node
 /**
- * ZALVRYX PLUS — REMOTE GATEWAY CLI v9.5.1 (`npm run remote` / `npm run remote:check`)
+ * ZULVAKO — REMOTE GATEWAY CLI v9.5.1 (`npm run remote` / `npm run remote:check`)
  * Features:
  * - Parallel preflight diagnostics (--check-only [--json])
  * - Auto-reconnecting resilient tunnel (exponential backoff 2->5->10->20->30s)
@@ -24,8 +24,8 @@ import { VERSION } from "../../host/src/version.mjs";
 
 const __dirname = path.dirname(fileURLToPath(import.meta.url));
 const ROOT_DIR = path.resolve(__dirname, "..", "..");
-const PULSE_X_EXE = path.join(ROOT_DIR, "services", "pulse-x-service", "bin", "publish", "ZalvryxPulseX.exe");
-const LOG_DIR = path.join(process.env.LOCALAPPDATA || os.tmpdir(), "ZalvryxHost", "logs");
+const PULSE_X_EXE = path.join(ROOT_DIR, "services", "pulse-x-service", "bin", "publish", "ZulvakoPulseX.exe");
+const LOG_DIR = path.join(process.env.LOCALAPPDATA || os.tmpdir(), "ZulvakoHost", "logs");
 const LOG_FILE = path.join(LOG_DIR, "remote-gateway.txt");
 const MAX_LOG_BYTES = 2 * 1024 * 1024;
 
@@ -88,7 +88,7 @@ function probePortBind(port, host) {
 export async function checkPortFree(port) {
   const [v4, v6] = await Promise.all([probePortBind(port, "127.0.0.1"), probePortBind(port, "::1").catch(() => ({ free: true }))]);
   if (v4.free && v6.free) return { free: true, state: "free", port };
-  // Distinguish Zalvryx Remote Gateway already running vs foreign process
+  // Distinguish Zulvako Remote Gateway already running vs foreign process
   try {
     const ctrl = new AbortController();
     const tm = setTimeout(() => ctrl.abort(), 700);
@@ -96,8 +96,8 @@ export async function checkPortFree(port) {
     const res = await fetch(`http://127.0.0.1:${port}/`, { signal: ctrl.signal });
     clearTimeout(tm);
     const json = await res.json().catch(() => null);
-    if (json?.service === "zalvryx-plus-remote") {
-      return { free: false, state: "zalvryx_active", code: "ZALVRYX_ALREADY_RUNNING" };
+    if (json?.service === "zulvako-remote") {
+      return { free: false, state: "zulvako_active", code: "ZULVAKO_ALREADY_RUNNING" };
     }
   } catch {}
   return { free: false, state: "foreign_in_use", code: v4.code || v6.code || "EADDRINUSE" };
@@ -133,7 +133,7 @@ async function syncTrayBestEffort(payload) {
 }
 
 export async function runPreflight(opts = {}) {
-  const port = opts.port !== undefined && opts.port > 0 ? opts.port : Number(process.env.ZALVRYX_REMOTE_PORT || 8765);
+  const port = opts.port !== undefined && opts.port > 0 ? opts.port : Number(process.env.ZULVAKO_REMOTE_PORT || 8765);
   const pulseExists = fs.existsSync(PULSE_X_EXE);
   const [portStatus, pulseHealth] = await Promise.all([
     opts.port === 0 ? Promise.resolve({ free: true, port: 0 }) : checkPortFree(port),
@@ -166,16 +166,16 @@ export async function runPreflight(opts = {}) {
       label: "Pulse X Daemon",
       status: pulseHealth?.ok ? "OK" : "WARN",
       detail: pulseHealth?.ok ? `activo v${pulseHealth.version} (${pulseHealth.capture_mode_default || "auto"})` : "apagado (auto-arranca al usar desktop.*)",
-      fix: "Inicia con: zalvryx-plus pulse start",
+      fix: "Inicia con: zulvako pulse start",
     },
     {
       id: "port",
       label: `Puerto Local ${port}`,
-      status: portStatus.free ? "OK" : portStatus.state === "zalvryx_active" ? "WARN" : "WARN",
+      status: portStatus.free ? "OK" : portStatus.state === "zulvako_active" ? "WARN" : "WARN",
       detail: portStatus.free
         ? "disponible (IPv4 + IPv6)"
-        : portStatus.state === "zalvryx_active"
-        ? `gateway Zalvryx ya activo en :${port} (usa --port auto para segunda instancia)`
+        : portStatus.state === "zulvako_active"
+        ? `gateway Zulvako ya activo en :${port} (usa --port auto para segunda instancia)`
         : `ocupado por otro proceso (${portStatus.code}) — usa --port auto o libera :${port}`,
       fix: `npm run remote -- --port auto`,
     },
@@ -201,7 +201,7 @@ export async function runPreflight(opts = {}) {
       id: "policies",
       label: "Políticas MCP",
       status: "OK",
-      detail: `mode=${opts.toolMode || process.env.ZALVRYX_REMOTE_TOOL_MODE || process.env.ZALVRYX_TOOL_MODE || "compact"} | remote=${opts.remotePolicy || process.env.ZALVRYX_REMOTE_POLICY || "balanced"} | sec=${process.env.ZALVRYX_SECURITY_PROFILE || "personal"}`,
+      detail: `mode=${opts.toolMode || process.env.ZULVAKO_REMOTE_TOOL_MODE || process.env.ZULVAKO_TOOL_MODE || "cloudflare"} | remote=${opts.remotePolicy || process.env.ZULVAKO_REMOTE_POLICY || "balanced"} | sec=${process.env.ZULVAKO_SECURITY_PROFILE || "personal"}`,
     },
   ];
 
@@ -210,7 +210,7 @@ export async function runPreflight(opts = {}) {
 }
 
 function printPreflight(res, ui) {
-  console.log(ui.banner(`Zalvryx Plus v${res.version}`, "Preflight Diagnóstico Remoto"));
+  console.log(ui.banner(`Zulvako v${res.version}`, "Preflight Diagnóstico Remoto"));
   for (const c of res.checks) {
     const icon = c.status === "OK" ? ui.ok("[OK]") : c.status === "WARN" ? ui.warn("[WARN]") : ui.err("[FAIL]");
     console.log(`  ${icon.padEnd(ui.color ? 18 : 7)} ${c.label.padEnd(20)} ${c.detail}`);
@@ -325,7 +325,7 @@ async function main() {
     const pairedNow = gw.store.getPairedStats();
     const realDevices = pairedNow.uniqueDevicesCount ?? pairedNow.activeClientsCount ?? 0;
     const liveSessions = gw.sessions.size;
-    const effMode = opts.toolMode || process.env.ZALVRYX_REMOTE_TOOL_MODE || process.env.ZALVRYX_TOOL_MODE || "compact";
+    const effMode = opts.toolMode || process.env.ZULVAKO_REMOTE_TOOL_MODE || process.env.ZULVAKO_TOOL_MODE || "cloudflare";
     const toolCountLabel = effMode === "cloudflare" ? "2 tools" : effMode === "full" ? "9 tools" : "4 tools";
     const cBorder = (t) => (ui.color ? `\x1b[38;5;240m${t}\x1b[0m` : t);
     const cKey = (k) => (ui.color ? `\x1b[1;38;5;117m${k}\x1b[0m` : `[${k}]`);
@@ -354,7 +354,7 @@ async function main() {
 
     console.log("");
     console.log(`  ${topBar}`);
-    row(`${ui.bold(`ZALVRYX PLUS`)} ${ui.accent(`v${VERSION}`)}  ${ui.muted("·  Remote MCP Gateway")}`);
+    row(`${ui.bold(`ZULVAKO`)} ${ui.accent(`v${VERSION}`)}  ${ui.muted("·  Remote MCP Gateway")}`);
     console.log(`  ${midBar}`);
     row(`${cLabel("Estado      ")} ${statusPill}   ${cLabel("Política")} ${info.remotePolicy}   ${cLabel("Modo")} ${effMode} (${toolCountLabel})`);
     row(`${cLabel("Conexiones  ")} ${ui.bold(String(liveSessions))} sesión(es) en vivo  ${ui.muted("·")}  ${ui.ok(`${realDevices} dispositivo(s) real(es)`)}`);
@@ -401,7 +401,7 @@ async function main() {
     process.stdin.setEncoding("utf8");
     process.stdin.on("data", async (key) => {
       if (key === "\u0003" || key === "q" || key === "Q") {
-        console.log(`\n  ${ui.muted("Cerrando Zalvryx Plus Remote...")}`);
+        console.log(`\n  ${ui.muted("Cerrando Zulvako Remote...")}`);
         await shutdown();
         return;
       }
@@ -452,7 +452,7 @@ async function main() {
 const isMain = process.argv[1] && path.resolve(process.argv[1]) === path.resolve(fileURLToPath(import.meta.url));
 if (isMain) {
   main().catch((err) => {
-    console.error(`[Zalvryx Remote] Fatal: ${err?.stack || err?.message || err}`);
+    console.error(`[Zulvako Remote] Fatal: ${err?.stack || err?.message || err}`);
     process.exit(1);
   });
 }

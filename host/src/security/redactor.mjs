@@ -59,7 +59,7 @@ export function redactData(value, maxDepth = 12, depth = 0) {
     for (const [k, v] of Object.entries(value)) {
       const low = k.toLowerCase();
       if (SENSITIVE_KEY_EXACT.has(low) || (!SAFE_METADATA_KEYS.has(low) && SENSITIVE_KEY_SUBSTR.test(low))) {
-        out[k] = "[REDACTED_BY_ZALVRYX_SECURITY]";
+        out[k] = "[REDACTED_BY_ZULVAKO_SECURITY]";
       } else {
         out[k] = redactData(v, maxDepth, depth + 1);
       }

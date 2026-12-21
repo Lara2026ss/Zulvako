@@ -1,7 +1,7 @@
 using System;
-using ZalvryxPulseX.Native;
+using ZulvakoPulseX.Native;
 
-namespace ZalvryxPulseX.Overlay;
+namespace ZulvakoPulseX.Overlay;
 
 internal sealed partial class SkydiveHudWindow
 {
@@ -38,7 +38,7 @@ internal sealed partial class SkydiveHudWindow
     public object ApplyConfig(PulseConfigSnapshot cfg, bool showFeedback = false)
     {
         EnsureStarted();
-        bool envMute = string.Equals(Environment.GetEnvironmentVariable("ZALVRYX_PULSE_HUD_MUTE"), "1", StringComparison.OrdinalIgnoreCase);
+        bool envMute = string.Equals(Environment.GetEnvironmentVariable("ZULVAKO_PULSE_HUD_MUTE"), "1", StringComparison.OrdinalIgnoreCase);
         HudAudioMixer.SetMuted(envMute || !cfg.HudSoundEnabled);
         InvokeUi(() =>
         {

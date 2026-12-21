@@ -1,5 +1,5 @@
 /**
- * ZALVRYX VIDEO EDITOR DOMAIN v5.0 — $0 PROGRAMMATIC VIDEO EDITOR
+ * ZULVAKO VIDEO EDITOR DOMAIN v5.0 — $0 PROGRAMMATIC VIDEO EDITOR
  * Uses installed FFmpeg/FFprobe for watermark-free 1080x1920 TikTok/Shorts editing,
  * plus optional Wondershare Filmora detection & launch.
  */
@@ -184,12 +184,12 @@ export function registerVideoEditorDomain(kernel) {
               assPath = subSrc;
             } else {
               const entries = parseSrtContent(fs.readFileSync(subSrc, "utf8"));
-              tempAss = path.join(os.tmpdir(), `zalvryx_sub_${Date.now()}.ass`);
+              tempAss = path.join(os.tmpdir(), `zulvako_sub_${Date.now()}.ass`);
               fs.writeFileSync(tempAss, buildTikTokAssContent(entries, { ...args, width, height }), "utf8");
               assPath = tempAss;
             }
           } else if (Array.isArray(args.subtitles) && args.subtitles.length > 0) {
-            tempAss = path.join(os.tmpdir(), `zalvryx_sub_${Date.now()}.ass`);
+            tempAss = path.join(os.tmpdir(), `zulvako_sub_${Date.now()}.ass`);
             fs.writeFileSync(tempAss, buildTikTokAssContent(args.subtitles, { ...args, width, height }), "utf8");
             assPath = tempAss;
           } else {
@@ -302,7 +302,7 @@ export function registerVideoEditorDomain(kernel) {
               ensureParentDir(assPath);
               fs.writeFileSync(assPath, assContent, "utf8");
             } else {
-              tempAss = path.join(os.tmpdir(), `zalvryx_dyn_sub_${Date.now()}.ass`);
+              tempAss = path.join(os.tmpdir(), `zulvako_dyn_sub_${Date.now()}.ass`);
               fs.writeFileSync(tempAss, assContent, "utf8");
               assPath = tempAss;
             }

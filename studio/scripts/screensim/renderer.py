@@ -209,7 +209,7 @@ def render_state(state, width=1920, height=1080):
     screen = state.get("screen", "antigravity_new_chat")
     ag_open = state.get("ag_open", screen != "desktop_idle")
     note_open = state.get("note_open", screen == "notepad_typing")
-    projects = state.get("projects", ["tiktok-gemini4", "Studio Suite", "Zalvryx Host"])
+    projects = state.get("projects", ["tiktok-gemini4", "Studio Suite", "Zulvako Host"])
     convs = state.get("convs", [
         ("Deploy Proyecto Prod", "now", True), ("Arreglar API Urgente", "16m", False),
         ("Revisar Cuota Opus 5.5", "48m", False), ("Capabilities Gemini 4", "1d", False),

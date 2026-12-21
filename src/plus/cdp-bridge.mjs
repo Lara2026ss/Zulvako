@@ -1,5 +1,5 @@
 /**
- * ZALVRYX PLUS v7.4.0 — LIGHTWEIGHT CHROME/EDGE CDP BRIDGE (ZERO PLAYWRIGHT/PUPPETEER)
+ * ZULVAKO v7.4.0 — LIGHTWEIGHT CHROME/EDGE CDP BRIDGE (ZERO PLAYWRIGHT/PUPPETEER)
  * Uses only native Node.js 22+ `fetch` + global `WebSocket`.
  * Security:
  * - Strictly loopback-only (127.0.0.1 / localhost / ::1) to prevent SSRF.
@@ -10,19 +10,19 @@ import fs from "node:fs";
 import os from "node:os";
 import path from "node:path";
 import { spawn } from "node:child_process";
-import { ErrorCode, ZalvryxError } from "../../host/src/contracts.mjs";
+import { ErrorCode, ZulvakoError } from "../../host/src/contracts.mjs";
 import { redactData } from "../../host/src/security/redactor.mjs";
 
 const DEFAULT_CDP_PORT = 9222;
 const LOOPBACK_HOSTS = new Set(["127.0.0.1", "localhost", "::1", "[::1]"]);
-const managedCdpPids = new Map(); // port -> pid (only Zalvryx-launched isolated instances)
+const managedCdpPids = new Map(); // port -> pid (only Zulvako-launched isolated instances)
 let lastActiveCdpPort = null;
 let lastActiveTargetId = null;
 
 function assertLoopbackHost(host = "127.0.0.1") {
   const clean = String(host || "127.0.0.1").trim().toLowerCase();
   if (!LOOPBACK_HOSTS.has(clean)) {
-    throw new ZalvryxError(
+    throw new ZulvakoError(
       ErrorCode.SECURITY_VIOLATION,
       `[SECURITY_VIOLATION] CDP solo permite endpoints loopback (127.0.0.1/localhost). Host bloqueado: '${clean}'.`
     );
@@ -35,7 +35,7 @@ function assertLoopbackUrl(rawUrl) {
   try {
     parsed = new URL(String(rawUrl));
   } catch {
-    throw new ZalvryxError(ErrorCode.SECURITY_VIOLATION, "[SECURITY_VIOLATION] URL de WebSocket CDP inválida.");
+    throw new ZulvakoError(ErrorCode.SECURITY_VIOLATION, "[SECURITY_VIOLATION] URL de WebSocket CDP inválida.");
   }
   assertLoopbackHost(parsed.hostname);
   return parsed.toString();
@@ -44,7 +44,7 @@ function assertLoopbackUrl(rawUrl) {
 function resolvePort(port) {
   const p = Number(port ?? lastActiveCdpPort ?? DEFAULT_CDP_PORT);
   if (!Number.isInteger(p) || p < 1 || p > 65535) {
-    throw new ZalvryxError(ErrorCode.INVALID_ARGUMENT, `Puerto CDP inválido: ${port}`);
+    throw new ZulvakoError(ErrorCode.INVALID_ARGUMENT, `Puerto CDP inválido: ${port}`);
   }
   return p;
 }
@@ -99,7 +99,7 @@ async function withCdpSocket(wsUrl, fn, { timeoutMs = 15_000, signal = null } = 
   if (signal) {
     if (signal.aborted) {
       cleanup();
-      throw new ZalvryxError(ErrorCode.CANCELLED, "Operación CDP cancelada.");
+      throw new ZulvakoError(ErrorCode.CANCELLED, "Operación CDP cancelada.");
     }
     signal.addEventListener("abort", onAbort, { once: true });
   }
@@ -196,13 +196,13 @@ async function listPageTargets({ host = "127.0.0.1", port = DEFAULT_CDP_PORT, si
 async function resolveTarget({ host = "127.0.0.1", port = DEFAULT_CDP_PORT, target_id = null, signal = null } = {}) {
   const pages = await listPageTargets({ host, port, signal });
   if (pages.length === 0) {
-    throw new ZalvryxError(ErrorCode.NOT_FOUND, `No hay pestañas abiertas en CDP (${host}:${port}).`);
+    throw new ZulvakoError(ErrorCode.NOT_FOUND, `No hay pestañas abiertas en CDP (${host}:${port}).`);
   }
   const effectiveTargetId = target_id || (port === lastActiveCdpPort ? lastActiveTargetId : null);
   if (effectiveTargetId) {
     const found = pages.find((p) => p.id === effectiveTargetId);
     if (found) return found;
-    if (target_id) throw new ZalvryxError(ErrorCode.NOT_FOUND, `Pestaña CDP '${target_id}' no encontrada.`);
+    if (target_id) throw new ZulvakoError(ErrorCode.NOT_FOUND, `Pestaña CDP '${target_id}' no encontrada.`);
   }
   return pages[0];
 }
@@ -289,7 +289,7 @@ export async function cdpLaunch(params = {}, ctx = {}) {
   }
   const exe = findBrowserExecutable(params.browser || "edge");
   if (!exe) {
-    throw new ZalvryxError(ErrorCode.NOT_FOUND, "No se encontró Microsoft Edge ni Google Chrome instalado en Windows.");
+    throw new ZulvakoError(ErrorCode.NOT_FOUND, "No se encontró Microsoft Edge ni Google Chrome instalado en Windows.");
   }
 
   // mode: "existing_window" opens URL directly in the user's running browser without waiting for port 9222
@@ -311,7 +311,7 @@ export async function cdpLaunch(params = {}, ctx = {}) {
 
   const profileDir = params.profile_dir
     ? path.resolve(String(params.profile_dir))
-    : path.join(os.tmpdir(), `zalvryx_cdp_profile_${port}`);
+    : path.join(os.tmpdir(), `zulvako_cdp_profile_${port}`);
   fs.mkdirSync(profileDir, { recursive: true });
 
   const args = [
@@ -329,7 +329,7 @@ export async function cdpLaunch(params = {}, ctx = {}) {
   lastActiveCdpPort = port;
 
   for (let i = 0; i < 30; i++) {
-    if (ctx?.signal?.aborted) throw new ZalvryxError(ErrorCode.CANCELLED, "Lanzamiento CDP cancelado.");
+    if (ctx?.signal?.aborted) throw new ZulvakoError(ErrorCode.CANCELLED, "Lanzamiento CDP cancelado.");
     await new Promise((r) => {
       const t = setTimeout(r, 150);
       t.unref?.();
@@ -339,7 +339,7 @@ export async function cdpLaunch(params = {}, ctx = {}) {
       return { ok: true, launched: true, mode: "cdp_isolated", executable: exe, profile_dir: profileDir, pid: child.pid, ...st };
     }
   }
-  throw new ZalvryxError(
+  throw new ZulvakoError(
     ErrorCode.TIMEOUT,
     `Timeout esperando a que CDP responda en ${host}:${port}. Si Chrome ya está abierto sin depuración remota, usa browser.launch({ browser: "${params.browser || "chrome"}", mode: "existing_window", url: "..." }) o desktop.see().`
   );
@@ -347,7 +347,7 @@ export async function cdpLaunch(params = {}, ctx = {}) {
 
 export async function cdpCloseTab(params = {}, ctx = {}) {
   const targetId = String(params.target_id || params.id || "").trim();
-  if (!targetId) throw new ZalvryxError(ErrorCode.INVALID_ARGUMENT, "cdp_close_tab requiere 'target_id'.");
+  if (!targetId) throw new ZulvakoError(ErrorCode.INVALID_ARGUMENT, "cdp_close_tab requiere 'target_id'.");
   const host = assertLoopbackHost(params.host);
   const port = resolvePort(params.port);
   await fetchLoopbackJson(`http://${host}:${port}/json/close/${encodeURIComponent(targetId)}`, { signal: ctx?.signal }).catch(() => null);
@@ -362,7 +362,7 @@ export async function cdpStop(params = {}) {
       ok: true,
       stopped: false,
       port,
-      reason: "Ninguna instancia CDP en este puerto fue lanzada por Zalvryx (no se cierra el navegador personal).",
+      reason: "Ninguna instancia CDP en este puerto fue lanzada por Zulvako (no se cierra el navegador personal).",
     };
   }
   managedCdpPids.delete(port);
@@ -394,7 +394,7 @@ export async function cdpTargets(params = {}, ctx = {}) {
 export async function cdpOpen(params = {}, ctx = {}) {
   const url = String(params.url || "").trim();
   if (!url || !/^https?:\/\//i.test(url)) {
-    throw new ZalvryxError(ErrorCode.INVALID_ARGUMENT, "cdp_open requiere 'url' http(s) válida.");
+    throw new ZulvakoError(ErrorCode.INVALID_ARGUMENT, "cdp_open requiere 'url' http(s) válida.");
   }
   const host = assertLoopbackHost(params.host);
   const port = resolvePort(params.port);
@@ -478,7 +478,7 @@ export async function cdpClick(params = {}, ctx = {}) {
   const selector = params.selector ? String(params.selector) : "";
   const text = params.text ? String(params.text) : "";
   if (!selector && !text) {
-    throw new ZalvryxError(ErrorCode.INVALID_ARGUMENT, "cdp_click requiere 'selector' o 'text'.");
+    throw new ZulvakoError(ErrorCode.INVALID_ARGUMENT, "cdp_click requiere 'selector' o 'text'.");
   }
   const target = await resolveTarget({ host, port, target_id: params.target_id, signal: ctx?.signal });
 
@@ -527,7 +527,7 @@ export async function cdpFill(params = {}, ctx = {}) {
   const host = assertLoopbackHost(params.host);
   const port = resolvePort(params.port);
   const selector = String(params.selector || "").trim();
-  if (!selector) throw new ZalvryxError(ErrorCode.INVALID_ARGUMENT, "cdp_fill requiere 'selector'.");
+  if (!selector) throw new ZulvakoError(ErrorCode.INVALID_ARGUMENT, "cdp_fill requiere 'selector'.");
   const value = String(params.value ?? "");
   const pressEnter = Boolean(params.press_enter);
   const target = await resolveTarget({ host, port, target_id: params.target_id, signal: ctx?.signal });
@@ -584,7 +584,7 @@ export async function cdpEval(params = {}, ctx = {}) {
   const host = assertLoopbackHost(params.host);
   const port = resolvePort(params.port);
   const expr = String(params.expr || params.expression || "").trim();
-  if (!expr) throw new ZalvryxError(ErrorCode.INVALID_ARGUMENT, "cdp_eval requiere 'expr'.");
+  if (!expr) throw new ZulvakoError(ErrorCode.INVALID_ARGUMENT, "cdp_eval requiere 'expr'.");
   const awaitPromise = params.await_promise !== false;
   const target = await resolveTarget({ host, port, target_id: params.target_id, signal: ctx?.signal });
 
@@ -679,7 +679,7 @@ export const CDP_ACTIONS = {
     handler: async (_engines, params, ctx) => ({ ok: true, success: true, domain: "Web", action: "cdp_closeTab", data: await cdpCloseTab(params, ctx), error: null }),
   },
   cdp_stop: {
-    description: "Detiene únicamente instancias de Chrome/Edge lanzadas por Zalvryx CDP (nunca cierra el Chrome personal del usuario).",
+    description: "Detiene únicamente instancias de Chrome/Edge lanzadas por Zulvako CDP (nunca cierra el Chrome personal del usuario).",
     handler: async (_engines, params, ctx) => ({ ok: true, success: true, domain: "Web", action: "cdp_stop", data: await cdpStop(params, ctx), error: null }),
   },
 };

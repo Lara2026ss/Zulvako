@@ -21,8 +21,8 @@ function runScript(relPath, args = []) {
 }
 
 function printHelp(ui) {
-  console.log(ui.banner(`Zalvryx Plus v${VERSION}`, "CLI Unificado"));
-  console.log(`  Uso: zalvryx-plus <comando> [flags]\n`);
+  console.log(ui.banner(`Zulvako v${VERSION}`, "CLI Unificado"));
+  console.log(`  Uso: zulvako <comando> [flags]\n`);
   console.log(`  ${ui.bold("Comandos:")}`);
   console.log(`    ${ui.accent("help, --help")}          Muestra esta ayuda.`);
   console.log(`    ${ui.accent("remote [flags]")}        Inicia el Remote Gateway (Gemini App iPhone & Web).`);
@@ -146,7 +146,7 @@ async function main() {
     const res = await kernel.execute("Guide", { action: "doctor", args: { fix } });
     await kernel.shutdown();
     if (isJson) console.log(JSON.stringify(res, null, 2));
-    else console.log(ui.banner(`Zalvryx Plus v${VERSION}`, "Doctor") + "\n" + JSON.stringify(res.data, null, 2));
+    else console.log(ui.banner(`Zulvako v${VERSION}`, "Doctor") + "\n" + JSON.stringify(res.data, null, 2));
     return;
   }
 
@@ -154,7 +154,7 @@ async function main() {
     const st = runStatus();
     if (isJson) console.log(JSON.stringify({ version: VERSION, ...st }, null, 2));
     else {
-      console.log(ui.banner(`Zalvryx Plus v${VERSION}`, "Status"));
+      console.log(ui.banner(`Zulvako v${VERSION}`, "Status"));
       console.log(ui.kv("Pulse X Binary", st?.pulse_x_exe?.exists ? ui.ok("listo") : ui.warn("no compilado")));
       console.log(ui.kv("MotionWeb", st?.motionweb_deps?.installed ? ui.ok("listo") : ui.warn("no encontrado")));
       console.log(ui.kv("Clientes", Object.entries(st?.clients || {}).map(([k, v]) => `${k}:${v?.configured ? "si" : "no"}`).join(" ")));
@@ -167,6 +167,6 @@ async function main() {
 }
 
 main().catch((err) => {
-  console.error(`[zalvryx-plus] Fatal: ${err?.message || err}`);
+  console.error(`[zulvako] Fatal: ${err?.message || err}`);
   process.exit(1);
 });

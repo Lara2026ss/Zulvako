@@ -54,13 +54,13 @@ import asyncio, json, os, sys
 import edge_tts
 
 async def main():
-    text = os.environ["ZALVRYX_BEAT_TEXT"]
-    voice = os.environ["ZALVRYX_BEAT_VOICE"]
-    rate = os.environ["ZALVRYX_BEAT_RATE"]
-    pitch = os.environ["ZALVRYX_BEAT_PITCH"]
-    volume = os.environ.get("ZALVRYX_BEAT_VOLUME", "+0%")
-    out_mp3 = os.environ["ZALVRYX_BEAT_MP3"]
-    out_json = os.environ["ZALVRYX_BEAT_WORDS_JSON"]
+    text = os.environ["ZULVAKO_BEAT_TEXT"]
+    voice = os.environ["ZULVAKO_BEAT_VOICE"]
+    rate = os.environ["ZULVAKO_BEAT_RATE"]
+    pitch = os.environ["ZULVAKO_BEAT_PITCH"]
+    volume = os.environ.get("ZULVAKO_BEAT_VOLUME", "+0%")
+    out_mp3 = os.environ["ZULVAKO_BEAT_MP3"]
+    out_json = os.environ["ZULVAKO_BEAT_WORDS_JSON"]
 
     comm = edge_tts.Communicate(text, voice, rate=rate, pitch=pitch, volume=volume, boundary="WordBoundary")
     words = []
@@ -94,13 +94,13 @@ asyncio.run(main())
         timeout: 90_000,
         env: {
           ...process.env,
-          ZALVRYX_BEAT_TEXT: String(text),
-          ZALVRYX_BEAT_VOICE: String(voice),
-          ZALVRYX_BEAT_RATE: String(rate || "+0%"),
-          ZALVRYX_BEAT_PITCH: String(pitch || "+0Hz"),
-          ZALVRYX_BEAT_VOLUME: String(volume || "+0%"),
-          ZALVRYX_BEAT_MP3: mp3OutPath,
-          ZALVRYX_BEAT_WORDS_JSON: wordsJsonPath,
+          ZULVAKO_BEAT_TEXT: String(text),
+          ZULVAKO_BEAT_VOICE: String(voice),
+          ZULVAKO_BEAT_RATE: String(rate || "+0%"),
+          ZULVAKO_BEAT_PITCH: String(pitch || "+0Hz"),
+          ZULVAKO_BEAT_VOLUME: String(volume || "+0%"),
+          ZULVAKO_BEAT_MP3: mp3OutPath,
+          ZULVAKO_BEAT_WORDS_JSON: wordsJsonPath,
         },
       },
       (err, _stdout, stderr) => {
@@ -184,24 +184,24 @@ export async function synthesizeWindowsSapi(text, wavOutPath, { voice, rate } = 
   if (process.platform !== "win32") {
     return { ok: false, error: "Windows SAPI solo está disponible en Windows." };
   }
-  const tmpTxt = path.join(os.tmpdir(), `zalvryx_tts_${Date.now()}_${process.pid}_${crypto.randomUUID().slice(0, 8)}.txt`);
+  const tmpTxt = path.join(os.tmpdir(), `zulvako_tts_${Date.now()}_${process.pid}_${crypto.randomUUID().slice(0, 8)}.txt`);
   fs.writeFileSync(tmpTxt, String(text), "utf8");
 
   const psScript = `
 Add-Type -AssemblyName System.Speech
 $synth = New-Object System.Speech.Synthesis.SpeechSynthesizer
-$voiceName = $env:ZALVRYX_TTS_VOICE
+$voiceName = $env:ZULVAKO_TTS_VOICE
 if ($voiceName) {
   try { $synth.SelectVoice($voiceName) } catch {}
 }
-if ($env:ZALVRYX_TTS_RATE) {
-  $r = [int]$env:ZALVRYX_TTS_RATE
+if ($env:ZULVAKO_TTS_RATE) {
+  $r = [int]$env:ZULVAKO_TTS_RATE
   if ($r -lt -10) { $r = -10 }
   if ($r -gt 10) { $r = 10 }
   $synth.Rate = $r
 }
-$text = Get-Content -LiteralPath $env:ZALVRYX_TTS_TEXT_FILE -Raw -Encoding UTF8
-$synth.SetOutputToWaveFile($env:ZALVRYX_TTS_OUT)
+$text = Get-Content -LiteralPath $env:ZULVAKO_TTS_TEXT_FILE -Raw -Encoding UTF8
+$synth.SetOutputToWaveFile($env:ZULVAKO_TTS_OUT)
 $synth.Speak($text)
 $synth.Dispose()
 `;
@@ -216,10 +216,10 @@ $synth.Dispose()
           timeout: 120_000,
           env: {
             ...process.env,
-            ZALVRYX_TTS_TEXT_FILE: tmpTxt,
-            ZALVRYX_TTS_OUT: wavOutPath,
-            ZALVRYX_TTS_VOICE: voice ? String(voice) : "",
-            ZALVRYX_TTS_RATE: rate !== undefined ? String(Math.round(Number(rate) || 0)) : "",
+            ZULVAKO_TTS_TEXT_FILE: tmpTxt,
+            ZULVAKO_TTS_OUT: wavOutPath,
+            ZULVAKO_TTS_VOICE: voice ? String(voice) : "",
+            ZULVAKO_TTS_RATE: rate !== undefined ? String(Math.round(Number(rate) || 0)) : "",
           },
         },
         (err, _stdout, stderr) => {

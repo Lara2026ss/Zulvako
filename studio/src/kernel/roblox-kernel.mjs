@@ -1,6 +1,6 @@
 /**
- * ZALVRYX STUDIO MCP v5.0 — KERNEL
- * Registers 4 consolidated Zalvryx-style MCP mega-tools (RobloxStudio, Blender, VideoEditor, StudioPipeline)
+ * ZULVAKO STUDIO MCP v5.0 — KERNEL
+ * Registers 4 consolidated Zulvako-style MCP mega-tools (RobloxStudio, Blender, VideoEditor, StudioPipeline)
  * with self-documenting schemas, safe prototype-free dispatch, flat+nested argument merging,
  * backward-compatible subdomain routing, and AbortSignal cancellation.
  */
@@ -57,7 +57,7 @@ export class RobloxKernel {
         action: {
           type: "string",
           enum: opsList,
-          description: "Alias de interoperabilidad para 'operation' (estilo Zalvryx).",
+          description: "Alias de interoperabilidad para 'operation' (estilo Zulvako).",
         },
         args: {
           type: "object",
@@ -112,7 +112,7 @@ export class RobloxKernel {
       },
       action: {
         type: "string",
-        description: "Alias de interoperabilidad para 'operation' (estilo Zalvryx).",
+        description: "Alias de interoperabilidad para 'operation' (estilo Zulvako).",
       },
       args: {
         type: "object",
@@ -248,7 +248,7 @@ export class RobloxKernel {
     }
 
     return {
-      name: "Zalvryx Studio",
+      name: "Zulvako Studio",
       version: this.version,
       domainsCount: domains.length,
       subdomainsCount: subdomains.length,

@@ -150,7 +150,7 @@ const generated = [
 ];
 
 const manifest = {
-  schema: "zalvryx-sfx-manifest/1",
+  schema: "zulvako-sfx-manifest/1",
   license: "CC0-1.0 (original procedural synthesis, no external copyrighted assets)",
   sample_rate_hz: SR,
   channels: 1,

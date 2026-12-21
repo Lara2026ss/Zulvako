@@ -172,7 +172,7 @@ export function findPseintBinaries() {
 
 export function defaultCapturePath(prefix = "pseint") {
   const localApp = process.env.LOCALAPPDATA || path.join(os.homedir(), "AppData", "Local");
-  return path.join(localApp, "ZalvryxHost", "captures", `${prefix}_${Date.now()}_${crypto.randomUUID().slice(0, 6)}.png`);
+  return path.join(localApp, "ZulvakoHost", "captures", `${prefix}_${Date.now()}_${crypto.randomUUID().slice(0, 6)}.png`);
 }
 
 export async function runPowerShell(script, timeoutMs = 15_000) {

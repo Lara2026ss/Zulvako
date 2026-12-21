@@ -1,5 +1,5 @@
 /**
- * ZALVRYX PLUS v7.0.0 — FAST VECTOR VISUALS & VIDEO CODE MODE ENGINE
+ * ZULVAKO v7.0.0 — FAST VECTOR VISUALS & VIDEO CODE MODE ENGINE
  * Inspired by Cloudflare Code Mode + Pulse X speed and human motion-graphics craft
  * (clean kinetic explainers + high-energy indie teasers):
  * - ~3ms Rust SVG 2.0 rasterization (@resvg/resvg-js) for custom icons, objects, drawings & cards
@@ -397,7 +397,7 @@ export async function runVideoCodeMode(videoCraftActions, params = {}) {
   const context = vm.createContext(sandbox);
   const started = Date.now();
   try {
-    const script = new vm.Script(`(async () => {\n${code}\n})()`, { filename: "zalvryx-video-run.mjs" });
+    const script = new vm.Script(`(async () => {\n${code}\n})()`, { filename: "zulvako-video-run.mjs" });
     const execPromise = script.runInContext(context, { timeout: 15_000 });
     let timer = null;
     const timeoutPromise = new Promise((_, reject) => {

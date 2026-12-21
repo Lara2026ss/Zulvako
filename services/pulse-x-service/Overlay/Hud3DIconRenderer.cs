@@ -6,7 +6,7 @@ using System.Drawing.Imaging;
 using System.IO;
 using System.Reflection;
 
-namespace ZalvryxPulseX.Overlay;
+namespace ZulvakoPulseX.Overlay;
 
 /// <summary>
 /// Renders the v10.0.0 Gemini Agent-faithful HUD icon engine:

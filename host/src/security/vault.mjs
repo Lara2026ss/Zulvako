@@ -9,11 +9,11 @@ import path from "node:path";
 const VAULT_PREFIX = "zlv_dpapi_v4:";
 
 export function defaultVaultDir() {
-  if (process.env.ZALVRYX_AUTH_VAULT_DIR) {
-    return path.resolve(process.env.ZALVRYX_AUTH_VAULT_DIR);
+  if (process.env.ZULVAKO_AUTH_VAULT_DIR) {
+    return path.resolve(process.env.ZULVAKO_AUTH_VAULT_DIR);
   }
   const localApp = process.env.LOCALAPPDATA || path.join(os.homedir(), "AppData", "Local");
-  return path.join(localApp, "ZalvryxHost", "vault");
+  return path.join(localApp, "ZulvakoHost", "vault");
 }
 
 function runPsEncoded(script) {
@@ -96,7 +96,7 @@ export class LocalDpapiVault {
     const key = this.getOrCreateMasterKey();
     const iv = crypto.randomBytes(12);
     const cipher = crypto.createCipheriv("aes-256-gcm", key, iv);
-    cipher.setAAD(Buffer.from("zalvryx-v4", "utf8"));
+    cipher.setAAD(Buffer.from("zulvako-v4", "utf8"));
     const enc = Buffer.concat([cipher.update(plaintext, "utf8"), cipher.final()]);
     const tag = cipher.getAuthTag();
     return `${VAULT_PREFIX}${iv.toString("base64")}:${tag.toString("base64")}:${enc.toString("base64")}`;
@@ -111,7 +111,7 @@ export class LocalDpapiVault {
     const [ivB64, tagB64, ctB64] = parts;
     const key = this.getOrCreateMasterKey();
     const decipher = crypto.createDecipheriv("aes-256-gcm", key, Buffer.from(ivB64, "base64"));
-    decipher.setAAD(Buffer.from("zalvryx-v4", "utf8"));
+    decipher.setAAD(Buffer.from("zulvako-v4", "utf8"));
     decipher.setAuthTag(Buffer.from(tagB64, "base64"));
     const plain = Buffer.concat([decipher.update(Buffer.from(ctB64, "base64")), decipher.final()]);
     return plain.toString("utf8");

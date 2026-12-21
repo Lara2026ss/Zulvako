@@ -1,5 +1,5 @@
 /**
- * ZALVRYX PLUS v7.0 — PULSE X DOMAIN (SKYDIVE-STYLE BACKGROUND DESKTOP ENGINE)
+ * ZULVAKO v7.0 — PULSE X DOMAIN (SKYDIVE-STYLE BACKGROUND DESKTOP ENGINE)
  * Compresses all desktop automation into 4 fast, zero-bloat actions inside Workspace:
  *   1. pulse_run     — Burst pipeline (`steps`: attach/launch/find/click/fill/type/hotkey/scroll/wait_until/assert/read/close) OR JS `code` with short-circuit + automatic compact `snapshot_diff`
  *   2. pulse_see     — Unified perception (<45ms UIA TTL cache): windows, compact snapshot (+ diff), text, PrintWindow/DXGI capture, or all
@@ -33,22 +33,22 @@ const PULSE_X_EXE = path.join(
   "pulse-x-service",
   "bin",
   "publish",
-  "ZalvryxPulseX.exe"
+  "ZulvakoPulseX.exe"
 );
-export const PULSE_X_PORT = Number(process.env.ZALVRYX_PULSE_X_PORT || process.env.ZALVRYX_BG_SERVICE_PORT || 44766);
+export const PULSE_X_PORT = Number(process.env.ZULVAKO_PULSE_X_PORT || process.env.ZULVAKO_BG_SERVICE_PORT || 44767);
 export const PULSE_X_URL = `http://127.0.0.1:${PULSE_X_PORT}`;
 
 function getTokenPath() {
   const localApp = process.env.LOCALAPPDATA || path.join(os.homedir(), "AppData", "Local");
-  return path.join(localApp, "ZalvryxHost", "security", `pulsex_${PULSE_X_PORT}.token`);
+  return path.join(localApp, "ZulvakoHost", "security", `pulsex_${PULSE_X_PORT}.token`);
 }
 
 export function getPulseConfigPath() {
-  if (process.env.ZALVRYX_PULSE_CONFIG_PATH && process.env.ZALVRYX_PULSE_CONFIG_PATH.trim()) {
-    return path.resolve(process.env.ZALVRYX_PULSE_CONFIG_PATH.trim());
+  if (process.env.ZULVAKO_PULSE_CONFIG_PATH && process.env.ZULVAKO_PULSE_CONFIG_PATH.trim()) {
+    return path.resolve(process.env.ZULVAKO_PULSE_CONFIG_PATH.trim());
   }
   const localApp = process.env.LOCALAPPDATA || path.join(os.homedir(), "AppData", "Local");
-  return path.join(localApp, "ZalvryxHost", "pulse-config.json");
+  return path.join(localApp, "ZulvakoHost", "pulse-config.json");
 }
 
 export function loadPulseConfig() {
@@ -60,9 +60,9 @@ export function loadPulseConfig() {
     hud_hotkey: "Ctrl+Alt+Shift+P",
     updated_at: null,
   };
-  const hudEnv = String(process.env.ZALVRYX_PULSE_HUD || "").trim().toLowerCase();
+  const hudEnv = String(process.env.ZULVAKO_PULSE_HUD || "").trim().toLowerCase();
   if (hudEnv === "off" || hudEnv === "0" || hudEnv === "false") defaults.hud_enabled = false;
-  if (String(process.env.ZALVRYX_PULSE_HUD_MUTE || "").trim() === "1") defaults.hud_sound_enabled = false;
+  if (String(process.env.ZULVAKO_PULSE_HUD_MUTE || "").trim() === "1") defaults.hud_sound_enabled = false;
 
   const p = getPulseConfigPath();
   try {
@@ -217,7 +217,7 @@ export async function ensurePulseXService() {
   if (alive) return alive;
 
   if (!fs.existsSync(PULSE_X_EXE)) {
-    throw new Error(`ZalvryxPulseX no encontrado en ${PULSE_X_EXE}`);
+    throw new Error(`ZulvakoPulseX no encontrado en ${PULSE_X_EXE}`);
   }
 
   const child = spawn(PULSE_X_EXE, ["--port", String(PULSE_X_PORT), "--parent-pid", String(process.pid)], {
@@ -232,11 +232,11 @@ export async function ensurePulseXService() {
     const st = await pingPulseX(400);
     if (st) return st;
   }
-  throw new Error("Timeout iniciando ZalvryxPulseX en 127.0.0.1:" + PULSE_X_PORT);
+  throw new Error("Timeout iniciando ZulvakoPulseX en 127.0.0.1:" + PULSE_X_PORT);
 }
 
 export async function notifyHudStateBestEffort(state, label, { isRemote = false, source = "", agentId = "", hwnd = 0, ttlMs = 15000, icon = "", agents = 1, pillHidden = null, stayStandby = null, standbyMs = null, ensureRunning = false, steps = null, thoughts = null } = {}) {
-  const hudEnv = String(process.env.ZALVRYX_PULSE_HUD || "auto").trim().toLowerCase();
+  const hudEnv = String(process.env.ZULVAKO_PULSE_HUD || "auto").trim().toLowerCase();
   if (hudEnv === "off" || hudEnv === "0" || hudEnv === "false") return;
   const cfg = loadPulseConfig();
   if (!cfg.pulse_x_enabled || !cfg.hud_enabled) return;

@@ -142,7 +142,7 @@ export function registerUiAndAssetsDomains(kernel) {
                 studio_id: studioId,
                 baseMaterial: args.baseMaterial || "Rock",
                 materialDescription: args.materialDescription || "Detailed realistic surface",
-                materialId: args.materialId || `ZalvryxMat_${Date.now()}_${crypto.randomUUID().slice(0, 6)}`,
+                materialId: args.materialId || `ZulvakoMat_${Date.now()}_${crypto.randomUUID().slice(0, 6)}`,
                 materialPattern: args.materialPattern || "Organic",
                 async: args.async,
               },

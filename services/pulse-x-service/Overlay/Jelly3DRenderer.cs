@@ -5,7 +5,7 @@ using System.Drawing.Drawing2D;
 using System.Drawing.Imaging;
 using System.Runtime.InteropServices;
 
-namespace ZalvryxPulseX.Overlay;
+namespace ZulvakoPulseX.Overlay;
 
 /// <summary>
 /// True 3D volumetric glass/jelly icon renderer with exact Euclidean SDF (Signed Distance Field)

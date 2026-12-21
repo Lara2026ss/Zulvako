@@ -1,4 +1,4 @@
-name: Zalvryx Plus CI (Windows)
+name: Zulvako CI (Windows)
 
 on:
   push:
@@ -31,7 +31,7 @@ jobs:
           path: |
             ~\AppData\Local\npm-cache
             ~\.nuget\packages
-          key: ${{ runner.os }}-node22-net10-${{ hashFiles('package.json', 'studio/scripts/motionweb/package.json', 'services/pulse-x-service/ZalvryxPulseX.csproj') }}
+          key: ${{ runner.os }}-node22-net10-${{ hashFiles('package.json', 'studio/scripts/motionweb/package.json', 'services/pulse-x-service/ZulvakoPulseX.csproj') }}
           restore-keys: |
             ${{ runner.os }}-node22-net10-
 
@@ -52,7 +52,7 @@ jobs:
           Pop-Location
 
       - name: Build & publish Pulse X (.NET 10 win-x64)
-        run: dotnet publish services/pulse-x-service/ZalvryxPulseX.csproj -c Release -r win-x64 --self-contained true -o services/pulse-x-service/bin/publish
+        run: dotnet publish services/pulse-x-service/ZulvakoPulseX.csproj -c Release -r win-x64 --self-contained true -o services/pulse-x-service/bin/publish
 
       - name: MCP smoke check (Cloudflare 2-tool mode)
         run: npm run smoke

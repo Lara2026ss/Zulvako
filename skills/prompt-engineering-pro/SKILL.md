@@ -1,6 +1,6 @@
 ---
 name: prompt-engineering-pro
-description: "High-precision technical prompt authoring grounded in verified docs, explicit invariants, and concise completion criteria. Use when: drafting agent/subagent prompts, release mission specs, system instructions, or optimizing existing prompts. Do NOT use when: executing code refactors directly (use zalvryx-core-dev) or running runtime MCP calls (use zalvryx-agent-ops)."
+description: "High-precision technical prompt authoring grounded in verified docs, explicit invariants, and concise completion criteria. Use when: drafting agent/subagent prompts, release mission specs, system instructions, or optimizing existing prompts. Do NOT use when: executing code refactors directly (use zulvako-core-dev) or running runtime MCP calls (use zulvako-agent-ops)."
 ---
 
 # Prompt Engineering Pro

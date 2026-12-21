@@ -85,7 +85,7 @@ test("v9.9.0 search() covers Blender HD queries without truncation or double pre
 });
 
 test("v9.9.0 Blender HD E2E: rejects raw cube and passes 5-stage modern desk lamp with GLB + preview", async () => {
-  const tmpDir = fs.mkdtempSync(path.join(os.tmpdir(), "zalvryx_v990_bl_"));
+  const tmpDir = fs.mkdtempSync(path.join(os.tmpdir(), "zulvako_v990_bl_"));
   try {
     // 1. Create a raw un-beveled cube with no material and verify quality_gate REJECTS it
     const rawCubeBlend = path.join(tmpDir, "raw_cube.blend");

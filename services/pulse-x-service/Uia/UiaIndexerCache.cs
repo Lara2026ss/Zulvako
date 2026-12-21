@@ -8,10 +8,10 @@ using System.Text.Json.Nodes;
 using System.Threading;
 using System.Threading.Tasks;
 using SWA = System.Windows.Automation;
-using ZalvryxPulseX.Native;
-using ZalvryxPulseX.Ocr;
+using ZulvakoPulseX.Native;
+using ZulvakoPulseX.Ocr;
 
-namespace ZalvryxPulseX.Uia;
+namespace ZulvakoPulseX.Uia;
 
 internal sealed class CachedSnapItem
 {
@@ -112,7 +112,7 @@ internal static class UiaIndexerCache
     public static string NormalizeMatchText(string input)
     {
         if (string.IsNullOrWhiteSpace(input)) return "";
-        string formD = input.Trim().Normalize(NormalizationForm.FormD);
+        string formD = SanitizeUnicode(input.Trim()).Normalize(NormalizationForm.FormD);
         var sb = new StringBuilder(formD.Length);
         bool lastSpace = false;
         foreach (char ch in formD)
@@ -525,5 +525,21 @@ internal static class UiaIndexerCache
             catch { }
         }
         return new { ok = true, window = winTitle, hwnd = (long)hwnd, backend_used = "uia", read_ms = sw.ElapsedMilliseconds, line_count = lines.Count, text = string.Join("\n", lines) };
+    }
+
+    private static string SanitizeUnicode(string input)
+    {
+        if (string.IsNullOrEmpty(input)) return string.Empty;
+        var sb = new System.Text.StringBuilder(input.Length);
+        for (int i = 0; i < input.Length; i++)
+        {
+            char c = input[i];
+            if (char.IsHighSurrogate(c))
+            {
+                if (i + 1 < input.Length && char.IsLowSurrogate(input[i + 1])) { sb.Append(c); sb.Append(input[++i]); }
+            }
+            else if (!char.IsLowSurrogate(c)) { sb.Append(c); }
+        }
+        return sb.ToString();
     }
 }

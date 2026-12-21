@@ -13,7 +13,7 @@ function escapeHtml(value) {
 
 function getAuditFilePath() {
   const baseDir = process.env.LOCALAPPDATA || os.tmpdir();
-  return path.join(baseDir, "ZalvryxHost", "audit", "audit.jsonl");
+  return path.join(baseDir, "ZulvakoHost", "audit", "audit.jsonl");
 }
 
 function sanitizeAuditEntry(raw) {
@@ -63,8 +63,8 @@ export function renderLocalDashboardHtml({
   activeSessions = 0,
   pinInfo = { active: false, pin: "", expiresAt: 0 },
   auditEvents = [],
-  version = "10.0.2",
-  toolMode = "compact",
+  version = "1.0.0",
+  toolMode = "cloudflare",
   tunnelProvider = "none",
   tunnelState = "local",
   uptimeSec = 0,
@@ -102,24 +102,27 @@ export function renderLocalDashboardHtml({
 <head>
   <meta charset="utf-8" />
   <meta name="viewport" content="width=device-width, initial-scale=1" />
-  <title>Zalvryx Plus Remote — Control Local</title>
+  <title>Zulvako Remote — Saniko Sakura Control</title>
   <style>
     :root {
-      --bg: #0b0f17;
-      --card: #121826;
-      --border: #1f2937;
-      --text: #e5e7eb;
-      --muted: #9ca3af;
-      --green: #10b981;
-      --red: #ef4444;
-      --blue: #3b82f6;
-      --amber: #f59e0b;
+      --bg: #16131a;
+      --card: #201b26;
+      --border: #3b3147;
+      --text: #fdf6f8;
+      --muted: #cbbbc2;
+      --green: #7ee0b8;
+      --red: #f06277;
+      --blue: #f7a8b8;
+      --amber: #f7c873;
+      --sakura: #f7a8b8;
+      --sakura-soft: #ffd1dc;
+      --tsubaki: #d8436a;
     }
     * { box-sizing: border-box; }
     body {
       margin: 0;
       font-family: system-ui, -apple-system, Segoe UI, Roboto, sans-serif;
-      background: var(--bg);
+      background: radial-gradient(circle at 88% 8%, rgba(247, 168, 184, 0.14), transparent 36%), radial-gradient(circle at 12% 92%, rgba(216, 67, 106, 0.10), transparent 38%), var(--bg);
       color: var(--text);
       padding: 24px;
       line-height: 1.45;
@@ -173,7 +176,7 @@ export function renderLocalDashboardHtml({
   <div class="wrap">
     <div class="header">
       <div>
-        <h1 class="title">Zalvryx Plus Remote v${escapeHtml(version)} — Control Local</h1>
+        <h1 class="title">Zulvako Remote v${escapeHtml(version)} — Control Local</h1>
         <div class="sub">Solo loopback (127.0.0.1) · <span id="modeMeta">${escapeHtml(toolMode)}</span> · túnel: <span id="tunnelMeta">${escapeHtml(tunnelProvider)} (${escapeHtml(tunnelState)})</span> · Pulse X: <span id="pulseMeta">${pulseX?.alive ? "activo" : "offline"}</span></div>
       </div>
       <span id="statusBadge" class="badge ${statusClass}">${statusLabel}</span>
@@ -228,6 +231,7 @@ export function renderLocalDashboardHtml({
           <button id="togglePulseBtn">Pulse X: --</button>
           <button id="toggleHudBtn" class="btn-primary">HUD 3D: --</button>
           <button id="toggleSoundBtn">Sonido: --</button>
+          <button id="toggleStreamBtn">Stream Live: --</button>
         </div>
         <div class="row">
           <label for="hudQualitySelect" class="muted">Calidad 3D:</label>
@@ -261,7 +265,7 @@ export function renderLocalDashboardHtml({
     const state = ${initialStateJson};
     const headers = () => ({
       "Content-Type": "application/json",
-      "X-Zalvryx-Admin-Token": state.adminToken,
+      "X-Zulvako-Admin-Token": state.adminToken,
     });
 
     function esc(s) {
@@ -372,6 +376,7 @@ export function renderLocalDashboardHtml({
       if (typeof data.uptimeSec === "number") state.uptimeSec = data.uptimeSec;
       if (data.stats) state.stats = data.stats;
       if (data.pulseX) state.pulseX = data.pulseX;
+      if (data.liveStream) state.liveStream = data.liveStream;
       if (Array.isArray(data.clients)) state.clients = data.clients;
       render();
       updateCountdown();
@@ -431,6 +436,18 @@ export function renderLocalDashboardHtml({
     document.getElementById("toggleSoundBtn").addEventListener("click", () => {
       postPulseToggle({ toggle_sound: true });
     });
+    const streamBtn = document.getElementById("toggleStreamBtn");
+    if (streamBtn) {
+      streamBtn.addEventListener("click", async () => {
+        const curOn = Boolean(state.liveStream && state.liveStream.enabled);
+        await fetch("/admin/stream/toggle", {
+          method: "POST",
+          headers: headers(),
+          body: JSON.stringify({ enabled: !curOn }),
+        });
+        await refreshStatus();
+      });
+    }
     document.getElementById("hudQualitySelect").addEventListener("change", (e) => {
       postPulseToggle({ hud_animation_quality: e.target.value });
     });

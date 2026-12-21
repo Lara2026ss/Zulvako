@@ -36,7 +36,7 @@ function parseSseOrJson(text, contentType = "") {
 }
 
 test("Remote Gateway: OAuth 2.1 (PRM, AS, DCR, PKCE S256, PIN + lockout, refresh reuse) + Streamable HTTP /mcp + 403 /ui + kill-switch", async () => {
-  const tmpVault = fs.mkdtempSync(path.join(os.tmpdir(), "zalvryx_remote_vault_"));
+  const tmpVault = fs.mkdtempSync(path.join(os.tmpdir(), "zulvako_remote_vault_"));
   const gw = new RemoteGateway({
     port: 0,
     vaultDir: tmpVault,
@@ -229,7 +229,7 @@ test("Remote Gateway: OAuth 2.1 (PRM, AS, DCR, PKCE S256, PIN + lockout, refresh
     });
     assert.equal(listRes.status, 200);
     const listRpc = parseSseOrJson(await listRes.text(), listRes.headers.get("content-type") || "");
-    assert.deepEqual(listRpc.result.tools.map((t) => t.name), ["Search", "Code", "Terminal", "Plus"]);
+    assert.deepEqual(listRpc.result.tools.map((t) => t.name), ["search", "execute"]);
 
     const callRes = await fetch(`${base}/mcp`, {
       method: "POST",
@@ -269,25 +269,25 @@ test("Remote Gateway: OAuth 2.1 (PRM, AS, DCR, PKCE S256, PIN + lockout, refresh
     assert.equal(uiLocal.status, 200);
     assert.ok((uiLocal.headers.get("content-type") || "").includes("text/html"));
     const uiHtml = await uiLocal.text();
-    assert.ok(uiHtml.includes("Zalvryx Plus Remote"));
+    assert.ok(uiHtml.includes("Zulvako Remote"));
     assert.ok(uiHtml.includes(info.adminToken));
 
-    // Admin endpoints reject missing X-Zalvryx-Admin-Token and malicious Origin -> 403
+    // Admin endpoints reject missing X-Zulvako-Admin-Token and malicious Origin -> 403
     const noTokenRes = await fetch(`${base}/admin/pause`, { method: "POST" });
     assert.equal(noTokenRes.status, 403);
     const badOriginRes = await fetch(`${base}/admin/pause`, {
       method: "POST",
       headers: {
-        "X-Zalvryx-Admin-Token": info.adminToken,
+        "X-Zulvako-Admin-Token": info.adminToken,
         Origin: "https://evil.example",
       },
     });
     assert.equal(badOriginRes.status, 403);
 
-    // Admin endpoints work with valid X-Zalvryx-Admin-Token + local Origin
+    // Admin endpoints work with valid X-Zulvako-Admin-Token + local Origin
     const adminHdrs = {
       "Content-Type": "application/json",
-      "X-Zalvryx-Admin-Token": info.adminToken,
+      "X-Zulvako-Admin-Token": info.adminToken,
       Origin: base,
     };
 
@@ -401,7 +401,7 @@ test("Remote Policy & Pulse X: readonly/balanced/full + anti-bypass paste_prompt
   assert.equal(critPaste.code, "CRITICAL_RISK_PASTE_BLOCKED");
 
   // 3. ScreenCaptureEngine JPEG compression via Pulse X (retry once if parallel pulse-x.test stopped daemon)
-  const tmpJpg = path.join(os.tmpdir(), `zalvryx_remote_cap_${Date.now()}.jpg`);
+  const tmpJpg = path.join(os.tmpdir(), `zulvako_remote_cap_${Date.now()}.jpg`);
   try {
     const capPayload = {
       output_path: tmpJpg,
@@ -517,20 +517,20 @@ test("Fase B: terminal-ui, preflight --check-only, resilient tunnel backoff & ex
   // Preflight check-only contract
   const pre = await runPreflight({ port: 0, tunnel: "none" });
   assert.equal(pre.ok, true);
-  assert.equal(pre.version, "10.0.2");
+  assert.equal(pre.version, "1.0.0");
   assert.ok(Array.isArray(pre.checks) && pre.checks.length >= 6);
 
   // Extended _buildAdminStatus metadata (no secrets leaked)
   const gw = new RemoteGateway({ port: 0 });
   const st = gw._buildAdminStatus();
-  assert.equal(st.version, "10.0.2");
+  assert.equal(st.version, "1.0.0");
   assert.equal(typeof st.uptimeSec, "number");
   assert.equal(typeof st.toolMode, "string");
   assert.ok(st.stats && typeof st.stats.callsTotal === "number");
   assert.ok(st.pulseX && typeof st.pulseX.alive === "boolean");
 });
 
-test("v9.5.3: checkPortFree (free / zalvryx_active / foreign_in_use) & selective /admin/revoke-client + /ui 403", async () => {
+test("v9.5.3: checkPortFree (free / zulvako_active / foreign_in_use) & selective /admin/revoke-client + /ui 403", async () => {
   const net = await import("node:net");
   const http = await import("node:http");
 
@@ -552,14 +552,14 @@ test("v9.5.3: checkPortFree (free / zalvryx_active / foreign_in_use) & selective
     await new Promise((r) => foreign.close(r));
   }
 
-  // 2. Real temporary RemoteGateway -> zalvryx_active + /ui 200/403 + /admin/status + /admin/revoke-client
+  // 2. Real temporary RemoteGateway -> zulvako_active + /ui 200/403 + /admin/status + /admin/revoke-client
   const tmpVault = fs.mkdtempSync(path.join(os.tmpdir(), "zlv-v953-oauth-"));
   const gw = new RemoteGateway({ port: 0, vaultDir: tmpVault });
   const info = await gw.start();
   try {
     const zRes = await checkPortFree(info.port);
     assert.equal(zRes.free, false);
-    assert.equal(zRes.state, "zalvryx_active");
+    assert.equal(zRes.state, "zulvako_active");
 
     // GET /ui loopback -> 200
     const uiOk = await fetch(`http://127.0.0.1:${info.port}/ui`);
@@ -575,7 +575,7 @@ test("v9.5.3: checkPortFree (free / zalvryx_active / foreign_in_use) & selective
     const admNo = await fetch(`http://127.0.0.1:${info.port}/admin/status`);
     assert.equal(admNo.status, 403);
     const admOk = await fetch(`http://127.0.0.1:${info.port}/admin/status`, {
-      headers: { "X-Zalvryx-Admin-Token": info.adminToken },
+      headers: { "X-Zulvako-Admin-Token": info.adminToken },
     });
     assert.equal(admOk.status, 200);
 
@@ -586,7 +586,7 @@ test("v9.5.3: checkPortFree (free / zalvryx_active / foreign_in_use) & selective
 
     const revRes = await fetch(`http://127.0.0.1:${info.port}/admin/revoke-client`, {
       method: "POST",
-      headers: { "Content-Type": "application/json", "X-Zalvryx-Admin-Token": info.adminToken },
+      headers: { "Content-Type": "application/json", "X-Zulvako-Admin-Token": info.adminToken },
       body: JSON.stringify({ client_id: c2.client_id }),
     });
     assert.equal(revRes.status, 200);
@@ -726,7 +726,7 @@ test("v9.6.0: remote cycle (initialize -> search -> execute -> DELETE /mcp) + HU
             code: `
               const pkg = await files.read("package.json");
               const ver = await sh("node -v");
-              return { hasName: String(pkg?.data?.content || pkg?.content || pkg).includes("zalvryx-plus"), nodeOk: ver?.ok !== false };
+              return { hasName: String(pkg?.data?.content || pkg?.content || pkg).includes("zulvako"), nodeOk: ver?.ok !== false };
             `,
           },
         },
@@ -787,7 +787,7 @@ test("v9.6.0: tunnel header guards (Tailscale-User-Login / X-Forwarded-For / CF-
       const uiR = await fetch(`${base}/ui`, { headers: hdrs });
       assert.equal(uiR.status, 403);
       const admR = await fetch(`${base}/admin/status`, {
-        headers: { ...hdrs, "X-Zalvryx-Admin-Token": info.adminToken },
+        headers: { ...hdrs, "X-Zulvako-Admin-Token": info.adminToken },
       });
       assert.equal(admR.status, 403);
     }

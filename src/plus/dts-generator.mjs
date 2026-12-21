@@ -1,5 +1,5 @@
 /**
- * ZALVRYX PLUS v7.1 — COMPACT TYPESCRIPT (.d.ts) SIGNATURE GENERATOR & TOKENIZED SEARCH ENGINE
+ * ZULVAKO v7.1 — COMPACT TYPESCRIPT (.d.ts) SIGNATURE GENERATOR & TOKENIZED SEARCH ENGINE
  * - Tokenized keyword + prefix + ES/EN synonym search across all ~596 actions, helpers, and recipes.
  * - Generates minimal, token-efficient TypeScript interfaces for `search` and `describe`,
  *   with `include_dts: true` (default) and `max_chars` cap (default 3500).
@@ -175,20 +175,20 @@ function getActionMeta(plusKernel, domainName, actionName) {
 
 function buildUsageExample(domainName, actionName) {
   if (domainName === "Terminal" && actionName === "run") return 'await sh("git status --short")';
-  if (domainName === "Terminal" && actionName === "git_inspect") return 'await zalvryx.Terminal.git_inspect({ repo_path: "." })';
+  if (domainName === "Terminal" && actionName === "git_inspect") return 'await zulvako.Terminal.git_inspect({ repo_path: "." })';
   if (domainName === "Workspace" && actionName === "pulse_run") return 'await pulse([{ verb: "attach", window_title: "Bloc" }, { verb: "read" }])';
   if (domainName === "Workspace" && actionName === "pulse_see") return 'await desktop.windows()';
   if (domainName === "Workspace" && actionName === "pulse_record") return 'await desktop.record({ op: "start" })';
   if (domainName === "Video" && actionName === "direct_video") return 'await video.direct({ style: "editorial-explainer", preview: true, scenes: [...] })';
   if (domainName === "Video" && actionName === "video_run") return 'await video.run("return await video.direct(...)")';
-  if (domainName === "System" && actionName === "get_telemetry") return 'await zalvryx.System.get_telemetry({})';
+  if (domainName === "System" && actionName === "get_telemetry") return 'await zulvako.System.get_telemetry({})';
   if (actionName.startsWith(`${domainName}.`)) {
     const inner = actionName.slice(domainName.length + 1);
     const innerAccess = /^[a-zA-Z_$][a-zA-Z0-9_$]*$/.test(inner) ? `.${inner}` : `[${JSON.stringify(inner)}]`;
-    return `await zalvryx.${domainName}${innerAccess}({})`;
+    return `await zulvako.${domainName}${innerAccess}({})`;
   }
   const access = /^[a-zA-Z_$][a-zA-Z0-9_$]*$/.test(actionName) ? `.${actionName}` : `[${JSON.stringify(actionName)}]`;
-  return `await zalvryx.${domainName}${access}({})`;
+  return `await zulvako.${domainName}${access}({})`;
 }
 
 export function buildActionDtsLine(plusKernel, domainName, actionName) {
@@ -213,7 +213,7 @@ export function buildActionDtsLine(plusKernel, domainName, actionName) {
   if (domainName === "Workspace" && PULSE_X_ACTIONS[actionName]) {
     const sigMap = {
       pulse_run: "(args: { code?: string; steps?: Array<{ verb?: 'launch'|'attach'|'find'|'click'|'click_text'|'double_click'|'right_click'|'fill'|'type'|'paste_prompt'|'hotkey'|'scroll'|'wait_until'|'assert'|'read'|'close'; [k: string]: unknown }>; window_title?: string; hwnd?: number; hud?: boolean; capture_at_end?: boolean; screenshot_on_fail?: boolean; timeout_ms?: number }) => Promise<PulseRunResult>",
-      pulse_see: "(args?: { what?: 'windows'|'snapshot'|'text'|'ocr'|'capture'|'all'; window_title?: string; hwnd?: number; monitor?: 'primary'|'virtual'|'window'|number; monitor_index?: number; compact?: boolean; query?: string; format?: 'png'|'jpeg'; max_width?: number; quality?: number }) => Promise<Envelope>",
+      pulse_see: "(args?: { what?: 'windows'|'snapshot'|'text'|'ocr'|'capture'|'scene_map'|'find_color_blobs'|'capture_diff'|'all'; fallback_map?: boolean; window_title?: string; hwnd?: number; monitor?: 'primary'|'virtual'|'window'|number; monitor_index?: number; compact?: boolean; query?: string; format?: 'png'|'jpeg'; max_width?: number; quality?: number }) => Promise<Envelope>",
       pulse_act: "(args: { do?: 'click'|'click_text'|'double_click'|'right_click'|'type'|'fill'|'paste_prompt'|'hotkey'|'scroll'|'wait'|'launch'|'close'; ref?: string; target?: string; x?: number; y?: number; text?: string; keys?: string|string[]; window_title?: string; hwnd?: number; submit?: boolean; submit_key?: 'enter'|'ctrl_enter'; restore_clipboard?: boolean; hud?: boolean }) => Promise<Envelope>",
       pulse_record: "(args?: { op?: 'start'|'stop'|'status'; include_hotkeys?: boolean; redact_passwords?: boolean; max_duration_sec?: number }) => Promise<Envelope>",
       pulse_service: "(args?: { mode?: 'status'|'displays'|'launch_vdd'|'stop'; auto_start?: boolean }) => Promise<Envelope>",
@@ -486,7 +486,7 @@ export function searchCatalogDts(plusKernel, query = "", optionsOrLimit = 25) {
   const matches = top.map(({ entry, score }) => ({
     domain: entry.domain,
     action: entry.action,
-    call: entry.action.startsWith(`${entry.domain}.`) ? `zalvryx.${entry.action}` : `${entry.domain}.${entry.action}`,
+    call: entry.action.startsWith(`${entry.domain}.`) ? `zulvako.${entry.action}` : `${entry.domain}.${entry.action}`,
     kind: entry.kind,
     score,
     description: entry.description,
@@ -496,7 +496,7 @@ export function searchCatalogDts(plusKernel, query = "", optionsOrLimit = 25) {
   let dts = "";
   let dtsTruncated = false;
   if (includeDts) {
-    const lines = ["// Runtime execute(): sh(), pulse(), desktop.*, video.*, files.*, help(), snippets.*, debug.*, zalvryx.<Domain>.<action>(args)"];
+    const lines = ["// Runtime execute(): sh(), pulse(), desktop.*, video.*, files.*, help(), snippets.*, debug.*, zulvako.<Domain>.<action>(args)"];
     let chars = lines[0].length;
     const dtsCap = opts.dts_limit ? Number(opts.dts_limit) : (maxChars <= 3600 ? 4 : 8);
     for (const { entry } of top.slice(0, dtsCap)) {
@@ -560,7 +560,7 @@ export function describeTargetsDts(plusKernel, targetInput, { maxChars = 6000 } 
           .map((l) => `  ${l.replace(/\n/g, "\n  ")}`);
         const subs = [...spec.hostDomains, ...spec.studioSubdomains];
         const block = [
-          `declare namespace zalvryx.${spec.name} {`,
+          `declare namespace zulvako.${spec.name} {`,
           `  // Total actions: ${all.length} | Subdomains: ${subs.join(", ") || "none"}`,
           ...lines,
           all.length > previewActions.length
@@ -602,7 +602,7 @@ export function describeTargetsDts(plusKernel, targetInput, { maxChars = 6000 } 
       const actName = rawTarget.slice(dotIdx + 1);
       const line = buildActionDtsLine(plusKernel, domName, actName);
       const block = line
-        ? `declare namespace zalvryx.${domName} {\n  ${line.replace(/\n/g, "\n  ")}\n}`
+        ? `declare namespace zulvako.${domName} {\n  ${line.replace(/\n/g, "\n  ")}\n}`
         : `// Action '${actName}' not found in '${domName}'.`;
       if (totalChars + block.length > cap && blocks.length > 0) {
         truncated = true;

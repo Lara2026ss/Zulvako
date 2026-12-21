@@ -7,7 +7,7 @@ import os from "node:os";
 import path from "node:path";
 import { execFile, spawn } from "node:child_process";
 import { promisify } from "node:util";
-import { ErrorCode, ZalvryxError } from "../../contracts.mjs";
+import { ErrorCode, ZulvakoError } from "../../contracts.mjs";
 import { runPowerShell } from "./pseint-templates.mjs";
 
 const execFileAsync = promisify(execFile);
@@ -102,7 +102,7 @@ export async function renderPseintConsolePng({ title, transcriptLines, outPath, 
     Write-Output "$($width)x$($height)"
   `;
 
-  const tmpPs1 = path.join(os.tmpdir(), `zalvryx_pseint_con_${Date.now()}_${crypto.randomUUID().slice(0, 6)}.ps1`);
+  const tmpPs1 = path.join(os.tmpdir(), `zulvako_pseint_con_${Date.now()}_${crypto.randomUUID().slice(0, 6)}.ps1`);
   fs.writeFileSync(tmpPs1, psScript, "utf8");
   try {
     const { stdout } = await execFileAsync(
@@ -193,7 +193,7 @@ export async function captureWindowByProcess({ processNames, launchExe, launchAr
 
   const res = await runPowerShell(psScript, Math.max(12_000, waitMs + 6000));
   if (res === "NO_WINDOW") {
-    throw new ZalvryxError(
+    throw new ZulvakoError(
       ErrorCode.TIMEOUT,
       `No se detectó la ventana de ${processNames.join("/")} dentro de ${waitMs}ms.`
     );

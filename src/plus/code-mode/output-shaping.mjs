@@ -1,5 +1,5 @@
 /**
- * ZALVRYX PLUS v9.7.3 — CODE MODE OUTPUT SHAPING & DIAGNOSTICS
+ * ZULVAKO v9.7.3 — CODE MODE OUTPUT SHAPING & DIAGNOSTICS
  * Extracted from code-mode.mjs without altering behavior.
  */
 
@@ -11,16 +11,16 @@ export function appendSandboxHint(rawMsg) {
     return `${s} — usa \`await sleep(ms)\` (helper seguro del sandbox, sin PowerShell).`;
   }
   if (/fetch is not defined/.test(s)) {
-    return `${s} — usa \`zalvryx.Web.*\` o \`browser.*\` dentro del sandbox.`;
+    return `${s} — usa \`zulvako.Web.*\` o \`browser.*\` dentro del sandbox.`;
   }
   if (/require is not defined/.test(s)) {
-    return `${s} — no hay require() en el sandbox; usa \`files.*\`, \`sh()\`, \`desktop.*\`, \`browser.*\` o \`zalvryx.<Dominio>.<accion>()\`.`;
+    return `${s} — no hay require() en el sandbox; usa \`files.*\`, \`sh()\`, \`desktop.*\`, \`browser.*\` o \`zulvako.<Dominio>.<accion>()\`.`;
   }
   if (/\bfs is not defined/.test(s)) {
     return `${s} — usa \`files.read/write/list/exists/readLines/patch/editLines/insertLines/deleteLines/diff/grep\`.`;
   }
   if (/\b(process|child_process) is not defined/.test(s)) {
-    return `${s} — usa \`sh("comando")\` o \`zalvryx.System.*\`.`;
+    return `${s} — usa \`sh("comando")\` o \`zulvako.System.*\`.`;
   }
   return s;
 }
@@ -84,7 +84,7 @@ export function shapeOutput(value, maxChars = 16000) {
 
 export function extractUserLine(err, headerLines = 2) {
   const stack = String(err?.stack || "");
-  const m = stack.match(/zalvryx-code-mode\.mjs:(\d+)(?::(\d+))?/);
+  const m = stack.match(/zulvako-code-mode\.mjs:(\d+)(?::(\d+))?/);
   if (!m) return null;
   const line = Math.max(1, Number(m[1]) - headerLines);
   return { line, column: m[2] ? Number(m[2]) : null };

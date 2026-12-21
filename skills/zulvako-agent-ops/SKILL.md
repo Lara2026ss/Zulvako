@@ -1,13 +1,13 @@
 ---
-name: zalvryx-agent-ops
-description: "High-speed runtime operation of Zalvryx Plus MCP v10.0.1 in 4-tool compact default (Search, Code, Terminal, Plus) or opt-in cloudflare 2-tool mode, including pre-warmed PowerShell, batch() parallel execution, desktop.understand(), files.* surgical edits, jobs.*, and Gemini App remote sessions. Use when: operating Zalvryx_Plus tools for user tasks. Do NOT use when: refactoring Zalvryx source code (use zalvryx-core-dev) or modeling 3D assets (use blender-hd-mastery)."
+name: zulvako-agent-ops
+description: "High-speed runtime operation of Zulvako MCP v10.0.1 in 4-tool compact default (Search, Code, Terminal, Plus) or opt-in cloudflare 2-tool mode, including pre-warmed PowerShell, batch() parallel execution, desktop.understand(), files.* surgical edits, jobs.*, and Gemini App remote sessions. Use when: operating Zulvako_Plus tools for user tasks. Do NOT use when: refactoring Zulvako source code (use zulvako-core-dev) or modeling 3D assets (use blender-hd-mastery)."
 ---
 
-# Zalvryx Agent Ops (v10.0.1)
+# Zulvako Agent Ops (v10.0.1)
 
 ## Trigger & Scope
 
-Use this skill for fast, low-token execution against the `Zalvryx_Plus` MCP server from both local Antigravity and remote Gemini App (iPhone/Web) sessions.
+Use this skill for fast, low-token execution against the `Zulvako_Plus` MCP server from both local Antigravity and remote Gemini App (iPhone/Web) sessions.
 
 ## High-Speed Execution Patterns
 
@@ -34,6 +34,6 @@ return { boot, version: JSON.parse(pkg.content).version, status: status.stdout }
 
 ## Security & Personal Profile Rules
 
-- `ZALVRYX_SECURITY_PROFILE=personal` and `ZALVRYX_REMOTE_POLICY=balanced` allow everyday PC operations (`shutdown /s /t 30`, `Restart-Computer`, HKCU settings, package managers, deep project cleanups) without friction.
+- `ZULVAKO_SECURITY_PROFILE=personal` and `ZULVAKO_REMOTE_POLICY=balanced` allow everyday PC operations (`shutdown /s /t 30`, `Restart-Computer`, HKCU settings, package managers, deep project cleanups) without friction.
 - `CRITICAL_RISK` 6-char confirmation blocks remain active ONLY for catastrophic commands (`format C:`, `diskpart`, `bcdedit /delete`, `cipher /w`, `powershell -ec ...`, `irm|iex`, `HKLM:\SYSTEM` deletion, `git push --force main`, `git reset --hard`).
 - If an action returns `REMOTE_POLICY_BLOCKED`, `requires_user_confirmation`, or `503 remote_paused`, stop retrying and inform the user concisely.

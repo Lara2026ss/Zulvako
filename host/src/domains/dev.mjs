@@ -5,7 +5,7 @@ import fs from "node:fs";
 import path from "node:path";
 import { promisify } from "node:util";
 import { z } from "zod";
-import { ErrorCode, RiskLevel, ZalvryxError } from "../contracts.mjs";
+import { ErrorCode, RiskLevel, ZulvakoError } from "../contracts.mjs";
 import { DomainDefinition } from "../engine.mjs";
 import { buildSandboxedEnv, redactString, validateSafePath } from "../security/index.mjs";
 
@@ -73,7 +73,7 @@ export function createDevDomain() {
     handler: async (args) => {
       const repo = validateSafePath(args.repo_dir, { mustExist: true });
       const b = await runCmdSafe("git", ["rev-parse", "--abbrev-ref", "HEAD"], { cwd: repo });
-      if (b.code !== 0) throw new ZalvryxError(ErrorCode.INVALID_ARGUMENT, `No es un repositorio Git válido: ${repo}`);
+      if (b.code !== 0) throw new ZulvakoError(ErrorCode.INVALID_ARGUMENT, `No es un repositorio Git válido: ${repo}`);
       const st = await runCmdSafe("git", ["status", "--short"], { cwd: repo });
       const lg = await runCmdSafe("git", ["log", "-n", "5", "--oneline"], { cwd: repo });
       return {
@@ -93,7 +93,7 @@ export function createDevDomain() {
     handler: async (args) => {
       const repo = validateSafePath(args.repo_dir, { mustExist: true });
       const stat = await runCmdSafe("git", ["diff", "--stat"], { cwd: repo });
-      if (stat.code !== 0) throw new ZalvryxError(ErrorCode.INVALID_ARGUMENT, `No es un repositorio Git válido: ${repo}`);
+      if (stat.code !== 0) throw new ZulvakoError(ErrorCode.INVALID_ARGUMENT, `No es un repositorio Git válido: ${repo}`);
       const diff = await runCmdSafe("git", ["diff", "--unified=3"], { cwd: repo });
       return { repo_dir: repo, stat: stat.stdout, diff_preview: diff.stdout.slice(0, 25_000) };
     },

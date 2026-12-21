@@ -1,0 +1,27 @@
+name: Zulvako Windows CI
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+    branches: [main]
+
+jobs:
+  verify:
+    runs-on: windows-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: "22"
+          cache: "npm"
+      - uses: actions/setup-dotnet@v4
+        with:
+          dotnet-version: "10.0.x"
+      - run: npm ci
+      - run: node studio/scripts/check-syntax.mjs
+      - run: node scripts/audit-actions.mjs
+      - run: node scripts/validate-skills.mjs
+      - run: dotnet build services/pulse-x-service/ZulvakoPulseX.csproj -c Release
+      - run: npm run smoke
+      - run: npm test

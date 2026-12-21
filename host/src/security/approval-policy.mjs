@@ -14,7 +14,7 @@ export const SecurityProfile = Object.freeze({
 });
 
 export function getSecurityProfile() {
-  const raw = String(process.env.ZALVRYX_SECURITY_PROFILE || "personal").trim().toLowerCase();
+  const raw = String(process.env.ZULVAKO_SECURITY_PROFILE || "personal").trim().toLowerCase();
   return raw === SecurityProfile.STRICT ? SecurityProfile.STRICT : SecurityProfile.PERSONAL;
 }
 
@@ -98,7 +98,7 @@ export function classifyShellCommandSafety(command, { allowPatterns = [], denyPa
 export class ApprovalPolicyManager {
   constructor({ policyDir = null, vault = null } = {}) {
     const localApp = process.env.LOCALAPPDATA || path.join(os.homedir(), "AppData", "Local");
-    this.policyDir = path.resolve(policyDir || path.join(localApp, "ZalvryxHost", "security"));
+    this.policyDir = path.resolve(policyDir || path.join(localApp, "ZulvakoHost", "security"));
     this.policyPath = path.join(this.policyDir, "approval_policy.json");
     this.vault = vault || new LocalDpapiVault();
     this._sessionApproved = new Set();
@@ -252,7 +252,7 @@ export class ApprovalPolicyManager {
       return { autoApproved: true, reason: "personal_profile_sensitive_allowed" };
     }
 
-    // Strict profile (opt-in via ZALVRYX_SECURITY_PROFILE=strict): original AGY policy modes.
+    // Strict profile (opt-in via ZULVAKO_SECURITY_PROFILE=strict): original AGY policy modes.
     if (risk === RiskLevel.SENSITIVE && this._sessionApproved.has(opKey) && cmdClass !== "high_risk_mutation") {
       return { autoApproved: true, reason: "session_human_approved" };
     }

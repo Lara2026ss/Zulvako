@@ -39,7 +39,7 @@ export async function handleBridgeRequest(bridge, req, res) {
     pruneStaleSessions(bridge);
     return sendJson(res, 200, {
       ok: true,
-      service: "zalvryx-roblox-studio-mcp",
+      service: "zulvako-roblox-studio-mcp",
       version: "2.0.0",
       serverId: bridge.serverId,
       pid: process.pid,

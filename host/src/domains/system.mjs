@@ -6,7 +6,7 @@ import os from "node:os";
 import path from "node:path";
 import { promisify } from "node:util";
 import { z } from "zod";
-import { ErrorCode, RiskLevel, ZalvryxError } from "../contracts.mjs";
+import { ErrorCode, RiskLevel, ZulvakoError } from "../contracts.mjs";
 import { DomainDefinition } from "../engine.mjs";
 import { redactString, validateSafePath } from "../security/index.mjs";
 import { PRODUCT_LABEL, PRODUCT_NAME, PRODUCT_VERSION, VERSION } from "../version.mjs";
@@ -147,13 +147,13 @@ export function createSystemDomain() {
     inputSchema: z.object({ pid: z.number().int().min(4) }).strict(),
     handler: async (args) => {
       if (args.pid === process.pid) {
-        throw new ZalvryxError(ErrorCode.SECURITY_VIOLATION, "No se permite terminar el propio servidor Zalvryx Host.");
+        throw new ZulvakoError(ErrorCode.SECURITY_VIOLATION, "No se permite terminar el propio servidor Zulvako Host.");
       }
       const name = await runPs(`(Get-Process -Id ${args.pid} -ErrorAction Stop).ProcessName`).catch(() => null);
-      if (!name) throw new ZalvryxError(ErrorCode.NOT_FOUND, `PID ${args.pid} no existe.`);
+      if (!name) throw new ZulvakoError(ErrorCode.NOT_FOUND, `PID ${args.pid} no existe.`);
       const protectedSet = new Set(["csrss", "lsass", "wininit", "services", "smss", "winlogon", "system"]);
       if (protectedSet.has(name.toLowerCase())) {
-        throw new ZalvryxError(ErrorCode.SECURITY_VIOLATION, `Proceso crítico del sistema protegido: ${name}.`);
+        throw new ZulvakoError(ErrorCode.SECURITY_VIOLATION, `Proceso crítico del sistema protegido: ${name}.`);
       }
       process.kill(args.pid, "SIGTERM");
       return { terminated: true, pid: args.pid, name };
@@ -203,7 +203,7 @@ export function createSystemDomain() {
     }).strict(),
     handler: async (args) => {
       const localApp = process.env.LOCALAPPDATA || path.join(os.homedir(), "AppData", "Local");
-      const defOut = path.join(localApp, "ZalvryxHost", "captures", `screen_${Date.now()}.png`);
+      const defOut = path.join(localApp, "ZulvakoHost", "captures", `screen_${Date.now()}.png`);
       const outPath = args.output_path ? validateSafePath(args.output_path) : defOut;
       fs.mkdirSync(path.dirname(outPath), { recursive: true });
       const escaped = outPath.replace(/'/g, "''");

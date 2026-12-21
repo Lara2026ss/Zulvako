@@ -166,7 +166,7 @@ test("v9.7.0 media-downloader: URL/flag anti-injection, template guard, mocked y
         stdout: JSON.stringify({
           id: "abc123",
           title: "Demo Video",
-          uploader: "ALVRYX",
+          uploader: "SANIKO",
           duration: 120,
           formats: [{ format_id: "18", ext: "mp4", height: 720, resolution: "1280x720", filesize: 123456 }],
           subtitles: { es: [], en: [] },

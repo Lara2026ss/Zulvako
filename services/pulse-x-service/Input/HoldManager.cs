@@ -5,10 +5,10 @@ using System.Diagnostics;
 using System.Runtime.InteropServices;
 using System.Threading;
 using System.Threading.Tasks;
-using ZalvryxPulseX.Native;
-using ZalvryxPulseX.Safety;
+using ZulvakoPulseX.Native;
+using ZulvakoPulseX.Safety;
 
-namespace ZalvryxPulseX.Input;
+namespace ZulvakoPulseX.Input;
 
 internal static class HoldManager
 {

@@ -1,6 +1,6 @@
 #!/usr/bin/env node
 /**
- * ZALVRYX PLUS — PULSE X BINARY PACKAGING & SHA-256 MANIFEST GENERATOR
+ * ZULVAKO — PULSE X BINARY PACKAGING & SHA-256 MANIFEST GENERATOR
  */
 import crypto from "node:crypto";
 import fs from "node:fs";
@@ -55,11 +55,11 @@ export function generateReleaseManifest({
     };
   }
 
-  const exePath = path.join(resolvedPub, "ZalvryxPulseX.exe");
+  const exePath = path.join(resolvedPub, "ZulvakoPulseX.exe");
   if (requireExe && !fs.existsSync(exePath)) {
     return {
       ok: false,
-      error: `No se encontró ZalvryxPulseX.exe en ${resolvedPub}.`,
+      error: `No se encontró ZulvakoPulseX.exe en ${resolvedPub}.`,
     };
   }
 
@@ -85,7 +85,7 @@ export function generateReleaseManifest({
 
   const shaSumsText = files.map((f) => `${f.sha256}  ${f.path}`).join("\n") + "\n";
   const manifest = {
-    product: "ZalvryxPulseX",
+    product: "ZulvakoPulseX",
     version,
     tfm: "net10.0-windows10.0.19041.0",
     arch: "win-x64",

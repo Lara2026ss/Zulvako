@@ -1,5 +1,5 @@
 """
-Zalvryx Plus v9.9.0 — Studio Lighting, Cyclorama & Multi-Angle Contact Sheet Rig (Blender 5.x safe).
+Zulvako v9.9.0 — Studio Lighting, Cyclorama & Multi-Angle Contact Sheet Rig (Blender 5.x safe).
 Lightweight EEVEE/Workbench defaults tuned for 16 GB RAM hosts (~9.7 GB usable).
 """
 
@@ -54,7 +54,7 @@ def setup_render_engine(scene, engine="EEVEE", width=320, height=320, samples=12
 
 
 def setup_world(scene, color=(0.07, 0.08, 0.11, 1.0), strength=0.85):
-    world = bpy.data.worlds.get("ZalvryxStudioWorld") or bpy.data.worlds.new("ZalvryxStudioWorld")
+    world = bpy.data.worlds.get("ZulvakoStudioWorld") or bpy.data.worlds.new("ZulvakoStudioWorld")
     scene.world = world
     world.use_nodes = True
     bg = world.node_tree.nodes.get("Background")

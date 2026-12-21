@@ -50,7 +50,7 @@ test("v9.9.3 pre-warmed shell + batch() + zero-friction personal guards", async 
     });
     assert.equal(rb.ok, true);
     assert.equal(rb.data?.result?.count, 2);
-    assert.equal(rb.data?.result?.ver, "10.0.2");
+    assert.equal(rb.data?.result?.ver, "1.0.0");
     assert.equal(rb.data?.result?.sh_ok, true);
 
     // Zero-friction personal guard: shutdown /s /t 30 with dry_run: true MUST NOT require confirmation
@@ -112,10 +112,10 @@ test("v9.9.3 Pulse X 16 HD 3D icons (256x256 RGBA) + 16 animated 12-frame strips
 });
 
 test("v9.9.3 Pulse X 5-way user config persistence (isolated temp config)", () => {
-  const tmpDir = path.join(os.tmpdir(), `zalvryx_v993_cfg_${crypto.randomBytes(4).toString("hex")}`);
+  const tmpDir = path.join(os.tmpdir(), `zulvako_v993_cfg_${crypto.randomBytes(4).toString("hex")}`);
   const cfgPath = path.join(tmpDir, "pulse-config.json");
-  const prev = process.env.ZALVRYX_PULSE_CONFIG_PATH;
-  process.env.ZALVRYX_PULSE_CONFIG_PATH = cfgPath;
+  const prev = process.env.ZULVAKO_PULSE_CONFIG_PATH;
+  process.env.ZULVAKO_PULSE_CONFIG_PATH = cfgPath;
   try {
     const defCfg = loadPulseConfig();
     assert.equal(defCfg.pulse_x_enabled, true);
@@ -132,8 +132,8 @@ test("v9.9.3 Pulse X 5-way user config persistence (isolated temp config)", () =
     assert.equal(reloaded.hud_sound_enabled, false);
     assert.equal(reloaded.hud_animation_quality, "balanced");
   } finally {
-    if (prev === undefined) delete process.env.ZALVRYX_PULSE_CONFIG_PATH;
-    else process.env.ZALVRYX_PULSE_CONFIG_PATH = prev;
+    if (prev === undefined) delete process.env.ZULVAKO_PULSE_CONFIG_PATH;
+    else process.env.ZULVAKO_PULSE_CONFIG_PATH = prev;
     fs.rmSync(tmpDir, { recursive: true, force: true });
   }
 });
@@ -156,7 +156,7 @@ test("v9.9.3 live desktop.understand() UIA+OCR fusion & @1..@N refs", async () =
 });
 
 test("v9.9.3 Blender 5.x HD studio preset (architectural_lantern >= 85) vs cheap 1-cube rejection", { timeout: 120000 }, async () => {
-  const tmpDir = path.join(os.tmpdir(), `zalvryx_v993_bld_${crypto.randomBytes(4).toString("hex")}`);
+  const tmpDir = path.join(os.tmpdir(), `zulvako_v993_bld_${crypto.randomBytes(4).toString("hex")}`);
   fs.mkdirSync(tmpDir, { recursive: true });
   try {
     // 1. Cheap raw 1-cube MUST fail quality gate

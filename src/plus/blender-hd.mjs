@@ -1,5 +1,5 @@
 /**
- * ZALVRYX PLUS v9.9.0 — 5-STAGE BLENDER HD PIPELINE
+ * ZULVAKO v9.9.0 — 5-STAGE BLENDER HD PIPELINE
  * Orchestrates: plan -> blockout -> refine -> lookdev -> auditQuality (+ auto-repair + preview/export)
  * backed by studio/scripts/blender_pro/ (Blender 5.x safe).
  */
@@ -17,7 +17,7 @@ const PLUS_ROOT = path.resolve(__dirname, "..", "..");
 const BLENDER_PRO_PARENT = path.join(PLUS_ROOT, "studio", "scripts");
 
 function makeTmp(prefix, ext) {
-  return path.join(os.tmpdir(), `zalvryx_hd_${prefix}_${crypto.randomBytes(4).toString("hex")}${ext}`);
+  return path.join(os.tmpdir(), `zulvako_hd_${prefix}_${crypto.randomBytes(4).toString("hex")}${ext}`);
 }
 
 const PY_HEADER = `
@@ -110,14 +110,31 @@ export function blenderPlan(brief = "", opts = {}) {
       : "desk_lamp");
   const preset = PRESET_SPECS[presetKey] || PRESET_SPECS.desk_lamp;
 
+  const organicRe = /\b(character|personaje|human|humano|creature|criatura|animal|monster|monstruo|dragon|avatar|face|rostro|sculpt|esculp)/i;
+  const recommendedRoute = organicRe.test(text) ? "generator_plus_blender" : "code";
+
   return {
     ok: true,
     stage: "plan",
     brief: text,
     preset: presetKey,
+    recommended_route: recommendedRoute,
+    route_rationale:
+      recommendedRoute === "generator_plus_blender"
+        ? "Organic/character subject detected (Rule 06): generate base mesh with Hunyuan3D/Tripo/Meshy from orthographic A-pose turnaround, then clean, split parts, rig with Mixamo joints.json, and animate in Blender."
+        : "Geometric/measurable subject detected (Rule 06): build in pure bmesh Python code with exact real-world dimensions, parts.json before geometry, and headless repeatable scripts.",
+    workflow_rules: [
+      "Units: metres, origin at base centre (Z=0), forward is -Y.",
+      "Numbers before geometry: lock parts.json (cm dimensions, attach_to parent, material, triangle budget) before vertices.",
+      "One part per script/step when complex; freeze working steps as standalone .py scripts.",
+      "Measure, don't eyeball: run BlenderHD.measure_assembly to verify 0 mm parent-child gaps, bounding box cm, and triangle budget.",
+      "Max 3 fix rounds with a critic returning at most 5 numbered fixes; always backup .blend before destructive edits.",
+    ],
     blueprint: {
       name: opts.name || preset.name,
       target_dimensions_m: preset.dimensions_m,
+      target_dimensions_cm: preset.dimensions_m.map((d) => Math.round(d * 1000) / 10),
+      triangle_budget: opts.triangle_budget ? Number(opts.triangle_budget) : null,
       hierarchy: {
         primary: preset.parts.filter((p) => p.role === "primary").map((p) => p.id),
         secondary: preset.parts.filter((p) => p.role === "secondary").map((p) => p.id),
@@ -138,6 +155,7 @@ export function blenderPlan(brief = "", opts = {}) {
         "non_manifold === 0",
         "pbr_materials > 0 (with pointiness edge wear & micro-roughness)",
         "grounded_z === true",
+        "parent_child_gap_mm <= 2.0",
       ],
       parts: preset.parts,
     },
@@ -190,7 +208,7 @@ for p in parts:
     obj.rotation_euler = rot
     created.append(obj)
 bmt.ground_objects_to_z(created, 0.0)
-bmt.organize_into_collection(str(PAYLOAD.get('collection_name') or 'ZalvryxHDAsset'), created)
+bmt.organize_into_collection(str(PAYLOAD.get('collection_name') or 'ZulvakoHDAsset'), created)
 bpy.ops.wm.save_as_mainfile(filepath=out_path)
 prev_info = None
 if PAYLOAD.get('preview_path'):
@@ -301,6 +319,111 @@ report = qgate.audit_scene(min_parts=int(PAYLOAD['min_parts']), target_score=int
 _write_result({'ok': True, 'model_path': PAYLOAD['model_path'], **report})
 `;
   return runBlenderJsonJob(pyBody, { model_path: safeIn, min_parts: minParts, target_score: targetScore }, { timeoutMs: 60_000, signal: ctx?.signal });
+}
+
+export async function blenderMeasureAssembly(modelPath, opts = {}, ctx = {}) {
+  const safeIn = validateSafePath(String(modelPath || ""));
+  if (!fs.existsSync(safeIn)) return { ok: false, code: "FILE_NOT_FOUND", error: `Modelo no encontrado: ${safeIn}` };
+  let partsSpec = opts.parts || opts.parts_spec || null;
+  if (!partsSpec && opts.parts_json_path) {
+    const safeParts = validateSafePath(String(opts.parts_json_path));
+    if (fs.existsSync(safeParts)) {
+      const parsed = JSON.parse(fs.readFileSync(safeParts, "utf8").replace(/^\uFEFF/, ""));
+      partsSpec = Array.isArray(parsed) ? parsed : parsed.parts || null;
+    }
+  }
+  const maxGapMm = Number(opts.max_gap_mm ?? 2.0);
+  const triangleBudget = opts.triangle_budget != null ? Number(opts.triangle_budget) : null;
+  const targetDimensionsCm = Array.isArray(opts.target_dimensions_cm) ? opts.target_dimensions_cm : null;
+
+  const pyBody = `
+${PY_HEADER}
+_clear_scene()
+ext = os.path.splitext(PAYLOAD['model_path'])[1].lower()
+if ext == '.blend':
+    bpy.ops.wm.open_mainfile(filepath=PAYLOAD['model_path'])
+elif ext in ('.glb', '.gltf'):
+    bpy.ops.import_scene.gltf(filepath=PAYLOAD['model_path'])
+elif ext == '.fbx':
+    bpy.ops.import_scene.fbx(filepath=PAYLOAD['model_path'])
+elif ext == '.obj':
+    bpy.ops.wm.obj_import(filepath=PAYLOAD['model_path'])
+else:
+    raise ValueError(f"Formato no soportado para medición: {ext}")
+report = qgate.audit_assembly(
+    parts_spec=PAYLOAD.get('parts_spec'),
+    max_gap_mm=float(PAYLOAD.get('max_gap_mm', 2.0)),
+    triangle_budget=PAYLOAD.get('triangle_budget'),
+    target_dimensions_cm=PAYLOAD.get('target_dimensions_cm'),
+)
+_write_result({'model_path': PAYLOAD['model_path'], **report})
+`;
+  return runBlenderJsonJob(
+    pyBody,
+    {
+      model_path: safeIn,
+      parts_spec: partsSpec,
+      max_gap_mm: maxGapMm,
+      triangle_budget: triangleBudget,
+      target_dimensions_cm: targetDimensionsCm,
+    },
+    { timeoutMs: 60_000, signal: ctx?.signal }
+  );
+}
+
+export async function blenderHeadlessRun(scriptPath, opts = {}, ctx = {}) {
+  const safeScript = validateSafePath(String(scriptPath || ""));
+  if (!fs.existsSync(safeScript)) {
+    return { ok: false, code: "FILE_NOT_FOUND", error: `Script Python no encontrado: ${safeScript}` };
+  }
+  let safeBlend = null;
+  let backupInfo = null;
+  if (opts.blend_path || opts.blendFile) {
+    safeBlend = validateSafePath(String(opts.blend_path || opts.blendFile));
+    if (opts.backup !== false && fs.existsSync(safeBlend)) {
+      const dir = path.dirname(safeBlend);
+      const base = path.basename(safeBlend, path.extname(safeBlend));
+      const stamp = new Date().toISOString().replace(/[:.]/g, "-");
+      const bdir = path.join(dir, ".zulvako_blend_backups");
+      fs.mkdirSync(bdir, { recursive: true });
+      const bpath = path.join(bdir, `${base}_${stamp}.blend`);
+      fs.copyFileSync(safeBlend, bpath);
+      backupInfo = { backup_path: bpath };
+    }
+  }
+  const code = fs.readFileSync(safeScript, "utf8").replace(/^\uFEFF/, "");
+  const timeoutMs = Math.max(15_000, Math.min(300_000, Number(opts.timeout_ms ?? 150_000)));
+  const pyBody = `
+import io
+from contextlib import redirect_stdout, redirect_stderr
+if PAYLOAD.get('blend_path') and os.path.exists(PAYLOAD['blend_path']):
+    bpy.ops.wm.open_mainfile(filepath=PAYLOAD['blend_path'])
+else:
+    _clear_scene()
+stdout_buf = io.StringIO()
+stderr_buf = io.StringIO()
+ns = {'__name__': '__main__', '__file__': PAYLOAD['script_path'], 'bpy': bpy, 'RESULT': None}
+with redirect_stdout(stdout_buf), redirect_stderr(stderr_buf):
+    exec(compile(PAYLOAD['code'], PAYLOAD['script_path'], 'exec'), ns, ns)
+objs = [o.name for o in bpy.data.objects]
+_write_result({
+    'ok': True,
+    'mode': 'headless',
+    'script_path': PAYLOAD['script_path'],
+    'blend_path': bpy.data.filepath or PAYLOAD.get('blend_path'),
+    'object_count': len(objs),
+    'objects': objs[:60],
+    'stdout': stdout_buf.getvalue()[-4000:],
+    'stderr': stderr_buf.getvalue()[-2000:],
+    'result': ns.get('RESULT'),
+})
+`;
+  const res = await runBlenderJsonJob(
+    pyBody,
+    { script_path: safeScript, blend_path: safeBlend, code },
+    { timeoutMs, signal: ctx?.signal }
+  );
+  return backupInfo ? { ...res, backup: backupInfo } : res;
 }
 
 export async function blenderHdBuild(spec = {}, opts = {}, ctx = {}) {

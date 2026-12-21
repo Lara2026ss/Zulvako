@@ -4,9 +4,9 @@ using System.Drawing;
 using System.Drawing.Imaging;
 using System.IO;
 using System.Reflection;
-using ZalvryxPulseX.Native;
+using ZulvakoPulseX.Native;
 
-namespace ZalvryxPulseX.Overlay;
+namespace ZulvakoPulseX.Overlay;
 
 /// <summary>
 /// Loads embedded audio resources, picks the preferred system HUD font,
@@ -21,7 +21,7 @@ internal static class HudAssets
     public static void EnsureAudioInit()
     {
         var cfg = PulseConfigManager.Load();
-        bool envMute = string.Equals(Environment.GetEnvironmentVariable("ZALVRYX_PULSE_HUD_MUTE"), "1", StringComparison.OrdinalIgnoreCase);
+        bool envMute = string.Equals(Environment.GetEnvironmentVariable("ZULVAKO_PULSE_HUD_MUTE"), "1", StringComparison.OrdinalIgnoreCase);
         if (!_audioInitialized)
         {
             _audioInitialized = true;
@@ -86,7 +86,7 @@ internal static class HudAssets
 
     public static void DumpFrameIfRequested(Bitmap bmp)
     {
-        string dir = Environment.GetEnvironmentVariable("ZALVRYX_PULSE_HUD_DUMP_DIR");
+        string dir = Environment.GetEnvironmentVariable("ZULVAKO_PULSE_HUD_DUMP_DIR");
         if (string.IsNullOrEmpty(dir)) return;
         try
         {

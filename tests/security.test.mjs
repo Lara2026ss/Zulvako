@@ -66,14 +66,14 @@ test("Personal terminal policy allows safe dev commands directly and gates CRITI
     const redStr = redactString("Authorization: Bearer abcdefgh1234567890");
     assert.ok(redStr.includes("[REDACTED_AUTH_TOKEN]"));
     const redObj = redactData({ api_key: "sk-12345678901234567890", safe: "ok" });
-    assert.equal(redObj.api_key, "[REDACTED_BY_ZALVRYX_SECURITY]");
+    assert.equal(redObj.api_key, "[REDACTED_BY_ZULVAKO_SECURITY]");
     assert.equal(redObj.safe, "ok");
 
     // System telemetry reports v7.3.0 + RAM
     const tel = await kernel.execute("System", { action: "get_telemetry" });
     assert.equal(tel.ok, true);
-    assert.equal(tel.data.product, "Zalvryx Plus 10.0.2");
-    assert.equal(tel.data.version, "v10.0.2");
+    assert.equal(tel.data.product, "Zulvako 1.0.0");
+    assert.equal(tel.data.version, "v1.0.0");
     assert.ok(tel.data.ram_installed_gb >= tel.data.ram_usable_gb);
   } finally {
     await kernel.shutdown();
@@ -81,10 +81,10 @@ test("Personal terminal policy allows safe dev commands directly and gates CRITI
 });
 
 test("Strict security profile gates mutable commands while preserving personal default", async () => {
-  const prevProfile = process.env.ZALVRYX_SECURITY_PROFILE;
+  const prevProfile = process.env.ZULVAKO_SECURITY_PROFILE;
   const { kernel } = await createPlusServer({ lazyRobloxBridge: true });
   try {
-    process.env.ZALVRYX_SECURITY_PROFILE = "strict";
+    process.env.ZULVAKO_SECURITY_PROFILE = "strict";
     assert.equal(getSecurityProfile(), "strict");
 
     const strictExec = await kernel.execute("execute", {
@@ -96,7 +96,7 @@ test("Strict security profile gates mutable commands while preserving personal d
     assert.equal(strictRes.requires_user_confirmation, true);
     assert.ok(typeof strictRes.challenge_id === "string" && strictRes.challenge_id.startsWith("zlv_ch_"));
 
-    process.env.ZALVRYX_SECURITY_PROFILE = "personal";
+    process.env.ZULVAKO_SECURITY_PROFILE = "personal";
     assert.equal(getSecurityProfile(), "personal");
     const personalExec = await kernel.execute("execute", {
       code: `return await sh("git status --short", { cwd: ${JSON.stringify(ROOT)} });`,
@@ -104,8 +104,8 @@ test("Strict security profile gates mutable commands while preserving personal d
     assert.equal(personalExec.ok, true);
     assert.equal(personalExec.data.result.ok, true);
   } finally {
-    if (prevProfile === undefined) delete process.env.ZALVRYX_SECURITY_PROFILE;
-    else process.env.ZALVRYX_SECURITY_PROFILE = prevProfile;
+    if (prevProfile === undefined) delete process.env.ZULVAKO_SECURITY_PROFILE;
+    else process.env.ZULVAKO_SECURITY_PROFILE = prevProfile;
     await kernel.shutdown();
   }
 });

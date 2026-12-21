@@ -1,5 +1,5 @@
 """
-Zalvryx Plus v9.9.3 — Studio Blender 5.3.1 3D Sculpted Icon & Animated Strip Factory.
+Zulvako v9.9.3 — Studio Blender 5.3.1 3D Sculpted Icon & Animated Strip Factory.
 Reuses studio/scripts/blender_pro/ (bmesh_toolkit, pbr_shaders).
 Generates 16 multi-part sculpted 3D RGBA icons (256x256 HD hero PNGs) +
 16 seamless 12-frame 3D turntable animated RGBA strips (1728x144, 144x144/frame):

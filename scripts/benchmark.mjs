@@ -1,6 +1,6 @@
 #!/usr/bin/env node
 /**
- * ZALVRYX PLUS — REPRODUCIBLE PERFORMANCE BENCHMARKS (`npm run bench`)
+ * ZULVAKO — REPRODUCIBLE PERFORMANCE BENCHMARKS (`npm run bench`)
  */
 import { performance } from "node:perf_hooks";
 import { spawnSync } from "node:child_process";

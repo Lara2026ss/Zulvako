@@ -33,7 +33,7 @@ test("Video Engine: execBinary cwd/env, 5 editorial presets, TimelineProjectV7 m
     fs.rmSync(tmpCwd, { recursive: true, force: true });
   }
 
-  assert.equal(Object.keys(VIDEO_STYLES).length, 5);
+  assert.equal(Object.keys(VIDEO_STYLES).length, 6);
   assert.equal(resolveVideoStyle("kinetic-short").resolution.height, 1920);
 
   // Flat scene normalization (`type: "chapter_card"`, `type: "odometer_counter"`)
@@ -68,12 +68,12 @@ test("Video vector render (~3ms), video_run, Temp GC & Guide.doctor({ fix: true 
   const fakeRoot = fs.mkdtempSync(path.join(os.tmpdir(), "zlv-gc-root-"));
   const fakeTmp = fs.mkdtempSync(path.join(os.tmpdir(), "zlv-gc-tmp-"));
   try {
-    const staleStage = path.join(fakeRoot, "studio", "scripts", "motionweb", "public", "_zalvryx_tmp", "old_job");
+    const staleStage = path.join(fakeRoot, "studio", "scripts", "motionweb", "public", "_zulvako_tmp", "old_job");
     fs.mkdirSync(staleStage, { recursive: true });
     const oldTime = new Date(Date.now() - 10 * 3600 * 1000);
     fs.utimesSync(staleStage, oldTime, oldTime);
 
-    const staleFile = path.join(fakeTmp, "zalvryx_orphan_test.tmp");
+    const staleFile = path.join(fakeTmp, "zulvako_orphan_test.tmp");
     fs.writeFileSync(staleFile, "x", "utf8");
     fs.utimesSync(staleFile, oldTime, oldTime);
 
@@ -125,8 +125,8 @@ test("Video vector render (~3ms), video_run, Temp GC & Guide.doctor({ fix: true 
 test("Phase 3A: TTS word-sync (mock + real Windows SAPI), SHA-256 cache, voice_script markers & pulse_to_camera", async () => {
   const tmpCache = fs.mkdtempSync(path.join(os.tmpdir(), "zlv-vcache-"));
   const tmpOut = fs.mkdtempSync(path.join(os.tmpdir(), "zlv-vout-"));
-  const prevCacheEnv = process.env.ZALVRYX_VIDEO_CACHE_DIR;
-  process.env.ZALVRYX_VIDEO_CACHE_DIR = tmpCache;
+  const prevCacheEnv = process.env.ZULVAKO_VIDEO_CACHE_DIR;
+  process.env.ZULVAKO_VIDEO_CACHE_DIR = tmpCache;
 
   try {
     // 1. Mock TTS + SHA-256 cache hit + invalidation + no_cache
@@ -173,7 +173,7 @@ test("Phase 3A: TTS word-sync (mock + real Windows SAPI), SHA-256 cache, voice_s
     if (process.platform === "win32") {
       const sapiRes = await synthesizeVoiceover({
         provider: "sapi",
-        text: "Zalvryx Plus listo en segundos",
+        text: "Zulvako listo en segundos",
         marker_words: { ready: "listo" },
         output_dir: tmpOut,
       });
@@ -246,8 +246,8 @@ test("Phase 3A: TTS word-sync (mock + real Windows SAPI), SHA-256 cache, voice_s
       await kernel.shutdown();
     }
   } finally {
-    if (prevCacheEnv === undefined) delete process.env.ZALVRYX_VIDEO_CACHE_DIR;
-    else process.env.ZALVRYX_VIDEO_CACHE_DIR = prevCacheEnv;
+    if (prevCacheEnv === undefined) delete process.env.ZULVAKO_VIDEO_CACHE_DIR;
+    else process.env.ZULVAKO_VIDEO_CACHE_DIR = prevCacheEnv;
     fs.rmSync(tmpCache, { recursive: true, force: true });
     fs.rmSync(tmpOut, { recursive: true, force: true });
   }
@@ -293,7 +293,7 @@ test("Phase 3B: 4 new Remotion primitives (code_diff, diagram_flow, receipt_scro
 });
 
 after(() => {
-  const tmpPublic = path.join(ROOT, "studio", "scripts", "motionweb", "public", "_zalvryx_tmp");
+  const tmpPublic = path.join(ROOT, "studio", "scripts", "motionweb", "public", "_zulvako_tmp");
   if (fs.existsSync(tmpPublic)) {
     fs.rmSync(tmpPublic, { recursive: true, force: true });
   }

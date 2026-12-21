@@ -1,5 +1,5 @@
 /**
- * ZALVRYX PLUS — REMOTE MCP STREAMABLE HTTP GATEWAY (v8.2 Core)
+ * ZULVAKO — REMOTE MCP STREAMABLE HTTP GATEWAY (v8.2 Core)
  * Hosts OAuth 2.1 + StreamableHTTPServerTransport on 127.0.0.1:<port> (default 8765).
  */
 
@@ -10,7 +10,7 @@ import { fileURLToPath } from "node:url";
 import { StreamableHTTPServerTransport } from "@modelcontextprotocol/sdk/server/streamableHttp.js";
 import { isInitializeRequest } from "@modelcontextprotocol/sdk/types.js";
 import { PlusKernel } from "../plus/plus-kernel.mjs";
-import { createZalvryxMcpServer } from "../../server.mjs";
+import { createZulvakoMcpServer } from "../../server.mjs";
 import { OAuthStore } from "./oauth-store.mjs";
 import { OAuthBodyError, createOAuthRouter, readBoundedBody } from "./oauth-router.mjs";
 import { getRemotePolicy, isTunneledRequest } from "./remote-policy.mjs";
@@ -38,7 +38,7 @@ function sendJson(res, status, payload, extraHeaders = {}) {
 export class RemoteGateway {
   constructor(options = {}) {
     this.host = "127.0.0.1";
-    this.port = options.port !== undefined ? Number(options.port) : Number(process.env.ZALVRYX_REMOTE_PORT || 8765);
+    this.port = options.port !== undefined ? Number(options.port) : Number(process.env.ZULVAKO_REMOTE_PORT || 8765);
     this.publicUrlOverride = options.publicUrl ? String(options.publicUrl).replace(/\/+$/, "") : null;
     this.remotePolicy = getRemotePolicy(options.remotePolicy);
     this.toolMode = options.toolMode || null;
@@ -209,6 +209,7 @@ export class RemoteGateway {
     res.setHeader("Access-Control-Allow-Headers", "Content-Type, Authorization, Mcp-Session-Id, MCP-Protocol-Version, Last-Event-ID");
     res.setHeader("Access-Control-Expose-Headers", "Mcp-Session-Id");
     res.setHeader("X-Accel-Buffering", "no");
+    res.setHeader("X-Content-Type-Options", "nosniff");
   }
 
   _isValidAdminRequest(req) {
@@ -218,7 +219,7 @@ export class RemoteGateway {
       const allowedOrigins = new Set([`http://127.0.0.1:${this.port}`, `http://localhost:${this.port}`]);
       if (!allowedOrigins.has(String(origin))) return false;
     }
-    const provided = String(req.headers["x-zalvryx-admin-token"] || "");
+    const provided = String(req.headers["x-zulvako-admin-token"] || "");
     if (!provided || provided.length !== this.adminToken.length) return false;
     try {
       return crypto.timingSafeEqual(Buffer.from(provided, "utf8"), Buffer.from(this.adminToken, "utf8"));
@@ -248,9 +249,9 @@ export class RemoteGateway {
     }));
     return {
       ok: true,
-      service: "zalvryx-plus-remote",
+      service: "zulvako-remote",
       version: VERSION,
-      toolMode: this.toolMode || process.env.ZALVRYX_REMOTE_TOOL_MODE || process.env.ZALVRYX_TOOL_MODE || "compact",
+      toolMode: this.toolMode || process.env.ZULVAKO_REMOTE_TOOL_MODE || process.env.ZULVAKO_TOOL_MODE || "compact",
       publicUrl: this.getPublicBaseUrl(),
       tunnelProvider: this.tunnelProvider,
       tunnelState: this.tunnelState,
@@ -342,7 +343,7 @@ export class RemoteGateway {
         if (!this._isValidAdminRequest(req)) {
           return sendJson(res, 403, {
             ok: false,
-            error: "FORBIDDEN_ADMIN_CSRF: Se requiere X-Zalvryx-Admin-Token válido y Origin local.",
+            error: "FORBIDDEN_ADMIN_CSRF: Se requiere X-Zulvako-Admin-Token válido y Origin local.",
           });
         }
         if (pathname === "/admin/status" && method === "GET") {
@@ -449,7 +450,7 @@ export class RemoteGateway {
     if (handledOauth !== false) return;
 
     if (pathname === "/" && (method === "GET" || method === "HEAD")) {
-      return sendJson(res, 200, { ok: true, service: "zalvryx-plus-remote", mcp: "/mcp" });
+      return sendJson(res, 200, { ok: true, service: "zulvako-remote", mcp: "/mcp" });
     }
 
     if (pathname === "/mcp") {
@@ -471,14 +472,14 @@ export class RemoteGateway {
         res,
         401,
         { error: "unauthorized", error_description: "Bearer token requerido o inválido." },
-        { "WWW-Authenticate": `Bearer realm="zalvryx-plus", resource_metadata="${resourceMetadata}"` }
+        { "WWW-Authenticate": `Bearer realm="zulvako", resource_metadata="${resourceMetadata}"` }
       );
     }
 
     if (this.paused) {
       return sendJson(res, 503, {
         error: "remote_paused",
-        error_description: "El conector remoto de Zalvryx Plus está pausado por el kill-switch local.",
+        error_description: "El conector remoto de Zulvako está pausado por el kill-switch local.",
       });
     }
 
@@ -568,7 +569,7 @@ export class RemoteGateway {
 
           let activeSessionId = null;
           const reqSource = this._detectClientSource(req, String(parsedBody?.params?.clientInfo?.name || ""));
-          const mcpServer = createZalvryxMcpServer(this.kernel, {
+          const mcpServer = createZulvakoMcpServer(this.kernel, {
             isRemote: true,
             source: reqSource,
             toolMode: this.toolMode || undefined,

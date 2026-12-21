@@ -30,10 +30,10 @@ function collectDomains(registerFn) {
 test("Studio Domains Barrels: preservan catálogo exacto de subdominios y acciones (0 perdidas)", () => {
   const blenderMap = collectDomains(registerBlenderDomains);
   assert.deepEqual([...blenderMap.keys()], ["Blender", "BlenderStudio", "Pipeline", "BlenderHD"]);
-  assert.equal(Object.keys(blenderMap.get("Blender").operations).length, 36);
+  assert.equal(Object.keys(blenderMap.get("Blender").operations).length, 38);
   assert.equal(Object.keys(blenderMap.get("BlenderStudio").operations).length, 21);
   assert.equal(Object.keys(blenderMap.get("Pipeline").operations).length, 11);
-  assert.equal(Object.keys(blenderMap.get("BlenderHD").operations).length, 6);
+  assert.equal(Object.keys(blenderMap.get("BlenderHD").operations).length, 7);
 
   const coreMap = collectDomains(registerCoreDomains);
   assert.deepEqual([...coreMap.keys()], ["Studio", "Instances", "Properties", "Scripts", "Luau"]);
@@ -93,7 +93,7 @@ test("Studio Domains Bugfixes: anti-inyección Luau, validación de rutas/URLs/I
   assert.equal(ftpRes.ok, false);
 
   // 4. publish_place_open_cloud rejects non-numeric universeId/placeId
-  const tmpPlace = path.join(os.tmpdir(), `zalvryx_test_place_${Date.now()}.rbxlx`);
+  const tmpPlace = path.join(os.tmpdir(), `zulvako_test_place_${Date.now()}.rbxlx`);
   fs.writeFileSync(tmpPlace, "<roblox></roblox>", "utf8");
   try {
     const pubRes = await coreMap.get("Studio").operations.publish_place_open_cloud.local({

@@ -6,23 +6,23 @@ import os from "node:os";
 import path from "node:path";
 import { Readable } from "node:stream";
 import { pipeline } from "node:stream/promises";
-import { ErrorCode, ZalvryxError } from "../../contracts.mjs";
+import { ErrorCode, ZulvakoError } from "../../contracts.mjs";
 import { buildSandboxedEnv, redactString } from "../../security/index.mjs";
 
 export const MAX_DIRECT_DOWNLOAD_BYTES = 512 * 1024 * 1024;
 const SESSION_ID_RE = /^[a-zA-Z0-9_-]{1,64}$/;
 
 export function getVideoSessionsRoot() {
-  if (process.env.ZALVRYX_VIDEO_SESSIONS_DIR) {
-    return path.resolve(process.env.ZALVRYX_VIDEO_SESSIONS_DIR);
+  if (process.env.ZULVAKO_VIDEO_SESSIONS_DIR) {
+    return path.resolve(process.env.ZULVAKO_VIDEO_SESSIONS_DIR);
   }
   const base = process.env.LOCALAPPDATA || os.tmpdir();
-  return path.resolve(path.join(base, "ZalvryxHost", "video_sessions"));
+  return path.resolve(path.join(base, "ZulvakoHost", "video_sessions"));
 }
 
 export function resolveSessionDir(inspectionId) {
   if (!inspectionId || !SESSION_ID_RE.test(inspectionId)) {
-    throw new ZalvryxError(
+    throw new ZulvakoError(
       ErrorCode.INVALID_ARGUMENT,
       "inspection_id inválido: usa solo caracteres alfanuméricos, '-' o '_' (1-64)."
     );
@@ -31,7 +31,7 @@ export function resolveSessionDir(inspectionId) {
   const target = path.resolve(root, inspectionId);
   const rel = path.relative(root, target);
   if (!rel || rel.startsWith("..") || path.isAbsolute(rel)) {
-    throw new ZalvryxError(ErrorCode.SECURITY_VIOLATION, "Ruta de sesión fuera del directorio administrado.");
+    throw new ZulvakoError(ErrorCode.SECURITY_VIOLATION, "Ruta de sesión fuera del directorio administrado.");
   }
   return target;
 }
@@ -75,7 +75,7 @@ export function runProcess(exe, args, { cwd = process.cwd(), timeoutMs = 120_000
         try {
           child.kill();
         } catch {}
-        reject(new ZalvryxError(ErrorCode.TIMEOUT, `Tiempo límite excedido ejecutando '${path.basename(exe)}'.`));
+        reject(new ZulvakoError(ErrorCode.TIMEOUT, `Tiempo límite excedido ejecutando '${path.basename(exe)}'.`));
       }
     }, timeoutMs);
     timer.unref?.();
@@ -90,7 +90,7 @@ export function runProcess(exe, args, { cwd = process.cwd(), timeoutMs = 120_000
       if (!settled) {
         settled = true;
         clearTimeout(timer);
-        reject(new ZalvryxError(ErrorCode.EXECUTION_ERROR, `No se pudo iniciar '${exe}': ${err.message}`));
+        reject(new ZulvakoError(ErrorCode.EXECUTION_ERROR, `No se pudo iniciar '${exe}': ${err.message}`));
       }
     });
     child.on("close", (code) => {
@@ -169,7 +169,7 @@ export async function probeVideo(videoPath, ffprobeExe) {
     { timeoutMs: 20_000 }
   );
   if (res.code !== 0) {
-    throw new ZalvryxError(
+    throw new ZulvakoError(
       ErrorCode.EXECUTION_ERROR,
       `ffprobe falló al inspeccionar el video: ${redactString(res.stderr.slice(-400))}`
     );
@@ -250,14 +250,14 @@ export async function downloadWithYtdlp({ url, sessionDir, maxHeight, ytdlpExe }
 export async function downloadDirectUrl({ url, sessionDir }) {
   const resp = await fetch(url, { redirect: "follow" });
   if (!resp.ok || !resp.body) {
-    throw new ZalvryxError(
+    throw new ZulvakoError(
       ErrorCode.EXECUTION_ERROR,
       `Error HTTP ${resp.status} descargando video directo.`
     );
   }
   const contentLen = Number(resp.headers.get("content-length") || 0);
   if (contentLen > MAX_DIRECT_DOWNLOAD_BYTES) {
-    throw new ZalvryxError(
+    throw new ZulvakoError(
       ErrorCode.INVALID_ARGUMENT,
       `El video excede el límite máximo de descarga directa (${MAX_DIRECT_DOWNLOAD_BYTES} bytes).`
     );

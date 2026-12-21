@@ -4,7 +4,7 @@ using System.Runtime.InteropServices;
 using System.Security.Principal;
 using System.Text;
 
-namespace ZalvryxPulseX.Native;
+namespace ZulvakoPulseX.Native;
 
 internal static class Win32
 {

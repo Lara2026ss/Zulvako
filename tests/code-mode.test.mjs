@@ -22,7 +22,7 @@ test("Code Mode VM barrier blocks escapes, CPU loops, async hangs, and supports 
     const escRes = await kernel.execute("Code", {
       action: "execute",
       code: `
-        const r = await zalvryx.Guide.overview();
+        const r = await zulvako.Guide.overview();
         const ctor = r.constructor.constructor;
         return typeof ctor("return process")();
       `,
@@ -63,8 +63,8 @@ test("Code Mode VM barrier blocks escapes, CPU loops, async hangs, and supports 
 
 test("Code Mode search (.d.ts ES/EN + ocr/jobs), batch, shortcuts and snippets CRUD work", async () => {
   const tmpSnippets = fs.mkdtempSync(path.join(os.tmpdir(), "zlv-cm-snip-"));
-  const prevDir = process.env.ZALVRYX_SNIPPETS_DIR;
-  process.env.ZALVRYX_SNIPPETS_DIR = tmpSnippets;
+  const prevDir = process.env.ZULVAKO_SNIPPETS_DIR;
+  process.env.ZULVAKO_SNIPPETS_DIR = tmpSnippets;
   const { kernel } = await createPlusServer({ lazyRobloxBridge: true });
 
   try {
@@ -101,7 +101,7 @@ test("Code Mode search (.d.ts ES/EN + ocr/jobs), batch, shortcuts and snippets C
     assert.equal(batchRes.ok, true);
     assert.equal(batchRes.data.total, 2);
 
-    const sv = await kernel.execute("Code", { action: "snippet", op: "save", name: "quick_ov", code: "return (await zalvryx.Guide.overview()).data.domains.length;" });
+    const sv = await kernel.execute("Code", { action: "snippet", op: "save", name: "quick_ov", code: "return (await zulvako.Guide.overview()).data.domains.length;" });
     assert.equal(sv.ok, true);
     const rn = await kernel.execute("Code", { action: "snippet", op: "run", name: "quick_ov" });
     assert.equal(rn.ok, true);
@@ -110,8 +110,8 @@ test("Code Mode search (.d.ts ES/EN + ocr/jobs), batch, shortcuts and snippets C
     assert.equal(dl.ok, true);
   } finally {
     await kernel.shutdown();
-    if (prevDir === undefined) delete process.env.ZALVRYX_SNIPPETS_DIR;
-    else process.env.ZALVRYX_SNIPPETS_DIR = prevDir;
+    if (prevDir === undefined) delete process.env.ZULVAKO_SNIPPETS_DIR;
+    else process.env.ZULVAKO_SNIPPETS_DIR = prevDir;
     fs.rmSync(tmpSnippets, { recursive: true, force: true });
   }
 });
@@ -179,7 +179,7 @@ test("Code Mode v7.4: ephemeral RAM sessions (state.*), realm barrier, TTL/quota
 
     // Pre-validation against .d.ts returns structured error with exact .d.ts signature
     const preVal = await kernel.execute("execute", {
-      code: `return await zalvryx.Workspace.quick_read({});`,
+      code: `return await zulvako.Workspace.quick_read({});`,
     });
     assert.equal(preVal.ok, true);
     assert.equal(preVal.data.result.ok, false);
@@ -265,7 +265,7 @@ test("Code Mode fast parallel + surgical files.{insertLines,deleteLines,diff} + 
 
     const fetchHint = await kernel.execute("Code", { action: "execute", code: "await fetch('https://example.com');" });
     assert.equal(fetchHint.ok, false);
-    assert.ok(String(fetchHint.error.message).includes("zalvryx.Web"));
+    assert.ok(String(fetchHint.error.message).includes("zulvako.Web"));
 
     const reqHint = await kernel.execute("Code", { action: "execute", code: "require('fs');" });
     assert.equal(reqHint.ok, false);
@@ -284,7 +284,7 @@ test("Code Mode fast parallel + surgical files.{insertLines,deleteLines,diff} + 
     assert.equal(detectHudForToolCall({ name: "execute", args: { code: "await figma_use({})" }, isRemote: false }).icon, "figma");
     assert.equal(detectHudForToolCall({ name: "execute", args: { code: "await canva_edit_design({})" }, isRemote: false }).icon, "canva");
     assert.equal(detectHudForToolCall({ name: "execute", args: { code: "return 1;" }, isRemote: false }).icon, "antigravity");
-    assert.equal(detectHudForToolCall({ name: "execute", args: { code: "return 1;" }, isRemote: true }).icon, "gemini_blue");
+    assert.equal(detectHudForToolCall({ name: "execute", args: { code: "return 1;" }, isRemote: true }).icon, "gemini");
     assert.equal(detectHudForToolCall({ name: "execute", args: { code: "await desktop.mouse.position()" }, isRemote: true }).icon, "compass");
     assert.equal(detectHudForToolCall({ name: "execute", args: { code: "await desktop.see()" }, isRemote: true }).icon, "vision");
     assert.equal(detectHudForToolCall({ name: "execute", args: { code: "await desktop.viewImage('shot.png')" }, isRemote: true }).icon, "vision");
@@ -298,7 +298,7 @@ test("Code Mode fast parallel + surgical files.{insertLines,deleteLines,diff} + 
     assert.equal(detectHudForSubAction({ kind: "desktop", action: "keys", args: { op: "key_hold" }, isRemote: true }).icon, "terminal");
     assert.equal(detectHudForSubAction({ kind: "desktop", action: "keys", args: { op: "key_hold", mode: "game" }, isRemote: true }).icon, "game");
     assert.equal(detectHudForSubAction({ kind: "desktop", action: "scanRegions", args: {}, isRemote: true }).icon, "vision");
-    assert.equal(detectHudForToolCall({ name: "execute", args: { code: "const mode = 'fast'; return 'endgame';" }, isRemote: true }).icon, "gemini_blue");
+    assert.equal(detectHudForToolCall({ name: "execute", args: { code: "const mode = 'fast'; return 'endgame';" }, isRemote: true }).icon, "gemini");
     const sScan = await kernel.execute("Code", { action: "search", query: "scanRegions hudRead minecraft f3", include_dts: true });
     const sScanTxt = JSON.stringify(sScan.data);
     assert.ok(
@@ -399,7 +399,7 @@ test("v9.6.1: files.{tree,outline,readSymbol,patch STALE_FILE/hint,multiPatch at
     assert.equal(res.gCount.ok, true);
     assert.deepEqual(res.mapped, [10, 20, 30, 40]);
     assert.equal(detectHudForToolCall({ name: "execute", args: { code: "await files.outline('src/app.mjs')" }, isRemote: false }).icon, "pencil");
-    assert.equal(detectHudForToolCall({ name: "execute", args: { code: "await files.readSymbol('src/app.mjs', 'foo')" }, isRemote: true }).icon, "pencil");
+    assert.equal(detectHudForToolCall({ name: "execute", args: { code: "await files.readSymbol('src/app.mjs', 'foo')" }, isRemote: true }).icon, "gemini");
     assert.equal(detectHudForToolCall({ name: "execute", args: { code: "await files.multiPatch([])" }, isRemote: true }).icon, "pencil");
     assert.equal(detectHudForToolCall({ name: "execute", args: { code: "await files.checkSyntax(['a.mjs'])" }, isRemote: false }).icon, "pencil");
     assert.equal(res.retried, "ok");

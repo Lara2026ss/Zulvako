@@ -1,5 +1,5 @@
 /**
- * ZALVRYX PLUS v9.9.0 — UNIVERSAL BUG FLIGHT RECORDER & STRUCTURED ERROR DIAGNOSTICS
+ * ZULVAKO v9.9.0 — UNIVERSAL BUG FLIGHT RECORDER & STRUCTURED ERROR DIAGNOSTICS
  * - Ring buffer of the last 50 failures and slow traces (all redacted via redactData()).
  * - Generates consistent trace_id, structured error envelopes, hints, and closest_actions.
  */

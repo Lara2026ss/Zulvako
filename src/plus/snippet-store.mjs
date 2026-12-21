@@ -1,6 +1,6 @@
 /**
- * ZALVRYX PLUS v7.0 — REUSABLE CODE MODE SNIPPETS / MACROS STORE
- * Stores validated Code Mode JS snippets under %LOCALAPPDATA%\ZalvryxHost\snippets
+ * ZULVAKO v7.0 — REUSABLE CODE MODE SNIPPETS / MACROS STORE
+ * Stores validated Code Mode JS snippets under %LOCALAPPDATA%\ZulvakoHost\snippets
  * with strict name validation and path-traversal protection.
  */
 
@@ -11,11 +11,11 @@ import path from "node:path";
 const NAME_RE = /^[a-zA-Z0-9_-]{1,64}$/;
 
 export function getSnippetsDir() {
-  if (process.env.ZALVRYX_SNIPPETS_DIR) {
-    return path.resolve(process.env.ZALVRYX_SNIPPETS_DIR);
+  if (process.env.ZULVAKO_SNIPPETS_DIR) {
+    return path.resolve(process.env.ZULVAKO_SNIPPETS_DIR);
   }
   const localApp = process.env.LOCALAPPDATA || path.join(os.homedir(), "AppData", "Local");
-  return path.join(localApp, "ZalvryxHost", "snippets");
+  return path.join(localApp, "ZulvakoHost", "snippets");
 }
 
 function assertValidName(name) {

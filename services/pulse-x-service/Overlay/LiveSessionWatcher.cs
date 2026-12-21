@@ -7,7 +7,7 @@ using System.Text.Json.Nodes;
 using System.Threading;
 using System.Threading.Tasks;
 
-namespace ZalvryxPulseX.Overlay;
+namespace ZulvakoPulseX.Overlay;
 
 internal static class LiveSessionWatcher
 {
@@ -24,7 +24,7 @@ internal static class LiveSessionWatcher
 
     public static void Start(CancellationToken ct, Action<bool> onLiveChanged)
     {
-        string mode = (Environment.GetEnvironmentVariable("ZALVRYX_LIVE_WATCHER") ?? "auto").Trim().ToLowerInvariant();
+        string mode = (Environment.GetEnvironmentVariable("ZULVAKO_LIVE_WATCHER") ?? "auto").Trim().ToLowerInvariant();
         if (mode == "off" || mode == "0" || mode == "false") return;
 
         _ = Task.Run(async () =>

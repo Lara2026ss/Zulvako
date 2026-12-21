@@ -1,8 +1,8 @@
 #!/usr/bin/env node
 /**
- * ZALVRYX PLUS v10.0.2 — UNIFIED MCP SERVER
+ * ZULVAKO v10.0.2 — UNIFIED MCP SERVER
  * Compact 4-tool mode by default (Search, Code, Terminal, Plus),
- * with opt-in cloudflare (2 tools) and full (9 Mega-Domains) modes via ZALVRYX_TOOL_MODE.
+ * with opt-in cloudflare (2 tools) and full (9 Mega-Domains) modes via ZULVAKO_TOOL_MODE.
  */
 
 import crypto from "node:crypto";
@@ -113,10 +113,10 @@ const PLUS_PROMPTS = [
   },
 ];
 
-export function createZalvryxMcpServer(kernel, options = {}) {
+export function createZulvakoMcpServer(kernel, options = {}) {
   const isRemote = Boolean(options.isRemote);
   const clientSource = String(options.source || (isRemote ? "gemini_app" : "antigravity"));
-  const toolMode = options.toolMode || (isRemote ? process.env.ZALVRYX_REMOTE_TOOL_MODE || process.env.ZALVRYX_TOOL_MODE || "compact" : undefined);
+  const toolMode = options.toolMode || (isRemote ? process.env.ZULVAKO_REMOTE_TOOL_MODE || process.env.ZULVAKO_TOOL_MODE || "cloudflare" : undefined);
   const getRemotePolicy = typeof options.remotePolicy === "function" ? options.remotePolicy : () => options.remotePolicy || null;
   const isPaused = typeof options.isPaused === "function" ? options.isPaused : () => Boolean(options.isPaused);
   const getDefaultSessionId =
@@ -311,46 +311,46 @@ export function createZalvryxMcpServer(kernel, options = {}) {
   server.setRequestHandler(ListResourcesRequestSchema, async () => ({
     resources: [
       {
-        uri: "zalvryx://plus/overview",
-        name: "Zalvryx Plus Overview",
+        uri: "zulvako://plus/overview",
+        name: "Zulvako Overview",
         mimeType: "application/json",
-        description: `Arquitectura unificada de ${PLUS_PRODUCT_NAME} v${PLUS_VERSION} (modo ${process.env.ZALVRYX_TOOL_MODE || "compact"}, Pulse X + OCR, JobManager y 9 Mega-Dominios).`,
+        description: `Arquitectura unificada de ${PLUS_PRODUCT_NAME} v${PLUS_VERSION} (modo ${process.env.ZULVAKO_TOOL_MODE || "cloudflare"}, Pulse X + OCR, JobManager y 9 Mega-Dominios).`,
       },
       {
-        uri: "zalvryx://plus/recipes",
-        name: "Zalvryx Plus Recipes",
+        uri: "zulvako://plus/recipes",
+        name: "Zulvako Recipes",
         mimeType: "application/json",
         description: "Recetas rápidas para Blender, Video, Terminal y Workspace.",
       },
       {
-        uri: "zalvryx://pulse/windows",
+        uri: "zulvako://pulse/windows",
         name: "Pulse X Live Windows",
         mimeType: "application/json",
         description: "Ventanas visibles detectadas por Pulse X (si está activo; si está apagado devuelve { running: false, windows: [] }).",
       },
       {
-        uri: "zalvryx://security/status",
-        name: "Zalvryx Security Status",
+        uri: "zulvako://security/status",
+        name: "Zulvako Security Status",
         mimeType: "application/json",
         description: "Estado del perfil de seguridad (personal/strict), política de aprobación y guardias críticos (sin secretos).",
       },
       {
-        uri: "zalvryx://jobs/active",
-        name: "Zalvryx Active Async Jobs",
+        uri: "zulvako://jobs/active",
+        name: "Zulvako Active Async Jobs",
         mimeType: "application/json",
         description: "Lista y estado en vivo de trabajos largos en JobManager.",
       },
       {
-        uri: "zalvryx://sessions/active",
-        name: "Zalvryx Active Code Mode Sessions",
+        uri: "zulvako://sessions/active",
+        name: "Zulvako Active Code Mode Sessions",
         mimeType: "application/json",
         description: "Metadatos en vivo de sesiones efímeras en RAM (session_id, keys_count, bytes_used, ttl_left_sec; sin valores crudos).",
       },
       {
-        uri: "zalvryx://plugins/loaded",
-        name: "Zalvryx Loaded User Plugins",
+        uri: "zulvako://plugins/loaded",
+        name: "Zulvako Loaded User Plugins",
         mimeType: "application/json",
-        description: "Plugins ESM de usuario cargados desde ZALVRYX_PLUGINS_DIR o ~/.zalvryx/plugins y reporte de fallos aislados.",
+        description: "Plugins ESM de usuario cargados desde ZULVAKO_PLUGINS_DIR o ~/.zulvako/plugins y reporte de fallos aislados.",
       },
     ],
   }));
@@ -358,13 +358,13 @@ export function createZalvryxMcpServer(kernel, options = {}) {
   server.setRequestHandler(ListResourceTemplatesRequestSchema, async () => ({
     resourceTemplates: [
       {
-        uriTemplate: "zalvryx://jobs/{id}",
+        uriTemplate: "zulvako://jobs/{id}",
         name: "Async Job Details & Logs",
         mimeType: "application/json",
         description: "Estado detallado y últimos logs de un trabajo largo en JobManager.",
       },
       {
-        uriTemplate: "zalvryx://snippets/{name}",
+        uriTemplate: "zulvako://snippets/{name}",
         name: "Saved Code Mode Snippet",
         mimeType: "application/json",
         description: "Código y metadatos de un snippet guardado en snippet-store.",
@@ -374,15 +374,15 @@ export function createZalvryxMcpServer(kernel, options = {}) {
 
   server.setRequestHandler(ReadResourceRequestSchema, async (request) => {
     const uri = String(request.params.uri);
-    if (uri === "zalvryx://plus/overview") {
+    if (uri === "zulvako://plus/overview") {
       const res = await kernel.execute("Guide", { action: "overview" });
       return { contents: [{ uri, mimeType: "application/json", text: JSON.stringify(res.data, null, 2) }] };
     }
-    if (uri === "zalvryx://plus/recipes") {
+    if (uri === "zulvako://plus/recipes") {
       const res = await kernel.execute("Guide", { action: "recipes" });
       return { contents: [{ uri, mimeType: "application/json", text: JSON.stringify(res.data, null, 2) }] };
     }
-    if (uri === "zalvryx://pulse/windows") {
+    if (uri === "zulvako://pulse/windows") {
       const st = await kernel.execute("Workspace", { action: "pulse_service", args: { mode: "status", auto_start: false } });
       if (!st?.data?.service_running) {
         return { contents: [{ uri, mimeType: "application/json", text: JSON.stringify({ running: false, windows: [] }, null, 2) }] };
@@ -398,7 +398,7 @@ export function createZalvryxMcpServer(kernel, options = {}) {
         ],
       };
     }
-    if (uri === "zalvryx://security/status") {
+    if (uri === "zulvako://security/status") {
       const pm = kernel.hostEngine.policyManager.status();
       const safeStatus = {
         security_profile: getSecurityProfile(),
@@ -410,16 +410,16 @@ export function createZalvryxMcpServer(kernel, options = {}) {
       };
       return { contents: [{ uri, mimeType: "application/json", text: JSON.stringify(safeStatus, null, 2) }] };
     }
-    if (uri === "zalvryx://jobs/active") {
+    if (uri === "zulvako://jobs/active") {
       return { contents: [{ uri, mimeType: "application/json", text: JSON.stringify(kernel.jobManager.list(), null, 2) }] };
     }
-    if (uri === "zalvryx://sessions/active") {
+    if (uri === "zulvako://sessions/active") {
       return { contents: [{ uri, mimeType: "application/json", text: JSON.stringify(kernel.sessionStore.listActiveMetadata(), null, 2) }] };
     }
-    if (uri === "zalvryx://plugins/loaded") {
+    if (uri === "zulvako://plugins/loaded") {
       return { contents: [{ uri, mimeType: "application/json", text: JSON.stringify(kernel.getPluginsMetadata(), null, 2) }] };
     }
-    const jobMatch = uri.match(/^zalvryx:\/\/jobs\/([^/]+)$/);
+    const jobMatch = uri.match(/^zulvako:\/\/jobs\/([^/]+)$/);
     if (jobMatch) {
       const jobId = decodeURIComponent(jobMatch[1]);
       const st = kernel.jobManager.status(jobId);
@@ -435,7 +435,7 @@ export function createZalvryxMcpServer(kernel, options = {}) {
         ],
       };
     }
-    const snippetMatch = uri.match(/^zalvryx:\/\/snippets\/([^/]+)$/);
+    const snippetMatch = uri.match(/^zulvako:\/\/snippets\/([^/]+)$/);
     if (snippetMatch) {
       const name = decodeURIComponent(snippetMatch[1]);
       const sn = getSnippet(name);
@@ -461,7 +461,7 @@ export function createZalvryxMcpServer(kernel, options = {}) {
             role: "user",
             content: {
               type: "text",
-              text: `Ejecuta una auditoría de seguridad (${scope}) usando execute(): consulta zalvryx.System.get_environment_info(), zalvryx.Security.policy_status() y zalvryx.Security.verify_audit_integrity(), y reporta hallazgos sin exponer secretos.`,
+              text: `Ejecuta una auditoría de seguridad (${scope}) usando execute(): consulta zulvako.System.get_environment_info(), zulvako.Security.policy_status() y zulvako.Security.verify_audit_integrity(), y reporta hallazgos sin exponer secretos.`,
             },
           },
         ],
@@ -516,7 +516,7 @@ export function createZalvryxMcpServer(kernel, options = {}) {
 export async function createPlusServer(options = {}) {
   const kernel = new PlusKernel({ rootDir: ROOT_DIR, ...options });
   await kernel.init({ lazyRobloxBridge: options.lazyRobloxBridge ?? true });
-  const server = createZalvryxMcpServer(kernel, options);
+  const server = createZulvakoMcpServer(kernel, options);
   return { server, kernel };
 }
 
@@ -536,7 +536,7 @@ async function runSmokeCheck() {
         smoke: "PASS",
         product: PLUS_PRODUCT_NAME,
         version: PLUS_VERSION,
-        default_tool_mode: process.env.ZALVRYX_TOOL_MODE || "compact",
+        default_tool_mode: process.env.ZULVAKO_TOOL_MODE || "cloudflare",
         cloudflare_tools_count: cloudflareTools.length,
         cloudflare_tools: cloudflareTools.map((t) => t.name),
         cloudflare_est_tokens: Math.ceil(cloudflareChars / 4),
@@ -573,8 +573,8 @@ async function main() {
       cleanStaleTempArtifacts({ maxAgeHours: 6, rootDir: ROOT_DIR });
     } catch {}
     if (
-      String(process.env.ZALVRYX_PULSE_HUD || "").toLowerCase() !== "off" &&
-      String(process.env.ZALVRYX_LIVE_WATCHER || "").toLowerCase() !== "off"
+      String(process.env.ZULVAKO_PULSE_HUD || "").toLowerCase() !== "off" &&
+      String(process.env.ZULVAKO_LIVE_WATCHER || "").toLowerCase() !== "off"
     ) {
       ensurePulseXService().catch(() => {});
     }
@@ -607,7 +607,7 @@ const isDirect =
 
 if (isDirect) {
   main().catch((err) => {
-    process.stderr.write(`[Zalvryx Plus] Fatal error: ${err?.stack || err?.message || err}\n`);
+    process.stderr.write(`[Zulvako] Fatal error: ${err?.stack || err?.message || err}\n`);
     process.exit(1);
   });
 }

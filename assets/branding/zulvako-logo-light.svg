@@ -1,0 +1,10 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 160 160" width="160" height="160" role="img" aria-label="Zulvako Logo Light">
+  <rect x="8" y="8" width="144" height="144" rx="34" fill="#FFF7F9" stroke="#F3D1DA" stroke-width="2.5"/>
+  <g opacity="0.85">
+    <path d="M120 34 C129 30 137 39 131 48 C126 55 117 52 115 45 C113 40 115 36 120 34 Z" fill="#F7A8B8"/>
+    <path d="M36 116 C43 110 53 116 49 125 C45 133 35 133 32 126 C30 122 32 118 36 116 Z" fill="#FFD1DC"/>
+    <path d="M126 114 C132 112 138 119 133 126 C129 131 122 129 121 123 C120 119 122 116 126 114 Z" fill="#F48FB1"/>
+  </g>
+  <path d="M48 50 H112 L52 110 H112" fill="none" stroke="#D8436A" stroke-width="12" stroke-linecap="round" stroke-linejoin="round"/>
+  <circle cx="112" cy="50" r="6" fill="#F7A8B8"/>
+</svg>

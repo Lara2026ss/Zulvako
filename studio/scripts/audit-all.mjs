@@ -2,7 +2,7 @@
 /**
  * Unified audit runner (`npm run audit:all`):
  * 1. node studio/scripts/check-syntax.mjs
- * 2. dotnet publish services/pulse-x-service/ZalvryxPulseX.csproj
+ * 2. dotnet publish services/pulse-x-service/ZulvakoPulseX.csproj
  * 3. npx tsc --noEmit in studio/scripts/motionweb
  * 4. npm run smoke
  * 5. npm test
@@ -50,7 +50,7 @@ const dotnetBin = resolveDotnet();
 const pulseDir = path.join(ROOT, "services", "pulse-x-service");
 try {
   if (process.platform === "win32") {
-    spawnSync("taskkill.exe", ["/IM", "ZalvryxPulseX.exe", "/F"], { stdio: "ignore", windowsHide: true });
+    spawnSync("taskkill.exe", ["/IM", "ZulvakoPulseX.exe", "/F"], { stdio: "ignore", windowsHide: true });
   }
 } catch {}
 run(dotnetBin, ["publish", pulseDir, "-c", "Release", "-r", "win-x64", "--self-contained", "true", "-o", path.join(pulseDir, "bin", "publish")]);

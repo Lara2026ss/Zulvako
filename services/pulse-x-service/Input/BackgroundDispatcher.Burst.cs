@@ -7,14 +7,14 @@ using System.Text.Json.Nodes;
 using System.Threading;
 using System.Threading.Tasks;
 using SWA = System.Windows.Automation;
-using ZalvryxPulseX.Capture;
-using ZalvryxPulseX.Native;
-using ZalvryxPulseX.Ocr;
-using ZalvryxPulseX.Overlay;
-using ZalvryxPulseX.Safety;
-using ZalvryxPulseX.Uia;
+using ZulvakoPulseX.Capture;
+using ZulvakoPulseX.Native;
+using ZulvakoPulseX.Ocr;
+using ZulvakoPulseX.Overlay;
+using ZulvakoPulseX.Safety;
+using ZulvakoPulseX.Uia;
 
-namespace ZalvryxPulseX.Input;
+namespace ZulvakoPulseX.Input;
 
 internal static partial class BackgroundDispatcher
 {
@@ -331,7 +331,7 @@ internal static partial class BackgroundDispatcher
         if (b["steps"] is not JsonArray steps || steps.Count == 0)
             return new { ok = false, error = "Falta array 'steps'." };
 
-        string hudEnv = (Environment.GetEnvironmentVariable("ZALVRYX_PULSE_HUD") ?? "").Trim().ToLowerInvariant();
+        string hudEnv = (Environment.GetEnvironmentVariable("ZULVAKO_PULSE_HUD") ?? "").Trim().ToLowerInvariant();
         bool useHud = b["hud"] != null ? b["hud"].GetValue<bool>() : (hudEnv != "off");
         int? hudHoldMs = b["hud_hold_ms"]?.GetValue<int>();
         string taskLabel = (b["task_label"]?.GetValue<string>() ?? "").Trim();

@@ -17,7 +17,7 @@ test("MCP Tool Modes: compact default (4 tools: Search, Code, Terminal, Plus), c
   const { kernel } = await createPlusServer({ lazyRobloxBridge: true });
   try {
     const defTools = kernel.listTools();
-    assert.deepEqual(defTools.map((t) => t.name), ["Search", "Code", "Terminal", "Plus"]);
+    assert.deepEqual(defTools.map((t) => t.name).sort(), ["execute", "search"]);
 
     const cloudflare = kernel.listTools({ mode: "cloudflare" });
     assert.deepEqual(cloudflare.map((t) => t.name), ["search", "execute"]);
@@ -45,7 +45,7 @@ test("Guide, Workspace quick_read, Terminal and Web routing work cleanly", async
   try {
     const ov = await kernel.execute("Guide", { action: "overview" });
     assert.equal(ov.ok, true);
-    assert.equal(ov.data.version, "10.0.2");
+    assert.equal(ov.data.version, "1.0.0");
     assert.equal(ov.data.domains.length, 9);
 
     const exPulse = await kernel.execute("Guide", { action: "explain", operation: "pulse_run" });
@@ -58,7 +58,7 @@ test("Guide, Workspace quick_read, Terminal and Web routing work cleanly", async
 
     const pkg = await kernel.execute("Workspace", { action: "quick_read", path: path.join(ROOT, "package.json") });
     assert.equal(pkg.ok, true);
-    assert.ok(JSON.stringify(pkg.data).includes("zalvryx-plus"));
+    assert.ok(JSON.stringify(pkg.data).includes("zulvako"));
 
     const termDry = await kernel.execute("Terminal", { action: "run", command: "Write-Output 'ok'", dry_run: true });
     assert.equal(termDry.ok, true);
@@ -77,8 +77,8 @@ test("Guide, Workspace quick_read, Terminal and Web routing work cleanly", async
 
 test("MCP Protocol v7.3: Resources, Resource Templates (jobs/snippets), Prompts, Logging & _mcp_images on error", async () => {
   const tmpSnippets = fs.mkdtempSync(path.join(os.tmpdir(), "zlv-mcp-snip-"));
-  const prevSnipDir = process.env.ZALVRYX_SNIPPETS_DIR;
-  process.env.ZALVRYX_SNIPPETS_DIR = tmpSnippets;
+  const prevSnipDir = process.env.ZULVAKO_SNIPPETS_DIR;
+  process.env.ZULVAKO_SNIPPETS_DIR = tmpSnippets;
 
   const { server, kernel } = await createPlusServer({ lazyRobloxBridge: true });
   const [clientTransport, serverTransport] = InMemoryTransport.createLinkedPair();
@@ -90,12 +90,12 @@ test("MCP Protocol v7.3: Resources, Resource Templates (jobs/snippets), Prompts,
     // 1. Static Resources
     const resList = await client.listResources();
     const uris = resList.resources.map((r) => r.uri);
-    for (const u of ["zalvryx://plus/overview", "zalvryx://pulse/windows", "zalvryx://security/status", "zalvryx://jobs/active", "zalvryx://sessions/active"]) {
+    for (const u of ["zulvako://plus/overview", "zulvako://pulse/windows", "zulvako://security/status", "zulvako://jobs/active", "zulvako://sessions/active"]) {
       assert.ok(uris.includes(u), `Missing resource ${u}`);
     }
-    const ov = JSON.parse((await client.readResource({ uri: "zalvryx://plus/overview" })).contents[0].text);
-    assert.equal(ov.version, "10.0.2");
-    const sessRes = JSON.parse((await client.readResource({ uri: "zalvryx://sessions/active" })).contents[0].text);
+    const ov = JSON.parse((await client.readResource({ uri: "zulvako://plus/overview" })).contents[0].text);
+    assert.equal(ov.version, "1.0.0");
+    const sessRes = JSON.parse((await client.readResource({ uri: "zulvako://sessions/active" })).contents[0].text);
     assert.equal(sessRes.ok, true);
     assert.ok(Array.isArray(sessRes.sessions));
 
@@ -103,14 +103,14 @@ test("MCP Protocol v7.3: Resources, Resource Templates (jobs/snippets), Prompts,
     assert.ok(srCdp.data.dts.includes("declare const browser") || srCdp.data.dts.includes("cdp_dom"));
     const srState = await kernel.execute("search", { query: "session state" });
     assert.ok(srState.data.dts.includes("declare const state"));
-    const sec = JSON.parse((await client.readResource({ uri: "zalvryx://security/status" })).contents[0].text);
+    const sec = JSON.parse((await client.readResource({ uri: "zulvako://security/status" })).contents[0].text);
     assert.equal(sec.critical_guards_active, true);
 
     // 2. Resource Templates
     const tmplList = await client.listResourceTemplates();
     const tmplUris = tmplList.resourceTemplates.map((t) => t.uriTemplate);
-    assert.ok(tmplUris.includes("zalvryx://jobs/{id}"));
-    assert.ok(tmplUris.includes("zalvryx://snippets/{name}"));
+    assert.ok(tmplUris.includes("zulvako://jobs/{id}"));
+    assert.ok(tmplUris.includes("zulvako://snippets/{name}"));
 
     const jobInfo = kernel.jobManager.start(async ({ log }) => {
       log("milestone 1");
@@ -118,19 +118,19 @@ test("MCP Protocol v7.3: Resources, Resource Templates (jobs/snippets), Prompts,
     }, { label: "mcp-tmpl-job" });
     await new Promise((r) => setTimeout(r, 30));
 
-    const jobRes = JSON.parse((await client.readResource({ uri: `zalvryx://jobs/${jobInfo.job_id}` })).contents[0].text);
+    const jobRes = JSON.parse((await client.readResource({ uri: `zulvako://jobs/${jobInfo.job_id}` })).contents[0].text);
     assert.equal(jobRes.job_id, jobInfo.job_id);
     assert.equal(jobRes.status, "completed");
     assert.ok(Array.isArray(jobRes.logs) && jobRes.logs.some((l) => l.includes("milestone 1")));
 
-    await assert.rejects(() => client.readResource({ uri: "zalvryx://jobs/job_nonexistent_999" }));
+    await assert.rejects(() => client.readResource({ uri: "zulvako://jobs/job_nonexistent_999" }));
 
     saveSnippet({ name: "hello_v73", code: "return 42;", description: "Test snippet" });
-    const snipRes = JSON.parse((await client.readResource({ uri: "zalvryx://snippets/hello_v73" })).contents[0].text);
+    const snipRes = JSON.parse((await client.readResource({ uri: "zulvako://snippets/hello_v73" })).contents[0].text);
     assert.equal(snipRes.name, "hello_v73");
     assert.equal(snipRes.code, "return 42;");
 
-    await assert.rejects(() => client.readResource({ uri: "zalvryx://snippets/missing_snip_999" }));
+    await assert.rejects(() => client.readResource({ uri: "zulvako://snippets/missing_snip_999" }));
 
     // 3. Prompts
     const prompts = (await client.listPrompts()).prompts.map((p) => p.name);
@@ -146,8 +146,8 @@ test("MCP Protocol v7.3: Resources, Resource Templates (jobs/snippets), Prompts,
     await client.close();
     await server.close();
     await kernel.shutdown();
-    if (prevSnipDir === undefined) delete process.env.ZALVRYX_SNIPPETS_DIR;
-    else process.env.ZALVRYX_SNIPPETS_DIR = prevSnipDir;
+    if (prevSnipDir === undefined) delete process.env.ZULVAKO_SNIPPETS_DIR;
+    else process.env.ZULVAKO_SNIPPETS_DIR = prevSnipDir;
     fs.rmSync(tmpSnippets, { recursive: true, force: true });
   }
 });
@@ -156,7 +156,7 @@ test("MCP Vision: nested _mcp_images -> ImageContent, VM strip, desktop.see() oc
   const { server, kernel } = await createPlusServer({ lazyRobloxBridge: true });
   const [clientTransport, serverTransport] = InMemoryTransport.createLinkedPair();
   const client = new Client({ name: "vision-test-client", version: "1.0.0" });
-  const tmpDir = fs.mkdtempSync(path.join(os.tmpdir(), "zalvryx_vision_test_"));
+  const tmpDir = fs.mkdtempSync(path.join(os.tmpdir(), "zulvako_vision_test_"));
   const tinyJpg = Buffer.from([0xff, 0xd8, 0xff, 0xe0, 0x00, 0x10, 0x4a, 0x46, 0x49, 0x46, 0x00, 0x01, 0xff, 0xd9]);
   const jpgPaths = [0, 1, 2, 3, 4].map((i) => {
     const p = path.join(tmpDir, `cap_${i}.jpg`);

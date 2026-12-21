@@ -1,5 +1,5 @@
 /**
- * ZALVRYX PLUS v7.2 — UNIFIED ASYNC JOB MANAGER
+ * ZULVAKO v7.2 — UNIFIED ASYNC JOB MANAGER
  * Tracks long-running operations (Remotion, Blender, pipelines) with AbortSignal cancellation,
  * bounded log buffers, and automatic TTL cleanup with .unref() timers.
  */

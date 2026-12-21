@@ -6,13 +6,13 @@ import fsp from "node:fs/promises";
 import path from "node:path";
 import AdmZip from "adm-zip";
 import { z } from "zod";
-import { ErrorCode, RiskLevel, ZalvryxError } from "../contracts.mjs";
+import { ErrorCode, RiskLevel, ZulvakoError } from "../contracts.mjs";
 import { DomainDefinition } from "../engine.mjs";
 import { validateSafePath, validateZipNoSlip } from "../security/index.mjs";
 
 function makeBackupSync(targetPath) {
   if (!fs.existsSync(targetPath) || !fs.statSync(targetPath).isFile()) return null;
-  const bdir = path.join(path.dirname(targetPath), ".zalvryx_backups");
+  const bdir = path.join(path.dirname(targetPath), ".zulvako_backups");
   fs.mkdirSync(bdir, { recursive: true });
   const now = new Date();
   const stamp = `${now.toISOString().replace(/[-:.TZ]/g, "").slice(0, 14)}_${String(process.hrtime.bigint() % 1_000_000n).padStart(6, "0")}Z`;
@@ -146,10 +146,10 @@ export function createFilesDomain() {
       const original = stripBom(fs.readFileSync(p, "utf8"));
       const count = original.split(args.target).length - 1;
       if (count === 0) {
-        throw new ZalvryxError(ErrorCode.NOT_FOUND, "El bloque 'target' no se encontró en el archivo.");
+        throw new ZulvakoError(ErrorCode.NOT_FOUND, "El bloque 'target' no se encontró en el archivo.");
       }
       if (args.expected_occurrences !== undefined && count !== args.expected_occurrences) {
-        throw new ZalvryxError(
+        throw new ZulvakoError(
           ErrorCode.INVALID_ARGUMENT,
           `Se esperaban ${args.expected_occurrences} coincidencias pero se encontraron ${count}.`
         );
@@ -167,7 +167,7 @@ export function createFilesDomain() {
     inputSchema: z.object({ path: z.string().min(1) }).strict(),
     handler: async (args) => {
       const target = validateSafePath(args.path);
-      const bdir = path.join(path.dirname(target), ".zalvryx_backups");
+      const bdir = path.join(path.dirname(target), ".zulvako_backups");
       if (!fs.existsSync(bdir)) return { path: target, count: 0, backups: [] };
       const prefix = `${path.basename(target)}.`;
       const items = fs
@@ -198,13 +198,13 @@ export function createFilesDomain() {
       if (args.backup_path) {
         bak = validateSafePath(args.backup_path, { mustExist: true });
       } else {
-        const bdir = path.join(path.dirname(target), ".zalvryx_backups");
+        const bdir = path.join(path.dirname(target), ".zulvako_backups");
         const prefix = `${path.basename(target)}.`;
         const candidates = fs.existsSync(bdir)
           ? fs.readdirSync(bdir).filter((f) => f.startsWith(prefix) && f.endsWith(".bak")).sort().reverse()
           : [];
         if (candidates.length === 0) {
-          throw new ZalvryxError(ErrorCode.NOT_FOUND, `No existen respaldos para '${path.basename(target)}'.`);
+          throw new ZulvakoError(ErrorCode.NOT_FOUND, `No existen respaldos para '${path.basename(target)}'.`);
         }
         bak = path.join(bdir, candidates[0]);
       }
@@ -335,7 +335,7 @@ export function createFilesDomain() {
       const src = validateSafePath(args.source, { mustExist: true });
       const dst = validateSafePath(args.destination);
       if (fs.existsSync(dst) && !args.overwrite) {
-        throw new ZalvryxError(ErrorCode.INVALID_ARGUMENT, `El destino ya existe (usa overwrite=true): '${dst}'.`);
+        throw new ZulvakoError(ErrorCode.INVALID_ARGUMENT, `El destino ya existe (usa overwrite=true): '${dst}'.`);
       }
       fs.mkdirSync(path.dirname(dst), { recursive: true });
       fs.cpSync(src, dst, { recursive: true, force: args.overwrite });
@@ -356,7 +356,7 @@ export function createFilesDomain() {
       const src = validateSafePath(args.source, { mustExist: true });
       const dst = validateSafePath(args.destination);
       if (fs.existsSync(dst) && !args.overwrite) {
-        throw new ZalvryxError(ErrorCode.INVALID_ARGUMENT, `El destino ya existe (usa overwrite=true): '${dst}'.`);
+        throw new ZulvakoError(ErrorCode.INVALID_ARGUMENT, `El destino ya existe (usa overwrite=true): '${dst}'.`);
       }
       fs.mkdirSync(path.dirname(dst), { recursive: true });
       fs.renameSync(src, dst);
@@ -418,12 +418,12 @@ export function createFilesDomain() {
       const p = validateSafePath(args.path, { mustExist: true });
       const parts = p.split(path.sep).filter(Boolean);
       if (parts.length <= 2) {
-        throw new ZalvryxError(ErrorCode.SECURITY_VIOLATION, "Prohibido eliminar directorios raíz o de primer nivel.");
+        throw new ZulvakoError(ErrorCode.SECURITY_VIOLATION, "Prohibido eliminar directorios raíz o de primer nivel.");
       }
       const st = fs.statSync(p);
       if (st.isDirectory()) {
         if (!args.recursive) {
-          throw new ZalvryxError(ErrorCode.INVALID_ARGUMENT, "Usa recursive=true para eliminar un directorio.");
+          throw new ZulvakoError(ErrorCode.INVALID_ARGUMENT, "Usa recursive=true para eliminar un directorio.");
         }
         fs.rmSync(p, { recursive: true, force: true });
       } else {

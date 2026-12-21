@@ -1,5 +1,5 @@
 /**
- * ZALVRYX PLUS v9.7.3 — CODE MODE _MCP_IMAGES EXTRACTOR
+ * ZULVAKO v9.7.3 — CODE MODE _MCP_IMAGES EXTRACTOR
  * Strips _mcp_images before crossing into the node:vm realm while deduplicating host-side.
  */
 

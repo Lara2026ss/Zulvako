@@ -1,5 +1,5 @@
 /**
- * ZALVRYX PLUS — READY-TO-USE WORKFLOW RECIPES
+ * ZULVAKO — READY-TO-USE WORKFLOW RECIPES
  * Extracted from plus-kernel.mjs (Modularization Block 1).
  */
 
@@ -77,7 +77,7 @@ export const RECIPES = {
               at_marker: "demo",
               duration_sec: 2.0,
               app_kind: "terminal",
-              title: "zalvryx-plus",
+              title: "zulvako",
               lines: ["$ npm run smoke", "✔ cloudflare tools: 2 (-93.2%)", "✔ Pulse X .NET 10 ready"],
               camera_keyframes: [
                 { at_sec: 0.0, scale: 1.0, x: 0, y: 0 },
@@ -120,7 +120,7 @@ export const RECIPES = {
         tool: "Code",
         action: "execute",
         args: {
-          code: "const git = await zalvryx.Terminal.git_inspect({ repo_path: '.' }); const doc = await zalvryx.Guide.doctor({}); return { branch: git?.data?.branch, remotion: doc?.data?.tools?.remotion };",
+          code: "const git = await zulvako.Terminal.git_inspect({ repo_path: '.' }); const doc = await zulvako.Guide.doctor({}); return { branch: git?.data?.branch, remotion: doc?.data?.tools?.remotion };",
         },
       },
     ],
@@ -152,7 +152,7 @@ export const RECIPES = {
         tool: "Code",
         action: "execute",
         args: {
-          code: "await zalvryx.Blender.quick_scene({ clear_scene: true, mood: 'tech', backdrop: true }); await zalvryx.Blender.quick_model({ preset: 'phone', material: { base_color: [0.1, 0.12, 0.16, 1], metallic: 0.9, roughness: 0.2 } }); return await zalvryx.Blender.quick_render({ mode: 'preview' });",
+          code: "await zulvako.Blender.quick_scene({ clear_scene: true, mood: 'tech', backdrop: true }); await zulvako.Blender.quick_model({ preset: 'phone', material: { base_color: [0.1, 0.12, 0.16, 1], metallic: 0.9, roughness: 0.2 } }); return await zulvako.Blender.quick_render({ mode: 'preview' });",
         },
       },
     ],
@@ -164,7 +164,7 @@ export const RECIPES = {
         tool: "Code",
         action: "execute",
         args: {
-          code: "const git = await zalvryx.Terminal.git_inspect({ repo_path: '.' }); const chk = await zalvryx.Terminal.project_check({ project_path: '.' }); return { git: git?.data, check: chk?.data };",
+          code: "const git = await zulvako.Terminal.git_inspect({ repo_path: '.' }); const chk = await zulvako.Terminal.project_check({ project_path: '.' }); return { git: git?.data, check: chk?.data };",
         },
       },
     ],
@@ -172,7 +172,7 @@ export const RECIPES = {
   user_plugins_workflow: {
     title: "Plugins ESM de Usuario: scaffold → reload en caliente → list → ejecutar vía plugins.*",
     notes:
-      "Los plugins viven en ZALVRYX_PLUGINS_DIR o ~/.zalvryx/plugins/*.mjs, pasan siempre por _runWithSecurity + redactData + deliverInVm y no pueden sobrescribir dominios core.",
+      "Los plugins viven en ZULVAKO_PLUGINS_DIR o ~/.zulvako/plugins/*.mjs, pasan siempre por _runWithSecurity + redactData + deliverInVm y no pueden sobrescribir dominios core.",
     steps: [
       {
         tool: "Guide",
@@ -193,7 +193,7 @@ export const RECIPES = {
         tool: "Code",
         action: "execute",
         args: {
-          code: "return await plugins.MyCustomPlugin.hello({ name: 'Zalvryx' });",
+          code: "return await plugins.MyCustomPlugin.hello({ name: 'Zulvako' });",
         },
       },
     ],

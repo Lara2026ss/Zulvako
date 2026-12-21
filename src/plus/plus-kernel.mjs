@@ -1,6 +1,6 @@
 /**
- * ZALVRYX PLUS — UNIFIED KERNEL
- * Compact 4-tool mode by default (ZALVRYX_TOOL_MODE=compact: Search, Code, Terminal, Plus),
+ * ZULVAKO — UNIFIED KERNEL
+ * Compact 4-tool mode by default (ZULVAKO_TOOL_MODE=compact: Search, Code, Terminal, Plus),
  * with opt-in `cloudflare` (2 tools, >90% smaller tools/list) and `full` (9 Mega-Domains + user plugins).
  */
 
@@ -40,8 +40,8 @@ const PKG_VERSION = (() => {
 })();
 
 export const PLUS_VERSION = PKG_VERSION;
-export const PLUS_PRODUCT_NAME = "Zalvryx Plus";
-export const PLUS_SERVER_ID = "zalvryx-plus";
+export const PLUS_PRODUCT_NAME = "Zulvako";
+export const PLUS_SERVER_ID = "zulvako";
 export { CLOUDFLARE_TOOL_NAMES, COMPACT_TOOL_NAMES };
 
 export class PlusKernel {
@@ -176,7 +176,7 @@ export class PlusKernel {
   }
 
   listTools(options = {}) {
-    const mode = String(options.mode || process.env.ZALVRYX_TOOL_MODE || "compact").toLowerCase();
+    const mode = String(options.mode || process.env.ZULVAKO_TOOL_MODE || "cloudflare").toLowerCase();
 
     if (mode === "cloudflare") {
       return [

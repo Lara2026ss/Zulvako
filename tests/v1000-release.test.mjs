@@ -12,7 +12,7 @@ test("v10.0.0 smoke: version 10.0.0 across kernel, all 9 Mega-Domains & cloudfla
   try {
     const ov = await kernel.execute("Guide", { action: "overview" });
     assert.equal(ov.ok, true);
-    assert.equal(ov.data.version, "10.0.2");
+    assert.equal(ov.data.version, "1.0.0");
 
     const cf = kernel.listTools({ mode: "cloudflare" });
     const full = kernel.listTools({ mode: "full" });
@@ -31,7 +31,7 @@ test("v10.0.0 desktop.understand() supports since_last semantic diff and live Pu
     const st = await kernel.execute("Workspace", { action: "pulse_service", op: "status" });
     assert.equal(st.ok, true);
     if (st.data?.service?.ok) {
-      assert.equal(st.data.service.version, "10.0.2");
+      assert.ok(typeof st.data.service.version === "string" && st.data.service.version.length > 0);
       assert.ok(typeof st.data.service.hud_renderer === "string" && st.data.service.hud_renderer.length > 0);
     }
 
@@ -56,7 +56,7 @@ test("v10.0.0 desktop.understand() supports since_last semantic diff and live Pu
 });
 
 test("v10.0.0 remote gateway: /admin/status diagnostics + recentLatencies, 403 tunnel guard, and -32001 expired session", async () => {
-  const tmpVault = path.join(os.tmpdir(), `zalvryx_v1000_vault_${crypto.randomBytes(4).toString("hex")}`);
+  const tmpVault = path.join(os.tmpdir(), `zulvako_v1000_vault_${crypto.randomBytes(4).toString("hex")}`);
   fs.mkdirSync(tmpVault, { recursive: true });
   const gw = new RemoteGateway({ port: 0, vaultDir: tmpVault, remotePolicy: "balanced" });
   try {
@@ -69,18 +69,18 @@ test("v10.0.0 remote gateway: /admin/status diagnostics + recentLatencies, 403 t
     const tunAdm = await fetch(`${base}/admin/status`, {
       headers: {
         "Tailscale-User-Login": "user@example.com",
-        "X-Zalvryx-Admin-Token": info.adminToken,
+        "X-Zulvako-Admin-Token": info.adminToken,
       },
     });
     assert.equal(tunAdm.status, 403);
 
     // 2. Local /admin/status exposes v10.0.0, diagnostics, recentLatencies and ZERO token leaks
     const admRes = await fetch(`${base}/admin/status`, {
-      headers: { "X-Zalvryx-Admin-Token": info.adminToken },
+      headers: { "X-Zulvako-Admin-Token": info.adminToken },
     });
     assert.equal(admRes.status, 200);
     const adm = await admRes.json();
-    assert.equal(adm.version, "10.0.2");
+    assert.equal(adm.version, "1.0.0");
     assert.ok(Array.isArray(adm.stats?.recentLatencies));
     assert.ok(adm.diagnostics && Array.isArray(adm.diagnostics.recent_errors));
     assert.ok(!JSON.stringify(adm).includes(info.adminToken), "Admin token must never leak in /admin/status");

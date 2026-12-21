@@ -1,5 +1,5 @@
 /**
- * ZALVRYX PLUS — SURGICAL FILE EDITING, STRUCTURAL READING & SEARCH HELPERS (v9.6.1)
+ * ZULVAKO — SURGICAL FILE EDITING, STRUCTURAL READING & SEARCH HELPERS (v9.6.1)
  * Provides line-range reading with optimistic hash, project tree, structural outline,
  * readSymbol, exact patch with closest-match hints, atomic multiPatch, undoLast,
  * syntax validation, and .gitignore-aware recursive grep — enforcing validateSafePath.
@@ -21,7 +21,7 @@ const MAX_UNDO_ENTRIES = 20;
 
 function getUndoDir() {
   const base = process.env.LOCALAPPDATA || os.tmpdir();
-  const dir = path.join(base, "ZalvryxHost", "undo");
+  const dir = path.join(base, "ZulvakoHost", "undo");
   fs.mkdirSync(dir, { recursive: true });
   return dir;
 }
@@ -965,14 +965,14 @@ export function findAndReplaceBatchFiles(params = {}) {
 }
 
 /**
- * Safely deletes a temporary directory inside os.tmpdir() whose basename starts with 'zalvryx_'.
- * Refuses os.tmpdir() root, paths outside os.tmpdir(), non-zalvryx_ prefixes, and symlinks escaping tmpdir.
+ * Safely deletes a temporary directory inside os.tmpdir() whose basename starts with 'zulvako_'.
+ * Refuses os.tmpdir() root, paths outside os.tmpdir(), non-zulvako_ prefixes, and symlinks escaping tmpdir.
  */
 export function removeTempDir(params = {}) {
   const raw = typeof params === "string" ? params : (params.path || params.dir || params.dir_path || "");
   const targetStr = String(raw || "").trim();
   if (!targetStr) {
-    return { ok: false, error: "Se requiere 'path' (directorio temporal zalvryx_* dentro de os.tmpdir())." };
+    return { ok: false, error: "Se requiere 'path' (directorio temporal zulvako_* dentro de os.tmpdir())." };
   }
   const tmpBase = path.resolve(os.tmpdir());
   const tmpReal = fs.existsSync(tmpBase) ? fs.realpathSync(tmpBase) : tmpBase;
@@ -988,11 +988,11 @@ export function removeTempDir(params = {}) {
       error: `removeTempDir bloqueado: la ruta '${resolved}' debe ser un subdirectorio dentro de os.tmpdir().`,
     };
   }
-  if (!baseName.toLowerCase().startsWith("zalvryx_")) {
+  if (!baseName.toLowerCase().startsWith("zulvako_")) {
     return {
       ok: false,
       code: "SECURITY_VIOLATION",
-      error: `removeTempDir bloqueado: el nombre del directorio '${baseName}' debe iniciar con 'zalvryx_'.`,
+      error: `removeTempDir bloqueado: el nombre del directorio '${baseName}' debe iniciar con 'zulvako_'.`,
     };
   }
   if (!fs.existsSync(resolved)) {

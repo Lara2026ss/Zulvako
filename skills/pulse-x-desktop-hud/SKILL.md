@@ -1,6 +1,6 @@
 ---
 name: pulse-x-desktop-hud
-description: "Windows semantic perception (desktop.understand UIA+OCR fusion, @1..@N refs, OCR boxes), fast desktop/game automation (desktop.*, pulse(), typeInstant, pastePrompt), and 3D Gemini Agent HUD control (5-way user toggle, 16 Blender 3D animated strips, 57 WAV sounds). Use when: inspecting or controlling Windows apps/games, toggling Pulse X HUD/sound, or maintaining services/pulse-x-service/. Do NOT use when: automating Chrome/Edge DOM (use browser-cdp-automation) or editing source files (use zalvryx-agent-ops)."
+description: "Windows semantic perception (desktop.understand UIA+OCR fusion, @1..@N refs, OCR boxes), fast desktop/game automation (desktop.*, pulse(), typeInstant, pastePrompt), and 3D Gemini Agent HUD control (5-way user toggle, 16 Blender 3D animated strips, 57 WAV sounds). Use when: inspecting or controlling Windows apps/games, toggling Pulse X HUD/sound, or maintaining services/pulse-x-service/. Do NOT use when: automating Chrome/Edge DOM (use browser-cdp-automation) or editing source files (use zulvako-agent-ops)."
 ---
 
 # Pulse X Desktop & 3D HUD (v9.9.3)
@@ -35,8 +35,8 @@ Additional perception tools:
 
 ## 5-Way User Toggle for Pulse X HUD & Audio
 
-Users have full persistent control stored in `%LOCALAPPDATA%\ZalvryxHost\pulse-config.json` (overridable via `ZALVRYX_PULSE_CONFIG_PATH`):
-1. **CLI:** `zalvryx-plus pulse on|off|toggle`, `pulse hud on|off`, `pulse sound on|off`, `pulse status --json`.
+Users have full persistent control stored in `%LOCALAPPDATA%\ZulvakoHost\pulse-config.json` (overridable via `ZULVAKO_PULSE_CONFIG_PATH`):
+1. **CLI:** `zulvako pulse on|off|toggle`, `pulse hud on|off`, `pulse sound on|off`, `pulse status --json`.
 2. **System Tray:** `Pulse X HUD ON/OFF`, `Sonido HUD ON/OFF`, `Auto-Start ON/OFF`.
 3. **Local Dashboard (`/ui`):** `POST /admin/pulse/toggle` (protected by `403` tunnel guard + CSRF token).
 4. **Global Hotkey:** `Ctrl+Alt+Shift+P` (registered via Win32 `RegisterHotKey` in `SkydiveHudWindow.Config.cs`).
@@ -52,6 +52,6 @@ Users have full persistent control stored in `%LOCALAPPDATA%\ZalvryxHost\pulse-c
 ## Guardrails & Verification
 
 - Keep `WS_EX_LAYERED`, `WS_EX_TOPMOST`, `WS_EX_NOACTIVATE`, `WDA_EXCLUDEFROMCAPTURE`, `Esc` kill-switch, and `0%` CPU when hidden/disabled.
-- Never add WPF or WebView2 to `ZalvryxPulseX.csproj`.
+- Never add WPF or WebView2 to `ZulvakoPulseX.csproj`.
 - Keep `SkydiveHudWindow.cs` under 700 lines; place config/rendering/layout/audio logic in dedicated `Overlay/` classes.
 - Never force-click through lost focus in `pastePrompt`; report `FOCUS_FAILED` or `unverified` honestly.

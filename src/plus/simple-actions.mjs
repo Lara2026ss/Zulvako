@@ -1,5 +1,5 @@
 /**
- * ZALVRYX PLUS v5.0.0 — SIMPLE & ADVANCED COMPOSITE ACTIONS
+ * ZULVAKO v5.0.0 — SIMPLE & ADVANCED COMPOSITE ACTIONS
  * High-level, ergonomic "quick_*" actions layered on top of Host Engine & Studio Kernel.
  */
 

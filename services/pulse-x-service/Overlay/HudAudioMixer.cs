@@ -3,7 +3,7 @@ using System.Collections.Generic;
 using System.Runtime.InteropServices;
 using System.Threading;
 
-namespace ZalvryxPulseX.Overlay;
+namespace ZulvakoPulseX.Overlay;
 
 /// <summary>
 /// Lightweight, zero-dependency polyphonic WinMM waveOut PCM mixer (22050 Hz, 16-bit, mono).
@@ -116,7 +116,7 @@ internal static class HudAudioMixer
             _thread = new Thread(AudioLoop)
             {
                 IsBackground = true,
-                Name = "ZalvryxHudAudioMixer",
+                Name = "ZulvakoHudAudioMixer",
                 Priority = ThreadPriority.AboveNormal,
             };
             _thread.Start();

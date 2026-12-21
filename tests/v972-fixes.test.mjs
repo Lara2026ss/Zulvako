@@ -44,13 +44,13 @@ test("v9.7.2: redactor preserves generic session object and redacts real secrets
     note: "Bearer eyJhbGciOiJIUzI1NiJ9.abcdef123456.xyz",
   });
   assert.deepEqual(out.session, { id: "abc", active: true, cwd: "." });
-  assert.equal(out.session_token, "[REDACTED_BY_ZALVRYX_SECURITY]");
-  assert.equal(out.session_secret, "[REDACTED_BY_ZALVRYX_SECURITY]");
+  assert.equal(out.session_token, "[REDACTED_BY_ZULVAKO_SECURITY]");
+  assert.equal(out.session_secret, "[REDACTED_BY_ZULVAKO_SECURITY]");
   assert.ok(!out.note.includes("eyJhbGciOi"));
 });
 
-test("v9.7.2: files.removeTempDir restricts strictly to os.tmpdir()/zalvryx_*", () => {
-  const tmpDir = fs.mkdtempSync(path.join(os.tmpdir(), "zalvryx_unit_"));
+test("v9.7.2: files.removeTempDir restricts strictly to os.tmpdir()/zulvako_*", () => {
+  const tmpDir = fs.mkdtempSync(path.join(os.tmpdir(), "zulvako_unit_"));
   fs.writeFileSync(path.join(tmpDir, "a.txt"), "ok", "utf8");
   const okRes = removeTempDir(tmpDir);
   assert.equal(okRes.ok, true);
@@ -77,7 +77,7 @@ test("v9.7.2: applyTailGrep returns exact N lines without trailing empty line", 
 });
 
 test("v9.7.2: files.readBatch supports start/end, patch dry_run returns diff, bootstrap exposes truncated", async () => {
-  const tmpDir = fs.mkdtempSync(path.join(os.tmpdir(), "zalvryx_files_"));
+  const tmpDir = fs.mkdtempSync(path.join(os.tmpdir(), "zulvako_files_"));
   try {
     const f = path.join(tmpDir, "sample.txt");
     fs.writeFileSync(f, "line1\nline2\nline3\nline4\nline5\n", "utf8");
@@ -101,7 +101,7 @@ test("v9.7.2: files.readBatch supports start/end, patch dry_run returns diff, bo
 });
 
 test("v9.7.2: docs.* (csv/pdf/xlsx/docx), jobs.logs post-completed & roblox.status via Code Mode", async () => {
-  const tmpDir = fs.mkdtempSync(path.join(os.tmpdir(), "zalvryx_docs_"));
+  const tmpDir = fs.mkdtempSync(path.join(os.tmpdir(), "zulvako_docs_"));
   const kernel = new PlusKernel();
   await kernel.init({ lazyRobloxBridge: true });
   try {
@@ -203,7 +203,7 @@ test("v9.7.2: media-downloader validates cookies_from_browser whitelist & bot-ch
 });
 
 test("v9.7.2: Streamable HTTP auto-persists state by Mcp-Session-Id and clears on DELETE /mcp", async () => {
-  const tmpVault = fs.mkdtempSync(path.join(os.tmpdir(), "zalvryx_v972_gw_"));
+  const tmpVault = fs.mkdtempSync(path.join(os.tmpdir(), "zulvako_v972_gw_"));
   const gw = new RemoteGateway({
     port: 0,
     vaultDir: tmpVault,

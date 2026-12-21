@@ -2,7 +2,7 @@
 
 import { execFileSync, spawn } from "node:child_process";
 import crypto from "node:crypto";
-import { ErrorCode, ZalvryxError } from "../contracts.mjs";
+import { ErrorCode, ZulvakoError } from "../contracts.mjs";
 import { assessCriticalShellCommand, buildSandboxedEnv, redactString, validateShellCommand } from "../security/index.mjs";
 
 const MAX_OUTPUT_CHARS = 65_536;
@@ -167,7 +167,7 @@ class PersistentShellSession {
 
   _ensureProcess() {
     if (this.destroyed) {
-      throw new ZalvryxError(ErrorCode.EXECUTION_ERROR, `La sesión PowerShell '${this.name}' está cerrada.`);
+      throw new ZulvakoError(ErrorCode.EXECUTION_ERROR, `La sesión PowerShell '${this.name}' está cerrada.`);
     }
     if (this.proc && this.proc.exitCode === null && !this.proc.killed) {
       return;
@@ -245,7 +245,7 @@ class PersistentShellSession {
 
       const proc = this.proc;
       if (!proc || !proc.stdin || proc.stdin.destroyed) {
-        reject(new ZalvryxError(ErrorCode.EXECUTION_ERROR, `No se pudo inicializar el proceso PowerShell '${this.name}'.`));
+        reject(new ZulvakoError(ErrorCode.EXECUTION_ERROR, `No se pudo inicializar el proceso PowerShell '${this.name}'.`));
         return;
       }
 
@@ -340,7 +340,7 @@ class PersistentShellSession {
         if (settled) return;
         settled = true;
         cleanup();
-        reject(new ZalvryxError(ErrorCode.EXECUTION_ERROR, `Sesión PowerShell '${this.name}' terminó inesperadamente (code=${code ?? -1}).`));
+        reject(new ZulvakoError(ErrorCode.EXECUTION_ERROR, `Sesión PowerShell '${this.name}' terminó inesperadamente (code=${code ?? -1}).`));
       };
 
       const onAbort = () => {
@@ -348,7 +348,7 @@ class PersistentShellSession {
         settled = true;
         cleanup();
         this.destroyNow();
-        reject(new ZalvryxError(ErrorCode.CANCELLED || ErrorCode.TIMEOUT, `Comando abortado en sesión '${this.name}'. Sesión reiniciada.`));
+        reject(new ZulvakoError(ErrorCode.CANCELLED || ErrorCode.TIMEOUT, `Comando abortado en sesión '${this.name}'. Sesión reiniciada.`));
       };
 
       const timer = setTimeout(() => {
@@ -356,7 +356,7 @@ class PersistentShellSession {
         settled = true;
         cleanup();
         this.destroyNow();
-        reject(new ZalvryxError(ErrorCode.TIMEOUT, `Comando excedió ${Math.round(timeoutMs / 1000)}s en sesión '${this.name}'. Proceso reiniciado.`));
+        reject(new ZulvakoError(ErrorCode.TIMEOUT, `Comando excedió ${Math.round(timeoutMs / 1000)}s en sesión '${this.name}'. Proceso reiniciado.`));
       }, timeoutMs);
       timer.unref?.();
 
@@ -488,7 +488,7 @@ export async function prewarmDefaultShellSession({ shell = "auto", cwd = null } 
 }
 
 export function scheduleShellPrewarm({ delayMs = 45, shell = "auto" } = {}) {
-  if (process.env.ZALVRYX_NO_SHELL_PREWARM === "1") return;
+  if (process.env.ZULVAKO_NO_SHELL_PREWARM === "1") return;
   const existing = sessions.get(DEFAULT_WARM_SESSION_NAME);
   if (existing && !existing.destroyed && existing.proc) return;
   if (prewarmTimer) return;

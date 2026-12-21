@@ -3,7 +3,7 @@
 import { execFile } from "node:child_process";
 import { promisify } from "node:util";
 import { z } from "zod";
-import { ErrorCode, RiskLevel, ZalvryxError } from "../contracts.mjs";
+import { ErrorCode, RiskLevel, ZulvakoError } from "../contracts.mjs";
 import { DomainDefinition } from "../engine.mjs";
 
 const execFileAsync = promisify(execFile);
@@ -60,7 +60,7 @@ export function createWindowControlDomain() {
         ${args.action === "focus" ? "[ZWin]::SetForegroundWindow($h) | Out-Null" : ""}
         Write-Output 'OK'
       `);
-      if (res === "INVALID") throw new ZalvryxError(ErrorCode.NOT_FOUND, `HWND ${args.hwnd} no corresponde a una ventana válida.`);
+      if (res === "INVALID") throw new ZulvakoError(ErrorCode.NOT_FOUND, `HWND ${args.hwnd} no corresponde a una ventana válida.`);
       return { hwnd: args.hwnd, action: args.action, ok: true };
     },
   });
@@ -84,7 +84,7 @@ export function createWindowControlDomain() {
         $ok = [ZWinMove]::MoveWindow($h, ${args.x}, ${args.y}, ${args.width}, ${args.height}, $true)
         Write-Output $ok
       `);
-      if (res === "INVALID") throw new ZalvryxError(ErrorCode.NOT_FOUND, `HWND ${args.hwnd} no válido.`);
+      if (res === "INVALID") throw new ZulvakoError(ErrorCode.NOT_FOUND, `HWND ${args.hwnd} no válido.`);
       return { moved: res.toLowerCase() === "true", hwnd: args.hwnd };
     },
   });

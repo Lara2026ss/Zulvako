@@ -1,7 +1,7 @@
 /** Domain 11: Security — AGY Approval Modes, Command Rules, DPAPI Vault, Quarantine & SHA-256 Audit Verification. */
 
 import { z } from "zod";
-import { ErrorCode, RiskLevel, ZalvryxError } from "../contracts.mjs";
+import { ErrorCode, RiskLevel, ZulvakoError } from "../contracts.mjs";
 import { DomainDefinition } from "../engine.mjs";
 import { FORBIDDEN_SPOOF_KEYS } from "../security/index.mjs";
 
@@ -58,11 +58,11 @@ export function createSecurityDomain() {
         return engine.policyManager.status();
       }
       const pat = args.pattern.trim();
-      if (!pat) throw new ZalvryxError(ErrorCode.INVALID_ARGUMENT, "Debes proporcionar 'pattern' para esta acción.");
+      if (!pat) throw new ZulvakoError(ErrorCode.INVALID_ARGUMENT, "Debes proporcionar 'pattern' para esta acción.");
       try {
         new RegExp(pat);
       } catch (err) {
-        throw new ZalvryxError(ErrorCode.INVALID_ARGUMENT, `Expresión regular inválida: ${err.message}`);
+        throw new ZulvakoError(ErrorCode.INVALID_ARGUMENT, `Expresión regular inválida: ${err.message}`);
       }
       const cur = engine.policyManager.loadPolicy();
       const allows = [...cur.allow_patterns];
@@ -100,7 +100,7 @@ export function createSecurityDomain() {
       try {
         return engine.vault.storeSecret(args.name, args.secret_value);
       } catch (err) {
-        throw new ZalvryxError(ErrorCode.SECURITY_VIOLATION, err.message);
+        throw new ZulvakoError(ErrorCode.SECURITY_VIOLATION, err.message);
       }
     },
   });

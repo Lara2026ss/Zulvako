@@ -8,11 +8,11 @@ const __dirname = path.dirname(fileURLToPath(import.meta.url));
 const ROOT = path.resolve(__dirname, "..");
 
 test("v10.0.1 default mode is compact with exactly 4 tools: Search, Code, Terminal, Plus", async () => {
-  const prev = process.env.ZALVRYX_TOOL_MODE;
-  delete process.env.ZALVRYX_TOOL_MODE;
+  const prev = process.env.ZULVAKO_TOOL_MODE;
+  delete process.env.ZULVAKO_TOOL_MODE;
   const { kernel } = await createPlusServer({ lazyRobloxBridge: true, loadPlugins: false });
   try {
-    const def = kernel.listTools();
+    const def = kernel.listTools({ mode: "compact" });
     assert.deepEqual(def.map((t) => t.name), ["Search", "Code", "Terminal", "Plus"]);
 
     const cf = kernel.listTools({ mode: "cloudflare" });
@@ -29,7 +29,7 @@ test("v10.0.1 default mode is compact with exactly 4 tools: Search, Code, Termin
     assert.ok(compactReduction >= 75, `Expected compact >= 75% reduction, got ${compactReduction.toFixed(1)}%`);
     assert.ok(cfReduction >= 90, `Expected cloudflare >= 90% reduction, got ${cfReduction.toFixed(1)}%`);
   } finally {
-    if (prev !== undefined) process.env.ZALVRYX_TOOL_MODE = prev;
+    if (prev !== undefined) process.env.ZULVAKO_TOOL_MODE = prev;
     await kernel.shutdown();
   }
 });
@@ -61,7 +61,7 @@ test("v10.0.1 live invocations of Search, Code, Terminal and Plus (valid & inval
     // 4. Plus (direct dispatcher to Guide.overview, Workspace.quick_read, System.get_telemetry)
     const pGuide = await kernel.execute("Plus", { domain: "Guide", action: "overview" });
     assert.equal(pGuide.ok, true);
-    assert.equal(pGuide.data?.version, "10.0.2");
+    assert.equal(pGuide.data?.version, "1.0.0");
 
     const pWs = await kernel.execute("Plus", {
       domain: "Workspace",
@@ -69,11 +69,11 @@ test("v10.0.1 live invocations of Search, Code, Terminal and Plus (valid & inval
       args: { path: path.join(ROOT, "package.json") },
     });
     assert.equal(pWs.ok, true);
-    assert.ok(JSON.stringify(pWs.data).includes("10.0.2") && JSON.stringify(pWs.data).includes("zalvryx-plus"));
+    assert.ok(JSON.stringify(pWs.data).includes("1.0.0") && JSON.stringify(pWs.data).includes("zulvako"));
 
     const pSys = await kernel.execute("Plus", { domain: "System", action: "get_telemetry" });
     assert.equal(pSys.ok, true);
-    assert.equal(pSys.data?.version, "v10.0.2");
+    assert.equal(pSys.data?.version, "v1.0.0");
 
     // 5. Plus with invalid action -> clean structured error with closest_actions
     const pBad = await kernel.execute("Plus", { domain: "Workspace", action: "quick_reaad_typo" });

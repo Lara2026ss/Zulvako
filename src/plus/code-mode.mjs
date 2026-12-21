@@ -1,5 +1,5 @@
 /**
- * ZALVRYX PLUS v7.0 — CLOUDFLARE CODE MODE ENGINE (HARDENED REALM)
+ * ZULVAKO v7.0 — CLOUDFLARE CODE MODE ENGINE (HARDENED REALM)
  * - True Realm Barrier: host objects, Promises, and Errors NEVER cross into `node:vm`
  *   (all values cross as primitive JSON strings parsed by VM-intrinsic JSON.parse;
  *   async promises & Errors are constructed inside the VM realm).
@@ -61,10 +61,10 @@ import { createImageCollector } from "./code-mode/image-extractor.mjs";
 import { VM_PREFIX, VM_SUFFIX } from "./code-mode/sdk-facades.mjs";
 
 const DELIVER_VM_SCRIPT = new vm.Script("try { __z_fn(__z_arg); } finally { __z_fn = undefined; __z_arg = undefined; }", {
-  filename: "zalvryx-deliver.mjs",
+  filename: "zulvako-deliver.mjs",
 });
 const INVOKE_VM_SCRIPT = new vm.Script("try { __z_runner(); } finally { __z_runner = undefined; }", {
-  filename: "zalvryx-invoke.mjs",
+  filename: "zulvako-invoke.mjs",
 });
 const PREFIX_LINE_COUNT = VM_PREFIX.split("\n").length - 1;
 const MAX_COMPILED_SCRIPTS = 64;
@@ -78,7 +78,7 @@ function getOrCompileFactoryScript(code) {
     return { script: cached, cached: true };
   }
   const compiled = new vm.Script(`${VM_PREFIX}${code}${VM_SUFFIX}`, {
-    filename: "zalvryx-code-mode.mjs",
+    filename: "zulvako-code-mode.mjs",
   });
   if (code.length <= 16_384) {
     if (COMPILED_SCRIPT_CACHE.size >= MAX_COMPILED_SCRIPTS) {
@@ -144,7 +144,7 @@ export async function runCodeMode(plusKernel, params = {}, ctx = {}) {
 
   // Isolated VM Context with codeGeneration disabled (blocks eval / new Function inside VM)
   const context = vm.createContext(Object.create(null), {
-    name: "ZalvryxCodeModeRealm",
+    name: "ZulvakoCodeModeRealm",
     codeGeneration: { strings: false, wasm: false },
   });
 
@@ -215,7 +215,7 @@ export async function runCodeMode(plusKernel, params = {}, ctx = {}) {
     }
 
     const execPromise = (async () => {
-      if (kind === "zalvryx" || kind === "plugin") {
+      if (kind === "zulvako" || kind === "plugin") {
         const domainName = String(arg1 || "");
         const actionName = String(arg2 || "");
         const spec = plusKernel.domains.get(domainName);
@@ -237,7 +237,7 @@ export async function runCodeMode(plusKernel, params = {}, ctx = {}) {
           });
         }
         const argStr = JSON.stringify(parsedArgs || {});
-        const subHud = detectHudForSubAction({ kind: "zalvryx", domain: domainName, action: actionName, args: parsedArgs, isRemote: Boolean(execCtx?.isRemote) });
+        const subHud = detectHudForSubAction({ kind: "zulvako", domain: domainName, action: actionName, args: parsedArgs, isRemote: Boolean(execCtx?.isRemote) });
         notifyHudStateBestEffort("thinking", subHud.label, {
           isRemote: Boolean(execCtx?.isRemote),
           source: execCtx?.source || "",

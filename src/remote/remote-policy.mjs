@@ -1,6 +1,6 @@
 /**
- * ZALVRYX PLUS — REMOTE POLICY, ANTI-BYPASS & TUNNEL GUARD
- * Enforces ZALVRYX_REMOTE_POLICY (readonly | balanced | full), blocks tunneled access to /ui & /admin/*,
+ * ZULVAKO — REMOTE POLICY, ANTI-BYPASS & TUNNEL GUARD
+ * Enforces ZULVAKO_REMOTE_POLICY (readonly | balanced | full), blocks tunneled access to /ui & /admin/*,
  * and gates paste_prompt against open terminals or critical shell commands.
  */
 
@@ -14,7 +14,7 @@ export const RemotePolicy = Object.freeze({
 });
 
 export function getRemotePolicy(override = null) {
-  const raw = String(override || process.env.ZALVRYX_REMOTE_POLICY || RemotePolicy.BALANCED)
+  const raw = String(override || process.env.ZULVAKO_REMOTE_POLICY || RemotePolicy.BALANCED)
     .trim()
     .toLowerCase();
   if (raw === RemotePolicy.READONLY) return RemotePolicy.READONLY;
@@ -59,6 +59,43 @@ export function isTunneledRequest(req) {
 
 const TERMINAL_TARGET_RE = /\b(cmd|powershell|pwsh|windowsterminal|conhost|mintty|wt|bash|git-bash|terminal)\b/i;
 
+const BLENDER_PY_DANGEROUS_PATTERNS = [
+  { re: /\bos\s*\.\s*(system|popen|spawn[a-z]*|exec[a-z]*|remove|unlink|rmdir)\s*\(/i, reason: "os shell/destructive call in Blender Python" },
+  { re: /\bsubprocess\s*\.\s*(run|Popen|call|check_output|check_call)\b/i, reason: "subprocess execution in Blender Python" },
+  { re: /\bshutil\s*\.\s*rmtree\b/i, reason: "shutil.rmtree in Blender Python" },
+  { re: /\b(socket|urllib\.request|http\.client|requests|ftplib|smtplib)\b/i, reason: "network egress module in Blender Python" },
+  { re: /\b(__import__|ctypes|winreg)\b/i, reason: "dynamic import / native OS API in Blender Python" },
+];
+
+export function assessBlenderPythonSafety(code = "") {
+  const text = String(code || "");
+  for (const { re, reason } of BLENDER_PY_DANGEROUS_PATTERNS) {
+    if (re.test(text)) {
+      return { safe: false, reason };
+    }
+  }
+  return { safe: true, reason: null };
+}
+
+const BLENDER_READONLY_ACTIONS = new Set([
+  "status",
+  "Blender.status",
+  "get_scene_info",
+  "Blender.get_scene_info",
+  "inspect_object",
+  "Blender.inspect_object",
+  "capture_viewport_screenshot",
+  "Blender.capture_viewport_screenshot",
+  "inspect",
+  "preview",
+  "BlenderHD.plan",
+  "BlenderHD.audit_quality",
+  "BlenderHD.measure_assembly",
+  "plan",
+  "audit_quality",
+  "measure_assembly",
+]);
+
 export function isTerminalPasteTarget(params = {}) {
   const win = String(params.window_title || params.window || params.process || params.app || "");
   if (TERMINAL_TARGET_RE.test(win)) return true;
@@ -85,7 +122,7 @@ export function extractPastePromptText(params = {}) {
 }
 
 /**
- * Evaluates whether a remote MCP action is permitted under the active ZALVRYX_REMOTE_POLICY.
+ * Evaluates whether a remote MCP action is permitted under the active ZULVAKO_REMOTE_POLICY.
  * Returns { allowed: true } or { allowed: false, code, message, requires_user_confirmation? }.
  */
 export function evaluateRemotePolicy({ domain, action, risk, params = {}, remotePolicy = null, isPaused = false }) {
@@ -111,7 +148,7 @@ export function evaluateRemotePolicy({ domain, action, risk, params = {}, remote
   }
 
   if (policy === RemotePolicy.READONLY) {
-    if (risk === RiskLevel.READ) {
+    if (risk === RiskLevel.READ || (dom === "Blender" && BLENDER_READONLY_ACTIONS.has(act))) {
       return { allowed: true, policy };
     }
     return {
@@ -119,6 +156,28 @@ export function evaluateRemotePolicy({ domain, action, risk, params = {}, remote
       code: "REMOTE_READONLY_BLOCKED",
       message: `Política remota 'readonly' bloquea la operación '${dom}.${act}' (${risk}).`,
     };
+  }
+
+  // BALANCED policy — Blender Python host-escape guard (Rule 13: Blender MCP executes arbitrary Python)
+  if (dom === "Blender") {
+    const lowAct = act.toLowerCase();
+    if (
+      lowAct === "execute_python" ||
+      lowAct === "blender.execute_python" ||
+      lowAct === "apply_geometry_nodes" ||
+      lowAct === "blender.apply_geometry_nodes"
+    ) {
+      const pyCode = String(params.code || params.builderCode || "");
+      const check = assessBlenderPythonSafety(pyCode);
+      if (!check.safe) {
+        return {
+          allowed: false,
+          code: "CRITICAL_RISK_BLENDER_PYTHON_BLOCKED",
+          requires_user_confirmation: true,
+          message: `Código Python en Blender bloqueado bajo política remota 'balanced': ${check.reason}. Usa solo bpy/bmesh/mathutils o aprueba localmente.`,
+        };
+      }
+    }
   }
 
   // BALANCED policy

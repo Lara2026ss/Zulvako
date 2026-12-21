@@ -1,5 +1,5 @@
 /**
- * ZALVRYX ROBLOX STUDIO MCP v2.0 — HTTP LONG-POLL BRIDGE (BARREL)
+ * ZULVAKO ROBLOX STUDIO MCP v2.0 — HTTP LONG-POLL BRIDGE (BARREL)
  * Preserves public StudioBridge API while delegating HTTP, sessions, and queues to ./studio/*.
  */
 import http from "node:http";
@@ -66,7 +66,7 @@ export class StudioBridge {
       });
       if (!res.ok) return false;
       const data = await res.json();
-      return data?.ok === true && data?.service === "zalvryx-roblox-studio-mcp";
+      return data?.ok === true && data?.service === "zulvako-roblox-studio-mcp";
     } catch {
       return false;
     }
@@ -84,15 +84,15 @@ export class StudioBridge {
 
       const onListenError = (err) => {
         if (err.code === "EADDRINUSE") {
-          this._probeExistingHub().then((isZalvryxHub) => {
-            if (isZalvryxHub) {
+          this._probeExistingHub().then((isZulvakoHub) => {
+            if (isZulvakoHub) {
               this.mode = "proxy";
-              logger.info(`Port ${this.port} already hosted by Zalvryx Hub — entering Proxy Mode.`);
+              logger.info(`Port ${this.port} already hosted by Zulvako Hub — entering Proxy Mode.`);
               resolve({ mode: "proxy", host: this.host, port: this.port });
             } else {
               reject(
                 new Error(
-                  `Port ${this.port} is already in use by another non-Zalvryx process. Set ROBLOX_BRIDGE_PORT to a free port.`
+                  `Port ${this.port} is already in use by another non-Zulvako process. Set ROBLOX_BRIDGE_PORT to a free port.`
                 )
               );
             }
@@ -284,7 +284,7 @@ export class StudioBridge {
         () => dispatchLocal(this, { ...payload, signal: options.signal })
       );
       if (proxyRes?.errorCode === "NO_STUDIO_SESSION" && this.native?.enabled) {
-        return this.native.dispatchZalvryxHandler(domain, operation, args, {
+        return this.native.dispatchZulvakoHandler(domain, operation, args, {
           sessionId: payload.sessionId,
           datamodelType: payload.datamodelType,
           timeoutMs,

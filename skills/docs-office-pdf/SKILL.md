@@ -1,6 +1,6 @@
 ---
 name: docs-office-pdf
-description: "Creation, reading, and auditing of Word (.docx), Excel (.xlsx), PDF (.pdf), and CSV files via Zalvryx Plus docs.* actions with clean human styling. Use when: generating or parsing Office/PDF/CSV documents, tables, or reports. Do NOT use when: editing source code files (use zalvryx-agent-ops) or rendering 3D/video media (use blender-hd-mastery or video-director-studio)."
+description: "Creation, reading, and auditing of Word (.docx), Excel (.xlsx), PDF (.pdf), and CSV files via Zulvako docs.* actions with clean human styling. Use when: generating or parsing Office/PDF/CSV documents, tables, or reports. Do NOT use when: editing source code files (use zulvako-agent-ops) or rendering 3D/video media (use blender-hd-mastery or video-director-studio)."
 ---
 
 # Docs Office & PDF

@@ -15,7 +15,7 @@ const __testsDir = path.dirname(fileURLToPath(import.meta.url));
 const ROOT_DIR = path.resolve(__testsDir, "..");
 
 function makeTempPluginsDir() {
-  const dir = fs.mkdtempSync(path.join(os.tmpdir(), "zalvryx_plugins_test_"));
+  const dir = fs.mkdtempSync(path.join(os.tmpdir(), "zulvako_plugins_test_"));
 
   // 1. Valid plugin with required param & secret-bearing output to test redaction
   fs.writeFileSync(
@@ -111,7 +111,7 @@ test("Plugins: carga ESM tolerante a fallos, bloqueo de core-override, .d.ts, pr
 
     // Execute plugin action via Code Mode `execute` + verify secret redaction
     const execRes = await kernel.execute("execute", {
-      code: `const r = await zalvryx.DemoPlugin.greet({ name: "Ada", excited: true }); return r;`,
+      code: `const r = await zulvako.DemoPlugin.greet({ name: "Ada", excited: true }); return r;`,
     });
     assert.equal(execRes.ok, true);
     assert.equal(execRes.data.result.ok, true);
@@ -124,7 +124,7 @@ test("Plugins: carga ESM tolerante a fallos, bloqueo de core-override, .d.ts, pr
 
     // Pre-validation in Code Mode rejects missing required param with .d.ts signature
     const missingArgRes = await kernel.execute("execute", {
-      code: `return await zalvryx.DemoPlugin.greet({});`,
+      code: `return await zulvako.DemoPlugin.greet({});`,
     });
     assert.equal(missingArgRes.ok, true);
     assert.equal(missingArgRes.data.result.ok, false);
@@ -147,7 +147,7 @@ test("Plugins: carga ESM tolerante a fallos, bloqueo de core-override, .d.ts, pr
   }
 });
 
-test("Plugins + Guide: MCP Resource zalvryx://plugins/loaded y retiro de guías heredadas", async () => {
+test("Plugins + Guide: MCP Resource zulvako://plugins/loaded y retiro de guías heredadas", async () => {
   // Confirm legacy guide files are retired
   assert.equal(fs.existsSync(path.join(ROOT_DIR, "host", "src", "domains", "guide.mjs")), false);
   assert.equal(fs.existsSync(path.join(ROOT_DIR, "studio", "src", "domains", "guide-domain.mjs")), false);
@@ -160,13 +160,13 @@ test("Plugins + Guide: MCP Resource zalvryx://plugins/loaded y retiro de guías 
     const readHandler = server._requestHandlers.get(ReadResourceRequestSchema.shape.method.value);
     const listRes = await listHandler({ method: "resources/list", params: {} });
     assert.ok(
-      listRes.resources.some((r) => r.uri === "zalvryx://plugins/loaded"),
-      "zalvryx://plugins/loaded debe aparecer en resources/list"
+      listRes.resources.some((r) => r.uri === "zulvako://plugins/loaded"),
+      "zulvako://plugins/loaded debe aparecer en resources/list"
     );
 
     const readRes = await readHandler({
       method: "resources/read",
-      params: { uri: "zalvryx://plugins/loaded" },
+      params: { uri: "zulvako://plugins/loaded" },
     });
     const payload = JSON.parse(readRes.contents[0].text);
     assert.equal(payload.loaded_count, 1);
@@ -297,7 +297,7 @@ test("Barrels Bloque 1: services, studio-bridge y tiktok-pipeline preservan cat�
     Object.keys(registered[0].operations).sort(),
     ["build_tiktok_short", "generate_expressive_dialogue", "generate_tts"]
   );
-  const tmpBadJson = path.join(os.tmpdir(), `zalvryx_bad_manifest_${Date.now()}.json`);
+  const tmpBadJson = path.join(os.tmpdir(), `zulvako_bad_manifest_${Date.now()}.json`);
   fs.writeFileSync(tmpBadJson, "{ bad json", "utf8");
   try {
     const res = await registered[0].operations.build_tiktok_short.local({

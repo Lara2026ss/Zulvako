@@ -1,6 +1,6 @@
 /**
- * ZALVRYX PLUS — USER ESM PLUGIN LOADER
- * Loads user-defined `.mjs` plugins from `ZALVRYX_PLUGINS_DIR` or `~/.zalvryx/plugins`.
+ * ZULVAKO — USER ESM PLUGIN LOADER
+ * Loads user-defined `.mjs` plugins from `ZULVAKO_PLUGINS_DIR` or `~/.zulvako/plugins`.
  * - Fault-tolerant: malformed/throwing plugins are isolated in `failed[]` without crashing startup.
  * - Security: blocks overwriting core domains, maps action risk levels into `_runWithSecurity`,
  *   and validates plugin contract strictly.
@@ -29,8 +29,8 @@ const ACTION_NAME_RE = /^[a-zA-Z0-9_.-]{1,64}$/;
 
 export function getPluginsDir(customDir = null) {
   if (customDir) return path.resolve(customDir);
-  if (process.env.ZALVRYX_PLUGINS_DIR) return path.resolve(process.env.ZALVRYX_PLUGINS_DIR);
-  return path.join(os.homedir(), ".zalvryx", "plugins");
+  if (process.env.ZULVAKO_PLUGINS_DIR) return path.resolve(process.env.ZULVAKO_PLUGINS_DIR);
+  return path.join(os.homedir(), ".zulvako", "plugins");
 }
 
 export function mapPluginRisk(rawRisk) {

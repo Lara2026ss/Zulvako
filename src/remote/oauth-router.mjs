@@ -1,5 +1,5 @@
 /**
- * ZALVRYX PLUS — OAUTH 2.1 HTTP ROUTER (RFC 9728, RFC 8414, RFC 7591, RFC 8707, PKCE S256)
+ * ZULVAKO — OAUTH 2.1 HTTP ROUTER (RFC 9728, RFC 8414, RFC 7591, RFC 8707, PKCE S256)
  */
 
 import { sha256Hex, verifyPkceS256 } from "./oauth-store.mjs";
@@ -111,7 +111,7 @@ function renderAuthorizeHtml({ clientName, scope, csrf, hiddenFields, error = ""
 <head>
   <meta charset="utf-8" />
   <meta name="viewport" content="width=device-width, initial-scale=1" />
-  <title>Zalvryx Plus — Autorizar Conector</title>
+  <title>Zulvako — Autorizar Conector</title>
   <style>
     body { font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", sans-serif; background: #0f172a; color: #f8fafc; display: flex; align-items: center; justify-content: center; min-height: 100vh; margin: 0; padding: 16px; }
     .card { background: #1e293b; border: 1px solid #334155; border-radius: 14px; padding: 24px; max-width: 400px; width: 100%; box-shadow: 0 20px 40px rgba(0,0,0,.4); }
@@ -125,7 +125,7 @@ function renderAuthorizeHtml({ clientName, scope, csrf, hiddenFields, error = ""
 </head>
 <body>
   <div class="card">
-    <h1>Autorizar Zalvryx Plus</h1>
+    <h1>Autorizar Zulvako</h1>
     <p><strong>${escapeHtml(clientName)}</strong> solicita acceso remoto (<code>${escapeHtml(scope)}</code>). Ingresa el PIN de 6 dígitos mostrado en tu PC.</p>
     ${error ? `<div class="err">${escapeHtml(error)}</div>` : ""}
     <form method="POST" action="/authorize">
@@ -157,7 +157,7 @@ export function createOAuthRouter({ store, getPublicBaseUrl, onPinIssued = null,
         authorization_servers: [baseUrl],
         bearer_methods_supported: ["header"],
         scopes_supported: ["mcp:tools", "mcp:resources"],
-        resource_name: "Zalvryx Plus Remote MCP",
+        resource_name: "Zulvako Remote MCP",
       });
     }
 

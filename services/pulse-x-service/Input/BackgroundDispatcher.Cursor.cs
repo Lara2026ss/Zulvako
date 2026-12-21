@@ -2,10 +2,10 @@ using System;
 using System.Runtime.InteropServices;
 using System.Text.Json.Nodes;
 using System.Threading;
-using ZalvryxPulseX.Native;
-using ZalvryxPulseX.Uia;
+using ZulvakoPulseX.Native;
+using ZulvakoPulseX.Uia;
 
-namespace ZalvryxPulseX.Input;
+namespace ZulvakoPulseX.Input;
 
 internal static partial class BackgroundDispatcher
 {
@@ -121,9 +121,15 @@ internal static partial class BackgroundDispatcher
             ok = true,
             x = cur.X,
             y = cur.Y,
+            screen_x = cur.X,
+            screen_y = cur.Y,
             nx,
             ny,
             space = effSpace,
+            origin_x = spaceX,
+            origin_y = spaceY,
+            scale_x = 1.0,
+            scale_y = 1.0,
             space_rect = new { x = spaceX, y = spaceY, w = spaceW, h = spaceH },
             window_rel_x = winRelX,
             window_rel_y = winRelY,

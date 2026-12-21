@@ -6,7 +6,7 @@ import net from "node:net";
 import os from "node:os";
 import path from "node:path";
 import AdmZip from "adm-zip";
-import { ErrorCode, ZalvryxError } from "../contracts.mjs";
+import { ErrorCode, ZulvakoError } from "../contracts.mjs";
 import { redactString } from "./redactor.mjs";
 
 const PROTECTED_WINDOWS_PREFIXES = [
@@ -25,13 +25,13 @@ const PROTECTED_FILE_SEGMENTS = [
   "login data",
   "local state",
   "cookies",
-  "zalvryxhost\\security",
-  "zalvryxhost\\vault",
-  "zalvryxhost\\logs",
+  "zulvakohost\\security",
+  "zulvakohost\\vault",
+  "zulvakohost\\logs",
 ];
 
 const CATASTROPHIC_SHELL_RULES = [
-  ["zalvryx_internal_tamper", /(?:active_human_challenges\.json|approval_policy\.json|master_key\.dpapi|secrets_store\.json)/i],
+  ["zulvako_internal_tamper", /(?:active_human_challenges\.json|approval_policy\.json|master_key\.dpapi|secrets_store\.json)/i],
 ];
 
 const CRITICAL_SHELL_RULES = [
@@ -215,11 +215,11 @@ function expandTilde(p) {
 export function validateSafePath(rawPath, { allowHostsFile = false, mustExist = false, baseDir = null } = {}) {
   const text = String(rawPath ?? "").trim();
   if (!text || text.includes("\0")) {
-    throw new ZalvryxError(ErrorCode.INVALID_ARGUMENT, "Ruta vacía o con bytes nulos no permitidos.");
+    throw new ZulvakoError(ErrorCode.INVALID_ARGUMENT, "Ruta vacía o con bytes nulos no permitidos.");
   }
 
   if (text.startsWith("\\\\") && !text.startsWith("\\\\?\\")) {
-    throw new ZalvryxError(
+    throw new ZulvakoError(
       ErrorCode.SECURITY_VIOLATION,
       "[SECURITY_VIOLATION] Rutas UNC de red remota bloqueadas por seguridad."
     );
@@ -234,7 +234,7 @@ export function validateSafePath(rawPath, { allowHostsFile = false, mustExist = 
     const baseResolved = path.resolve(baseDir);
     const rel = path.relative(baseResolved, resolved);
     if (rel.startsWith("..") || path.isAbsolute(rel)) {
-      throw new ZalvryxError(
+      throw new ZulvakoError(
         ErrorCode.SECURITY_VIOLATION,
         `[SECURITY_VIOLATION] Path Traversal bloqueado fuera del directorio base: '${resolved}'.`
       );
@@ -244,7 +244,7 @@ export function validateSafePath(rawPath, { allowHostsFile = false, mustExist = 
   const low = resolved.toLowerCase();
   const hostsPath = "c:\\windows\\system32\\drivers\\etc\\hosts";
   if (low === hostsPath && !allowHostsFile) {
-    throw new ZalvryxError(
+    throw new ZulvakoError(
       ErrorCode.SECURITY_VIOLATION,
       "[SECURITY_VIOLATION] El archivo hosts solo puede gestionarse desde el dominio 'Hosts' con verificación humana."
     );
@@ -252,7 +252,7 @@ export function validateSafePath(rawPath, { allowHostsFile = false, mustExist = 
 
   for (const prefix of PROTECTED_WINDOWS_PREFIXES) {
     if (low.startsWith(prefix)) {
-      throw new ZalvryxError(
+      throw new ZulvakoError(
         ErrorCode.SECURITY_VIOLATION,
         `[SECURITY_VIOLATION] Ruta protegida del sistema operativo bloqueada: '${resolved}'.`
       );
@@ -261,7 +261,7 @@ export function validateSafePath(rawPath, { allowHostsFile = false, mustExist = 
 
   for (const seg of PROTECTED_FILE_SEGMENTS) {
     if (low.includes(seg) && !low.includes("orbitprofile")) {
-      throw new ZalvryxError(
+      throw new ZulvakoError(
         ErrorCode.SECURITY_VIOLATION,
         "[SECURITY_VIOLATION] Acceso bloqueado a almacén de claves, SSH, cookies o configuración interna de seguridad."
       );
@@ -269,7 +269,7 @@ export function validateSafePath(rawPath, { allowHostsFile = false, mustExist = 
   }
 
   if (mustExist && !fs.existsSync(resolved)) {
-    throw new ZalvryxError(ErrorCode.NOT_FOUND, `No existe la ruta especificada: '${resolved}'.`);
+    throw new ZulvakoError(ErrorCode.NOT_FOUND, `No existe la ruta especificada: '${resolved}'.`);
   }
 
   return resolved;
@@ -284,12 +284,12 @@ export function validateZipNoSlip(zipPath, destDir) {
   for (const entry of entries) {
     const name = entry.entryName;
     if (name.includes("\0")) {
-      throw new ZalvryxError(ErrorCode.SECURITY_VIOLATION, "[SECURITY_VIOLATION] Entrada ZIP con byte nulo.");
+      throw new ZulvakoError(ErrorCode.SECURITY_VIOLATION, "[SECURITY_VIOLATION] Entrada ZIP con byte nulo.");
     }
     const norm = name.replace(/\//g, "\\");
     const parts = norm.split("\\").filter(Boolean);
     if (parts.includes("..") || norm.startsWith("\\") || norm.includes(":")) {
-      throw new ZalvryxError(
+      throw new ZulvakoError(
         ErrorCode.SECURITY_VIOLATION,
         `[SECURITY_VIOLATION] Zip-Slip detectado y bloqueado antes de extraer: '${name}'.`
       );
@@ -297,7 +297,7 @@ export function validateZipNoSlip(zipPath, destDir) {
     const target = path.resolve(destResolved, name);
     const rel = path.relative(destResolved, target);
     if (rel.startsWith("..") || path.isAbsolute(rel)) {
-      throw new ZalvryxError(
+      throw new ZulvakoError(
         ErrorCode.SECURITY_VIOLATION,
         `[SECURITY_VIOLATION] Zip-Slip fuera de destino bloqueado: '${name}'.`
       );
@@ -310,18 +310,18 @@ export function validateZipNoSlip(zipPath, destDir) {
 export function validateShellCommand(command, shellKind = "powershell") {
   const cmd = String(command ?? "").trim();
   if (!cmd) {
-    throw new ZalvryxError(ErrorCode.INVALID_ARGUMENT, "El comando no puede estar vacío.");
+    throw new ZulvakoError(ErrorCode.INVALID_ARGUMENT, "El comando no puede estar vacío.");
   }
   if (cmd.includes("\0")) {
-    throw new ZalvryxError(ErrorCode.SECURITY_VIOLATION, "[SECURITY_VIOLATION] Bytes nulos detectados en comando.");
+    throw new ZulvakoError(ErrorCode.SECURITY_VIOLATION, "[SECURITY_VIOLATION] Bytes nulos detectados en comando.");
   }
   if (cmd.length > 8192) {
-    throw new ZalvryxError(ErrorCode.INVALID_ARGUMENT, "El comando supera la longitud máxima permitida (8192 chars).");
+    throw new ZulvakoError(ErrorCode.INVALID_ARGUMENT, "El comando supera la longitud máxima permitida (8192 chars).");
   }
 
   for (const [label, pattern] of CATASTROPHIC_SHELL_RULES) {
     if (pattern.test(cmd)) {
-      throw new ZalvryxError(
+      throw new ZulvakoError(
         ErrorCode.SECURITY_VIOLATION,
         `[SECURITY_VIOLATION] Comando catastrófico bloqueado permanentemente (${label}).`
       );
@@ -329,7 +329,7 @@ export function validateShellCommand(command, shellKind = "powershell") {
   }
 
   if (shellKind.toLowerCase() === "cmd" && (cmd.includes("\r") || cmd.includes("\n"))) {
-    throw new ZalvryxError(
+    throw new ZulvakoError(
       ErrorCode.SECURITY_VIOLATION,
       "[SECURITY_VIOLATION] Inyección multilínea en CMD bloqueada."
     );
@@ -366,26 +366,26 @@ export function isPrivateOrReservedIp(ipStr) {
 export async function validateOutboundUrl(rawUrl, { allowLoopback = false } = {}) {
   const urlStr = String(rawUrl ?? "").trim();
   if (!urlStr) {
-    throw new ZalvryxError(ErrorCode.INVALID_ARGUMENT, "URL requerida.");
+    throw new ZulvakoError(ErrorCode.INVALID_ARGUMENT, "URL requerida.");
   }
 
   let parsed;
   try {
     parsed = new URL(urlStr);
   } catch {
-    throw new ZalvryxError(ErrorCode.INVALID_ARGUMENT, `URL inválida: '${redactString(urlStr)}'.`);
+    throw new ZulvakoError(ErrorCode.INVALID_ARGUMENT, `URL inválida: '${redactString(urlStr)}'.`);
   }
 
   const scheme = parsed.protocol.replace(/:$/, "").toLowerCase();
   if (scheme !== "http" && scheme !== "https") {
-    throw new ZalvryxError(
+    throw new ZulvakoError(
       ErrorCode.SECURITY_VIOLATION,
       `[SECURITY_VIOLATION] Esquema '${scheme}:' bloqueado. Solo se permite http/https.`
     );
   }
 
   if (parsed.username || parsed.password) {
-    throw new ZalvryxError(
+    throw new ZulvakoError(
       ErrorCode.SECURITY_VIOLATION,
       "[SECURITY_VIOLATION] No se permiten credenciales embebidas en URLs."
     );
@@ -396,7 +396,7 @@ export async function validateOutboundUrl(rawUrl, { allowLoopback = false } = {}
   if (allowLoopback && isLocalName) return urlStr;
 
   if (isLocalName || hostname.endsWith(".local") || hostname.endsWith(".internal") || hostname === "metadata.google.internal") {
-    throw new ZalvryxError(
+    throw new ZulvakoError(
       ErrorCode.SECURITY_VIOLATION,
       `[SECURITY_VIOLATION] Host interno o reservado bloqueado por protección SSRF: '${hostname}'.`
     );
@@ -404,7 +404,7 @@ export async function validateOutboundUrl(rawUrl, { allowLoopback = false } = {}
 
   if (net.isIP(hostname) !== 0) {
     if (isPrivateOrReservedIp(hostname)) {
-      throw new ZalvryxError(
+      throw new ZulvakoError(
         ErrorCode.SECURITY_VIOLATION,
         `[SECURITY_VIOLATION] Dirección IP privada/reservada/metadata bloqueada por SSRF: '${hostname}'.`
       );
@@ -416,14 +416,14 @@ export async function validateOutboundUrl(rawUrl, { allowLoopback = false } = {}
     const records = await dns.lookup(hostname, { all: true });
     for (const rec of records) {
       if (isPrivateOrReservedIp(rec.address)) {
-        throw new ZalvryxError(
+        throw new ZulvakoError(
           ErrorCode.SECURITY_VIOLATION,
           `[SECURITY_VIOLATION] DNS Rebinding / SSRF bloqueado: '${hostname}' resolvió a IP reservada.`
         );
       }
     }
   } catch (err) {
-    if (err instanceof ZalvryxError) throw err;
+    if (err instanceof ZulvakoError) throw err;
     // Offline DNS resolution failure lets HTTP caller report DNS failure cleanly without leaking internal IPs
   }
 

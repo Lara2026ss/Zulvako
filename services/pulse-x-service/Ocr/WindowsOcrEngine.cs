@@ -11,9 +11,9 @@ using Windows.Media.Ocr;
 using SD = System.Drawing;
 using SDI = System.Drawing.Imaging;
 using SWF = System.Windows.Forms;
-using ZalvryxPulseX.Native;
+using ZulvakoPulseX.Native;
 
-namespace ZalvryxPulseX.Ocr;
+namespace ZulvakoPulseX.Ocr;
 
 internal sealed class OcrWordBox
 {
@@ -110,7 +110,7 @@ internal static class WindowsOcrEngine
         }
         captureMode = "background_printwindow";
 
-        if (reqMode != "background" && (IsBitmapBlankOrBlack(bmp) || ZalvryxPulseX.Capture.ScreenCaptureEngine.IsBitmapBlankOrFlat(bmp)) && !Win32.IsIconic(hwnd))
+        if (reqMode != "background" && (IsBitmapBlankOrBlack(bmp) || ZulvakoPulseX.Capture.ScreenCaptureEngine.IsBitmapBlankOrFlat(bmp)) && !Win32.IsIconic(hwnd))
         {
             using (var gFallback = SD.Graphics.FromImage(bmp))
                 gFallback.CopyFromScreen(rect.left, rect.top, 0, 0, new SD.Size(rect.Width, rect.Height), SD.CopyPixelOperation.SourceCopy);
@@ -231,17 +231,27 @@ internal static class WindowsOcrEngine
         string preset = "default",
         Rectangle? cropRegion = null)
     {
+        var r = await RecognizeWindowWithMetaAsync(hwnd, reqCaptureMode, preset, cropRegion).ConfigureAwait(false);
+        return (r.ok, r.text, r.lines, r.words, r.language, r.captureMode, r.captureMs, r.ocrMs, r.error);
+    }
+
+    public static async Task<(bool ok, string text, List<OcrLineBox> lines, List<OcrWordBox> words, string language, string captureMode, long captureMs, long ocrMs, string error, Win32.RECT captureRect, int ocrScale, int offX, int offY)> RecognizeWindowWithMetaAsync(
+        IntPtr hwnd,
+        string reqCaptureMode = "auto",
+        string preset = "default",
+        Rectangle? cropRegion = null)
+    {
         var engine = CreateEngine();
         if (engine == null)
-            return (false, "", new List<OcrLineBox>(), new List<OcrWordBox>(), "", "none", 0, 0, "Windows.Media.Ocr no disponible en este sistema.");
+            return (false, "", new List<OcrLineBox>(), new List<OcrWordBox>(), "", "none", 0, 0, "Windows.Media.Ocr no disponible en este sistema.", default, 1, 0, 0);
 
         var capSw = Stopwatch.StartNew();
         using var bmp = CaptureWindowBitmap(hwnd, out var rect, out string captureMode, reqCaptureMode);
         long captureMs = capSw.ElapsedMilliseconds;
         if (bmp == null)
-            return (false, "", new List<OcrLineBox>(), new List<OcrWordBox>(), "", captureMode, captureMs, 0, "Ventana no válida para OCR.");
+            return (false, "", new List<OcrLineBox>(), new List<OcrWordBox>(), "", captureMode, captureMs, 0, "Ventana no válida para OCR.", rect, 1, 0, 0);
         if (captureMode == "capture_black")
-            return (false, "", new List<OcrLineBox>(), new List<OcrWordBox>(), "", captureMode, captureMs, 0, "CAPTURE_BLACK: la ventana devolvió imagen negra o minimizada.");
+            return (false, "", new List<OcrLineBox>(), new List<OcrWordBox>(), "", captureMode, captureMs, 0, "CAPTURE_BLACK: la ventana devolvió imagen negra o minimizada.", rect, 1, 0, 0);
 
         var ocrSw = Stopwatch.StartNew();
         var (softBmp, scale, offX, offY) = ConvertBitmapForOcr(bmp, preset, cropRegion);
@@ -265,10 +275,10 @@ internal static class WindowsOcrEngine
             foreach (var w in line.Words)
             {
                 var r = w.BoundingRect;
-                int sx = rect.left + offX + (int)Math.Round(r.X / scale);
-                int sy = rect.top + offY + (int)Math.Round(r.Y / scale);
-                int sw = Math.Max(1, (int)Math.Round(r.Width / scale));
-                int sh = Math.Max(1, (int)Math.Round(r.Height / scale));
+                int sx = rect.left + offX + (int)Math.Round(r.X / (double)scale);
+                int sy = rect.top + offY + (int)Math.Round(r.Y / (double)scale);
+                int sw = Math.Max(1, (int)Math.Round(r.Width / (double)scale));
+                int sh = Math.Max(1, (int)Math.Round(r.Height / (double)scale));
                 var wb = new OcrWordBox
                 {
                     Text = w.Text,
@@ -306,7 +316,49 @@ internal static class WindowsOcrEngine
         }
 
         string fullText = lineTexts.Count > 0 ? string.Join("\n", lineTexts) : (result.Text ?? "");
-        return (true, fullText, lines, words, engine.RecognizerLanguage?.LanguageTag ?? "unknown", captureMode, captureMs, ocrMs, null);
+        return (true, fullText, lines, words, engine.RecognizerLanguage?.LanguageTag ?? "unknown", captureMode, captureMs, ocrMs, null, rect, scale, offX, offY);
+    }
+
+    public static (string normalized, double confidence, bool modified) NormalizeNumericToken(string raw)
+    {
+        if (string.IsNullOrWhiteSpace(raw)) return ("", 0.0, false);
+        string t = raw.Trim();
+        int digitCount = 0;
+        int mappableCount = 0;
+        var chars = t.ToCharArray();
+        for (int i = 0; i < chars.Length; i++)
+        {
+            char c = chars[i];
+            if (char.IsDigit(c)) digitCount++;
+            else if (c is 'S' or 's' or 'O' or 'o' or 'Q' or 'I' or 'l' or '|' or 'B' or 'Z' or 'z' or 'G') mappableCount++;
+            else if (c is ',' or '.' or '/' or ':' or '-' or '+' or 'x' or 'X') continue;
+            else return (t, 0.3, false);
+        }
+        if (digitCount == 0 && mappableCount == 0) return (t, 0.2, false);
+        // Only normalize when token is mostly numeric (prevents corrupting regular words like "SO" or "IS")
+        if (digitCount == 0 && t.Length > 2) return (t, 0.25, false);
+        if (digitCount + mappableCount < Math.Max(1, t.Length / 2)) return (t, 0.35, false);
+
+        bool modified = false;
+        for (int i = 0; i < chars.Length; i++)
+        {
+            char orig = chars[i];
+            char mapped = orig switch
+            {
+                'S' => '8',
+                's' => '5',
+                'O' or 'o' or 'Q' => '0',
+                'I' or 'l' or '|' => '1',
+                'B' => '8',
+                'Z' or 'z' => '2',
+                'G' => '6',
+                _ => orig
+            };
+            if (mapped != orig) { chars[i] = mapped; modified = true; }
+        }
+        string norm = new string(chars);
+        double conf = modified ? (digitCount > 0 ? 0.78 : 0.55) : 0.96;
+        return (norm, Math.Round(conf, 2), modified);
     }
 
     public static async Task<object> ReadWindowTextOcrAsync(
@@ -316,10 +368,11 @@ internal static class WindowsOcrEngine
         bool includeText = false,
         string reqCaptureMode = "auto",
         string preset = "default",
-        Rectangle? cropRegion = null)
+        Rectangle? cropRegion = null,
+        bool numericMode = false)
     {
         var sw = Stopwatch.StartNew();
-        var (ok, text, lines, words, lang, capMode, capMs, ocrMs, err) = await RecognizeWindowAsync(hwnd, reqCaptureMode, preset, cropRegion).ConfigureAwait(false);
+        var (ok, text, lines, words, lang, capMode, capMs, ocrMs, err, capRect, ocrScale, offX, offY) = await RecognizeWindowWithMetaAsync(hwnd, reqCaptureMode, preset, cropRegion).ConfigureAwait(false);
         if (!ok)
         {
             return new
@@ -349,19 +402,38 @@ internal static class WindowsOcrEngine
                 var l = lines[i];
                 int nx = Math.Clamp((int)Math.Round((l.CenterX - cOx) * 1000.0 / cW), 0, 1000);
                 int ny = Math.Clamp((int)Math.Round((l.CenterY - cOy) * 1000.0 / cH), 0, 1000);
-                compactLines.Add(new { text = l.Text, x = l.X, y = l.Y, w = l.Width, h = l.Height, cx = l.CenterX, cy = l.CenterY, nx, ny });
-                compactBoxes.Add(new { text = l.Text, x = l.X, y = l.Y, w = l.Width, h = l.Height, cx = l.CenterX, cy = l.CenterY, nx, ny });
+                if (numericMode)
+                {
+                    var (normText, normConf, _) = NormalizeNumericToken(l.Text);
+                    compactLines.Add(new { text = normText, raw_text = l.Text, normalized_text = normText, confidence = normConf, x = l.X, y = l.Y, w = l.Width, h = l.Height, cx = l.CenterX, cy = l.CenterY, screen_x = l.CenterX, screen_y = l.CenterY, nx, ny });
+                    compactBoxes.Add(new { text = normText, raw_text = l.Text, normalized_text = normText, confidence = normConf, x = l.X, y = l.Y, w = l.Width, h = l.Height, cx = l.CenterX, cy = l.CenterY, screen_x = l.CenterX, screen_y = l.CenterY, nx, ny });
+                }
+                else
+                {
+                    compactLines.Add(new { text = l.Text, x = l.X, y = l.Y, w = l.Width, h = l.Height, cx = l.CenterX, cy = l.CenterY, screen_x = l.CenterX, screen_y = l.CenterY, nx, ny });
+                    compactBoxes.Add(new { text = l.Text, x = l.X, y = l.Y, w = l.Width, h = l.Height, cx = l.CenterX, cy = l.CenterY, screen_x = l.CenterX, screen_y = l.CenterY, nx, ny });
+                }
             }
+            float dpiC = 1.0f;
+            if (hwnd != IntPtr.Zero) { try { uint dpi = Win32.GetDpiForWindow(hwnd); if (dpi >= 96) dpiC = dpi / 96.0f; } catch { } }
             return new
             {
                 ok = true,
                 hwnd = (long)hwnd,
                 backend_used = "windows_media_ocr",
                 space = "screen",
+                origin_x = capRect.left + offX,
+                origin_y = capRect.top + offY,
+                scale_x = Math.Round(1.0 / Math.Max(1, ocrScale), 4),
+                scale_y = Math.Round(1.0 / Math.Max(1, ocrScale), 4),
+                dpi_scale = Math.Round(dpiC, 2),
+                window_rect = new { x = capRect.left, y = capRect.top, width = capRect.Width, height = capRect.Height },
                 space_rect = new { x = cOx, y = cOy, w = cW, h = cH },
                 capture_mode = capMode,
                 capture_mode_used = capMode,
                 preset,
+                numeric_mode = numericMode,
+                ocr_preprocessing = (preset == "pixel_hud" || preset == "minecraft_f3") ? "upscale_2x_3x_adaptive_threshold" : "native",
                 ocr_language = lang,
                 capture_ms = capMs,
                 ocr_ms = ocrMs,
@@ -391,13 +463,15 @@ internal static class WindowsOcrEngine
 
         object windowRect = null;
         int normOrigX = 0, normOrigY = 0, normW = 1920, normH = 1080;
-        if (hwnd != IntPtr.Zero && Win32.GetWindowRect(hwnd, out var wrc))
+        float dpiScale = 1.0f;
+        if (hwnd != IntPtr.Zero && capRect.Width > 0 && capRect.Height > 0)
         {
-            windowRect = new { x = wrc.left, y = wrc.top, width = wrc.Width, height = wrc.Height };
-            normOrigX = wrc.left;
-            normOrigY = wrc.top;
-            normW = Math.Max(1, wrc.Width);
-            normH = Math.Max(1, wrc.Height);
+            windowRect = new { x = capRect.left, y = capRect.top, width = capRect.Width, height = capRect.Height };
+            normOrigX = capRect.left;
+            normOrigY = capRect.top;
+            normW = Math.Max(1, capRect.Width);
+            normH = Math.Max(1, capRect.Height);
+            try { uint dpi = Win32.GetDpiForWindow(hwnd); if (dpi >= 96) dpiScale = dpi / 96.0f; } catch { }
         }
         else
         {
@@ -417,7 +491,7 @@ internal static class WindowsOcrEngine
         {
             int nx = Math.Clamp((int)Math.Round((l.CenterX - normOrigX) * 1000.0 / normW), 0, 1000);
             int ny = Math.Clamp((int)Math.Round((l.CenterY - normOrigY) * 1000.0 / normH), 0, 1000);
-            boxDtos.Add(new { text = l.Text, x = l.X, y = l.Y, w = l.Width, h = l.Height, cx = l.CenterX, cy = l.CenterY, nx, ny });
+            boxDtos.Add(new { text = l.Text, x = l.X, y = l.Y, w = l.Width, h = l.Height, cx = l.CenterX, cy = l.CenterY, screen_x = l.CenterX, screen_y = l.CenterY, nx, ny });
         }
 
         // Por defecto: líneas livianas (sin 'text' duplicado ni 'words'). include_text/include_words amplían la salida.
@@ -426,7 +500,14 @@ internal static class WindowsOcrEngine
             ["ok"] = true,
             ["hwnd"] = (long)hwnd,
             ["backend_used"] = "windows_media_ocr",
+            ["space"] = "screen",
             ["coord_space"] = "screen",
+            ["origin_x"] = capRect.left + offX,
+            ["origin_y"] = capRect.top + offY,
+            ["scale_x"] = Math.Round(1.0 / Math.Max(1, ocrScale), 4),
+            ["scale_y"] = Math.Round(1.0 / Math.Max(1, ocrScale), 4),
+            ["dpi_scale"] = Math.Round(dpiScale, 2),
+            ["space_rect"] = new { x = normOrigX, y = normOrigY, w = normW, h = normH },
             ["window_rect"] = windowRect,
             ["capture_mode"] = capMode,
             ["capture_mode_used"] = capMode,
@@ -466,7 +547,7 @@ internal static class WindowsOcrEngine
     public static string NormalizeForMatch(string s)
     {
         if (string.IsNullOrEmpty(s)) return "";
-        string d = s.Normalize(System.Text.NormalizationForm.FormD);
+        string d = SanitizeUnicode(s).Normalize(System.Text.NormalizationForm.FormD);
         var sb = new System.Text.StringBuilder(d.Length);
         foreach (char c in d)
         {
@@ -625,5 +706,21 @@ internal static class WindowsOcrEngine
             CenterX = cx,
             CenterY = cy
         };
+    }
+
+    private static string SanitizeUnicode(string input)
+    {
+        if (string.IsNullOrEmpty(input)) return string.Empty;
+        var sb = new System.Text.StringBuilder(input.Length);
+        for (int i = 0; i < input.Length; i++)
+        {
+            char c = input[i];
+            if (char.IsHighSurrogate(c))
+            {
+                if (i + 1 < input.Length && char.IsLowSurrogate(input[i + 1])) { sb.Append(c); sb.Append(input[++i]); }
+            }
+            else if (!char.IsLowSurrogate(c)) { sb.Append(c); }
+        }
+        return sb.ToString();
     }
 }

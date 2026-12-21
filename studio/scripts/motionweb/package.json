@@ -1,8 +1,8 @@
 {
-  "name": "zalvryx-motionweb",
+  "name": "zulvako-motionweb",
   "version": "1.0.0",
   "private": true,
-  "description": "Zalvryx Studio Remotion 60fps Engine for Agency Kinetic Typography & UI",
+  "description": "Zulvako Studio Remotion 60fps Engine for Agency Kinetic Typography & UI",
   "scripts": {
     "studio": "npx remotion studio",
     "render": "npx remotion render"

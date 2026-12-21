@@ -10,10 +10,10 @@ using System.Threading;
 using System.Threading.Tasks;
 using SWA = System.Windows.Automation;
 using SWF = System.Windows.Forms;
-using ZalvryxPulseX.Native;
-using ZalvryxPulseX.Ocr;
+using ZulvakoPulseX.Native;
+using ZulvakoPulseX.Ocr;
 
-namespace ZalvryxPulseX.Uia;
+namespace ZulvakoPulseX.Uia;
 
 internal sealed class SemanticElementItem
 {

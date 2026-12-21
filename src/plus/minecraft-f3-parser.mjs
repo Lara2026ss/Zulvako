@@ -1,5 +1,5 @@
 /**
- * ZALVRYX PLUS — Tolerant Minecraft F3 / GUI OCR Parser & Hotbar Geometry
+ * ZULVAKO — Tolerant Minecraft F3 / GUI OCR Parser & Hotbar Geometry
  * Fixes common Windows.Media.Ocr misreads on Minecraft's pixelated font
  * (including degraded pause/GUI overlays) and prioritizes F3 sky light over avg_lum.
  */

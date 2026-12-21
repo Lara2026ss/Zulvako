@@ -5,7 +5,7 @@ import { ZodError } from "zod";
 import {
   ErrorCode,
   RiskLevel,
-  ZalvryxError,
+  ZulvakoError,
   createErrorEnvelope,
   createSuccessEnvelope,
 } from "./contracts.mjs";
@@ -94,7 +94,7 @@ export class DomainDefinition {
         },
         challenge_id: {
           type: "string",
-          description: "Identificador del reto emitido por Zalvryx Human Gate.",
+          description: "Identificador del reto emitido por Zulvako Human Gate.",
         },
         verification_code: {
           type: "string",
@@ -137,7 +137,7 @@ export class ExecutionEngine {
     this.domains.set(domainDef.name, domainDef);
     const dLow = domainDef.name.toLowerCase();
     for (const opName of domainDef.operations.keys()) {
-      this.flatAliases.set(`zalvryx_${dLow}_${opName}`.toLowerCase(), [domainDef.name, opName]);
+      this.flatAliases.set(`zulvako_${dLow}_${opName}`.toLowerCase(), [domainDef.name, opName]);
       this.flatAliases.set(`${dLow}_${opName}`.toLowerCase(), [domainDef.name, opName]);
     }
   }
@@ -168,7 +168,7 @@ export class ExecutionEngine {
       arr.shift();
     }
     if (arr.length >= limitPerMin) {
-      throw new ZalvryxError(ErrorCode.RATE_LIMITED, `Límite de frecuencia alcanzado para '${key}' (${limitPerMin}/min).`);
+      throw new ZulvakoError(ErrorCode.RATE_LIMITED, `Límite de frecuencia alcanzado para '${key}' (${limitPerMin}/min).`);
     }
     arr.push(now);
   }
@@ -192,13 +192,13 @@ export class ExecutionEngine {
     }
 
     if (!matched) {
-      throw new ZalvryxError(ErrorCode.NOT_FOUND, `Dominio o herramienta desconocida: '${toolOrDomain}'.`);
+      throw new ZulvakoError(ErrorCode.NOT_FOUND, `Dominio o herramienta desconocida: '${toolOrDomain}'.`);
     }
 
     const spec = matched.operations.get(opName);
     if (!spec) {
       const avail = [...matched.operations.keys()].sort().join(", ");
-      throw new ZalvryxError(ErrorCode.INVALID_ARGUMENT, `Operación '${opName}' no válida en '${matched.name}'. Disponibles: ${avail}`);
+      throw new ZulvakoError(ErrorCode.INVALID_ARGUMENT, `Operación '${opName}' no válida en '${matched.name}'. Disponibles: ${avail}`);
     }
 
     const shape = spec.inputSchema?._def?.shape;
@@ -259,7 +259,7 @@ export class ExecutionEngine {
         if (zerr instanceof ZodError) {
           const issues = zerr.issues.map((i) => ({ path: i.path.join(".") || "input", message: i.message, code: i.code }));
           const msg = issues.map((i) => `${i.path}: ${i.message}`).join("; ");
-          const ze = new ZalvryxError(
+          const ze = new ZulvakoError(
             ErrorCode.INVALID_ARGUMENT,
             `Validación de esquema fallida en ${domainName}.${opName}: ${redactString(msg)}`
           );
@@ -285,7 +285,7 @@ export class ExecutionEngine {
           details: { args: cleanArgs },
         });
         this.metrics.ok++;
-        const isPersonal = (process.env.ZALVRYX_SECURITY_PROFILE || "personal").toLowerCase() === "personal";
+        const isPersonal = (process.env.ZULVAKO_SECURITY_PROFILE || "personal").toLowerCase() === "personal";
         let dryRisk = risk;
         let dryReqHuman = risk === RiskLevel.SENSITIVE || risk === RiskLevel.DESTRUCTIVE;
         if (domainName === "Shell" && isPersonal) {
@@ -332,7 +332,7 @@ export class ExecutionEngine {
         let timerId;
         const timeoutPromise = new Promise((_, reject) => {
           timerId = setTimeout(() => {
-            reject(new ZalvryxError(ErrorCode.TIMEOUT, `Tiempo límite excedido (${spec.timeoutSec}s) en ${domainName}.${opName}.`));
+            reject(new ZulvakoError(ErrorCode.TIMEOUT, `Tiempo límite excedido (${spec.timeoutSec}s) en ${domainName}.${opName}.`));
           }, timeoutMs);
         });
         try {
@@ -368,7 +368,7 @@ export class ExecutionEngine {
     } catch (err) {
       this.metrics.errors++;
       const durationMs = performance.now() - start;
-      if (err instanceof ZalvryxError) {
+      if (err instanceof ZulvakoError) {
         const safeMsg = redactString(err.safeMessage);
         const auditId = this.audit.record({
           domain: domainName,

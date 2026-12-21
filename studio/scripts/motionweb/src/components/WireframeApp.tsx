@@ -10,8 +10,8 @@ export const WireframeApp: React.FC<{
   styleSpec: StyleSpec;
 }> = ({
   variant = "terminal",
-  title = "zalvryx-cli — Pulse X",
-  lines = ["$ npx zalvryx pulse-run", "✓ Attached to target (14ms)", "✓ Snapshot diff ready (42ms)"],
+  title = "zulvako-cli — Pulse X",
+  lines = ["$ npx zulvako pulse-run", "✓ Attached to target (14ms)", "✓ Snapshot diff ready (42ms)"],
   highlightLine = 1,
   styleSpec,
 }) => {

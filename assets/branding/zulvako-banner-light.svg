@@ -1,0 +1,36 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 1200 320" width="1200" height="320" role="img" aria-label="Zulvako by Saniko Banner Light">
+  <defs>
+    <linearGradient id="bgL" x1="0" y1="0" x2="1" y2="1">
+      <stop offset="0%" stop-color="#FFF7F9"/>
+      <stop offset="55%" stop-color="#FFEBF0"/>
+      <stop offset="100%" stop-color="#FFDCE5"/>
+    </linearGradient>
+    <linearGradient id="zL" x1="0" y1="0" x2="1" y2="1">
+      <stop offset="0%" stop-color="#D8436A"/>
+      <stop offset="100%" stop-color="#F48FB1"/>
+    </linearGradient>
+  </defs>
+  <rect width="1200" height="320" rx="24" fill="url(#bgL)"/>
+  <rect x="16" y="16" width="1168" height="288" rx="18" fill="none" stroke="#F3D1DA" stroke-width="1.5"/>
+  <!-- Minimalist Sakura Branch & Petals -->
+  <path d="M880 30 Q980 110 1140 95" fill="none" stroke="#C98A9B" stroke-width="3" stroke-linecap="round" opacity="0.6"/>
+  <path d="M980 86 Q1040 140 1110 155" fill="none" stroke="#C98A9B" stroke-width="2" stroke-linecap="round" opacity="0.5"/>
+  <g fill="#F7A8B8" opacity="0.9">
+    <path d="M950 64 C962 56 975 68 967 80 C959 90 946 86 944 76 C942 70 945 67 950 64 Z"/>
+    <path d="M1035 112 C1048 105 1060 118 1052 130 C1044 139 1031 134 1029 124 C1027 118 1030 114 1035 112 Z" fill="#F48FB1"/>
+    <path d="M1098 78 C1109 73 1119 84 1112 94 C1106 102 1095 99 1093 90 C1092 85 1094 80 1098 78 Z" fill="#FFD1DC"/>
+    <path d="M845 232 C856 226 867 236 860 247 C854 255 843 252 841 243 C839 238 841 234 845 232 Z"/>
+    <path d="M1115 224 C1124 219 1134 228 1128 237 C1122 244 1113 242 1111 234 C1110 230 1111 226 1115 224 Z" fill="#D8436A" opacity="0.65"/>
+    <path d="M760 72 C768 68 776 75 771 83 C767 89 759 87 757 81 C756 77 757 74 760 72 Z" fill="#FFD1DC"/>
+  </g>
+  <!-- Monogram Card -->
+  <rect x="76" y="76" width="168" height="168" rx="36" fill="#FFFFFF" stroke="#F3D1DA" stroke-width="2"/>
+  <path d="M122 118 H198 L126 202 H198" fill="none" stroke="url(#zL)" stroke-width="14" stroke-linecap="round" stroke-linejoin="round"/>
+  <circle cx="198" cy="118" r="7" fill="#D8436A"/>
+  <!-- Typography -->
+  <text x="284" y="142" font-family="'Segoe UI', -apple-system, BlinkMacSystemFont, sans-serif" font-size="64" font-weight="700" fill="#231920" letter-spacing="1">Zulvako</text>
+  <rect x="556" y="100" width="96" height="32" rx="16" fill="#D8436A"/>
+  <text x="604" y="121" text-anchor="middle" font-family="'Segoe UI', sans-serif" font-size="14" font-weight="600" fill="#FFF7F9" letter-spacing="1.2">SANIKO</text>
+  <text x="286" y="186" font-family="'Segoe UI', -apple-system, BlinkMacSystemFont, sans-serif" font-size="22" font-weight="500" fill="#614C56">Unified Windows MCP Server • Cloudflare Code Mode • Pulse X (.NET 10)</text>
+  <text x="286" y="224" font-family="'Segoe UI', -apple-system, BlinkMacSystemFont, sans-serif" font-size="16" font-weight="400" fill="#8A6B78">2-Tool Default (90%+ Token Reduction)  •  Streamable HTTP + OAuth 2.1  •  9 Mega-Domains</text>
+</svg>

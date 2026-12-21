@@ -5,7 +5,7 @@ import { execFileSync } from "node:child_process";
 import fs from "node:fs";
 import os from "node:os";
 import path from "node:path";
-import { ErrorCode, RiskLevel, ZalvryxError } from "../contracts.mjs";
+import { ErrorCode, RiskLevel, ZulvakoError } from "../contracts.mjs";
 import { ApprovalPolicyManager } from "./approval-policy.mjs";
 import { redactData } from "./redactor.mjs";
 
@@ -31,7 +31,7 @@ export class HumanVerificationGate {
     this._secretKey = crypto.randomBytes(32);
     this._challenges = new Map();
     const localApp = process.env.LOCALAPPDATA || path.join(os.homedir(), "AppData", "Local");
-    this.operatorDir = path.resolve(operatorDir || path.join(localApp, "ZalvryxHost", "security"));
+    this.operatorDir = path.resolve(operatorDir || path.join(localApp, "ZulvakoHost", "security"));
     this.policyManager = policyManager || new ApprovalPolicyManager({ policyDir: this.operatorDir });
   }
 
@@ -40,7 +40,7 @@ export class HumanVerificationGate {
     for (const key of Object.keys(rawArgs)) {
       const norm = key.trim().toLowerCase().replace(/-/g, "_");
       if (FORBIDDEN_SPOOF_KEYS.has(norm) || FORBIDDEN_SPOOF_KEYS.has(norm.replace(/_/g, ""))) {
-        throw new ZalvryxError(
+        throw new ZulvakoError(
           ErrorCode.SECURITY_VIOLATION,
           `[ANTI_SPOOFING] El parámetro '${key}' está prohibido. Ningún agente puede auto-aprobar operaciones sensibles o destructivas.`
         );
@@ -122,7 +122,7 @@ export class HumanVerificationGate {
       };
       fs.writeFileSync(promptFile, JSON.stringify(existing, null, 2), "utf8");
       process.stderr.write(
-        `[ZALVRYX HUMAN GATE] ${ch.domain}.${ch.operation} (${ch.risk}) | challenge_id=${ch.challengeId} | CODIGO HUMANO=${rawCode}\n`
+        `[ZULVAKO HUMAN GATE] ${ch.domain}.${ch.operation} (${ch.risk}) | challenge_id=${ch.challengeId} | CODIGO HUMANO=${rawCode}\n`
       );
     } catch {
       // non-fatal delivery error
@@ -130,7 +130,7 @@ export class HumanVerificationGate {
   }
 
   _promptNativeWindowsModal({ domain, operation, risk, cleanArgs }) {
-    if (process.env.ZALVRYX_GUI_PROMPT !== "1") return null;
+    if (process.env.ZULVAKO_GUI_PROMPT !== "1") return null;
     try {
       const preview = JSON.stringify(redactData(cleanArgs)).slice(0, 320).replace(/'/g, "''");
       const msg = [
@@ -145,7 +145,7 @@ export class HumanVerificationGate {
       ].join("`n");
       const ps = [
         "Add-Type -AssemblyName PresentationFramework",
-        `$r = [System.Windows.MessageBox]::Show('${msg}', 'Zalvryx Host — Verificación Humana', [System.Windows.MessageBoxButton]::YesNo, [System.Windows.MessageBoxImage]::Warning, [System.Windows.MessageBoxResult]::No, [System.Windows.MessageBoxOptions]::DefaultDesktopOnly)`,
+        `$r = [System.Windows.MessageBox]::Show('${msg}', 'Zulvako Host — Verificación Humana', [System.Windows.MessageBoxButton]::YesNo, [System.Windows.MessageBoxImage]::Warning, [System.Windows.MessageBoxResult]::No, [System.Windows.MessageBoxOptions]::DefaultDesktopOnly)`,
         "[Console]::Write($r.ToString())",
       ].join("; ");
       const encoded = Buffer.from(ps, "utf16le").toString("base64");
@@ -161,7 +161,7 @@ export class HumanVerificationGate {
   }
 
   async _promptAgentNotchBar({ domain, operation, risk, cleanArgs }) {
-    if (process.env.ZALVRYX_AGENT_NOTCH === "0" || process.env.ZALVRYX_GUI_PROMPT === "0") {
+    if (process.env.ZULVAKO_AGENT_NOTCH === "0" || process.env.ZULVAKO_GUI_PROMPT === "0") {
       return null;
     }
     const localApp = process.env.LOCALAPPDATA || path.join(os.homedir(), "AppData", "Local");
@@ -214,10 +214,10 @@ export class HumanVerificationGate {
           "X-Agent-Notch-Token": token,
         },
         body: JSON.stringify({
-          provider: "zalvryx",
-          agentId: "zalvryx-host",
+          provider: "zulvako",
+          agentId: "zulvako-host",
           toolName: `${domain}.${operation}`,
-          summary: `Zalvryx Host · ${domain}.${operation}`,
+          summary: `Zulvako Host · ${domain}.${operation}`,
           commandOrPath: `${domain}.${operation}`,
           riskLevel: risk,
           allowSessionRemember: risk === RiskLevel.SENSITIVE,
@@ -240,7 +240,7 @@ export class HumanVerificationGate {
     }
 
     if (result?.decision === "deny") {
-      throw new ZalvryxError(
+      throw new ZulvakoError(
         ErrorCode.PERMISSION_DENIED,
         "La persona usuaria rechazó la acción desde Agent Notch."
       );
@@ -265,7 +265,7 @@ export class HumanVerificationGate {
       const ch = this._challenges.get(cid);
       if (!ch || Date.now() > ch.expiresAt || ch.used) {
         this._challenges.delete(cid);
-        throw new ZalvryxError(
+        throw new ZulvakoError(
           ErrorCode.CHALLENGE_EXPIRED,
           "El challenge_id no existe, ya fue utilizado o expiró. Solicita una nueva verificación al usuario."
         );
@@ -276,7 +276,7 @@ export class HumanVerificationGate {
         !crypto.timingSafeEqual(Buffer.from(currentHash, "utf8"), Buffer.from(ch.payloadHash, "utf8"))
       ) {
         this._challenges.delete(cid);
-        throw new ZalvryxError(
+        throw new ZulvakoError(
           ErrorCode.CHALLENGE_MISMATCH,
           "[ANTI_SPOOFING] Los parámetros de la operación cambiaron respecto al reto aprobado. Reto invalidado."
         );
@@ -286,7 +286,7 @@ export class HumanVerificationGate {
         expectedMac.length !== ch.codeHmac.length ||
         !crypto.timingSafeEqual(Buffer.from(expectedMac, "utf8"), Buffer.from(ch.codeHmac, "utf8"))
       ) {
-        throw new ZalvryxError(ErrorCode.PERMISSION_DENIED, "Código de verificación humana incorrecto.");
+        throw new ZulvakoError(ErrorCode.PERMISSION_DENIED, "Código de verificación humana incorrecto.");
       }
       ch.used = true;
       this._challenges.delete(cid);
@@ -306,18 +306,18 @@ export class HumanVerificationGate {
     if (typeof elicitCallback === "function") {
       const approved = await elicitCallback(`Autorizar ${domain}.${operation} (${risk})`, redactData(cleanArgs));
       if (approved) return { verified: true, method: "mcp_elicitation" };
-      throw new ZalvryxError(ErrorCode.PERMISSION_DENIED, "La persona usuaria rechazó la solicitud mediante MCP Elicitation.");
+      throw new ZulvakoError(ErrorCode.PERMISSION_DENIED, "La persona usuaria rechazó la solicitud mediante MCP Elicitation.");
     }
 
-    // 3.5. Agent Notch Dynamic Bar (si está activo y ZALVRYX_AGENT_NOTCH !== "0")
+    // 3.5. Agent Notch Dynamic Bar (si está activo y ZULVAKO_AGENT_NOTCH !== "0")
     const notchResult = await this._promptAgentNotchBar({ domain, operation, risk, cleanArgs });
     if (notchResult) return notchResult;
 
-    // 4. Diálogo nativo Windows si ZALVRYX_GUI_PROMPT=1
+    // 4. Diálogo nativo Windows si ZULVAKO_GUI_PROMPT=1
     const modal = this._promptNativeWindowsModal({ domain, operation, risk, cleanArgs });
     if (modal === true) return { verified: true, method: "native_windows_modal" };
     if (modal === false) {
-      throw new ZalvryxError(ErrorCode.PERMISSION_DENIED, "La persona usuaria rechazó la acción en el diálogo nativo de Windows.");
+      throw new ZulvakoError(ErrorCode.PERMISSION_DENIED, "La persona usuaria rechazó la acción en el diálogo nativo de Windows.");
     }
 
     // 5. Emitir reto Challenge-Response estructurado
@@ -328,7 +328,7 @@ export class HumanVerificationGate {
       `La operación '${domain}.${operation}' (${risk}) implica un riesgo alto y requiere confirmación humana explícita.`;
     const instruction =
       "Detente, advierte al usuario del riesgo exacto y pídele que confirme repitiendo el código antes de reintentar.";
-    throw new ZalvryxError(
+    throw new ZulvakoError(
       ErrorCode.HUMAN_VERIFICATION_REQUIRED,
       `${warningForUser} ${instruction}`,
       {

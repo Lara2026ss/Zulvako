@@ -1,5 +1,5 @@
 /**
- * ZALVRYX TIKTOK PIPELINE DOMAIN v5.0 — $0 TTS & END-TO-END SHORT BUILDER (BARREL)
+ * ZULVAKO TIKTOK PIPELINE DOMAIN v5.0 — $0 TTS & END-TO-END SHORT BUILDER (BARREL)
  * Delegates TTS, expressive dialogue, and short orchestration to ./tiktok/*.
  */
 import { runExpressiveDialogue, runGenerateTts } from "./tiktok/expressive-dialogue.mjs";

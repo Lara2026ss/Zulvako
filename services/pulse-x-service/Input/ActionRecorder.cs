@@ -9,10 +9,10 @@ using System.Text.Json.Nodes;
 using System.Threading;
 using System.Threading.Tasks;
 using SWA = System.Windows.Automation;
-using ZalvryxPulseX.Native;
-using ZalvryxPulseX.Overlay;
+using ZulvakoPulseX.Native;
+using ZulvakoPulseX.Overlay;
 
-namespace ZalvryxPulseX.Input;
+namespace ZulvakoPulseX.Input;
 
 internal static class ActionRecorder
 {

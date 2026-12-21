@@ -313,7 +313,7 @@ export async function renderPseintFlowchartPng({ title, sourceText, outPath, the
     Write-Output "$($width)x$($height)"
   `;
 
-  const tmpPs1 = path.join(os.tmpdir(), `zalvryx_pseint_flow_${Date.now()}_${crypto.randomUUID().slice(0, 6)}.ps1`);
+  const tmpPs1 = path.join(os.tmpdir(), `zulvako_pseint_flow_${Date.now()}_${crypto.randomUUID().slice(0, 6)}.ps1`);
   fs.writeFileSync(tmpPs1, psScript, "utf8");
   try {
     const { stdout } = await execFileAsync(

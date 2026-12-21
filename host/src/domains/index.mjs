@@ -1,4 +1,4 @@
-/** Canonical 15 Local Domains Registry for Zalvryx Host v4.0.0 (Node.js Native Engine). */
+/** Canonical 15 Local Domains Registry for Zulvako Host v4.0.0 (Node.js Native Engine). */
 
 import { createCreativeDomain } from "./creative.mjs";
 import { createDevDomain } from "./dev.mjs";

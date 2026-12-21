@@ -11,7 +11,7 @@ using System.Threading;
 using System.Threading.Tasks;
 using SWF = System.Windows.Forms;
 
-namespace ZalvryxPulseX.Overlay;
+namespace ZulvakoPulseX.Overlay;
 
 internal static class TrayKillSwitch
 {
@@ -113,7 +113,7 @@ internal static class TrayKillSwitch
             _marshalControl = new SWF.Control();
             _ = _marshalControl.Handle;
 
-            _activeIcon = CreateCircleIcon(Color.FromArgb(16, 185, 129));
+            _activeIcon = CreateCircleIcon(Color.FromArgb(247, 168, 184));
             _pausedIcon = CreateCircleIcon(Color.FromArgb(239, 68, 68));
 
             var menu = new SWF.ContextMenuStrip();
@@ -146,7 +146,7 @@ internal static class TrayKillSwitch
             _notifyIcon = new SWF.NotifyIcon
             {
                 Icon = _activeIcon,
-                Text = "Zalvryx Remote: ACTIVO",
+                Text = "Zulvako Remote: ACTIVO",
                 ContextMenuStrip = menu,
                 Visible = false,
             };
@@ -176,7 +176,7 @@ internal static class TrayKillSwitch
         }
         _notifyIcon.Visible = enabled;
         _notifyIcon.Icon = paused ? _pausedIcon : _activeIcon;
-        _notifyIcon.Text = paused ? "Zalvryx Remote: PAUSADO" : "Zalvryx Remote: ACTIVO";
+        _notifyIcon.Text = paused ? "Zulvako Remote: PAUSADO" : "Zulvako Remote: ACTIVO";
         if (_toggleItem != null)
         {
             _toggleItem.Text = paused ? "Reanudar Acceso Remoto" : "Pausar Acceso Remoto";
@@ -206,21 +206,21 @@ internal static class TrayKillSwitch
     private static void OnToggleHudClicked()
     {
         var next = PulseConfigManager.Update(new JsonObject { ["toggle"] = true });
-        ZalvryxPulseX.Input.BackgroundDispatcher.GetHud().ApplyConfig(next, showFeedback: next.HudEnabled);
+        ZulvakoPulseX.Input.BackgroundDispatcher.GetHud().ApplyConfig(next, showFeedback: next.HudEnabled);
         ApplyStateOnUiThread();
     }
 
     private static void OnToggleSoundClicked()
     {
         var next = PulseConfigManager.Update(new JsonObject { ["toggle_sound"] = true });
-        ZalvryxPulseX.Input.BackgroundDispatcher.GetHud().ApplyConfig(next, showFeedback: false);
+        ZulvakoPulseX.Input.BackgroundDispatcher.GetHud().ApplyConfig(next, showFeedback: false);
         ApplyStateOnUiThread();
     }
 
     private static void OnTogglePulseDaemonClicked()
     {
         var next = PulseConfigManager.Update(new JsonObject { ["toggle_pulse"] = true });
-        ZalvryxPulseX.Input.BackgroundDispatcher.GetHud().ApplyConfig(next, showFeedback: false);
+        ZulvakoPulseX.Input.BackgroundDispatcher.GetHud().ApplyConfig(next, showFeedback: false);
         ApplyStateOnUiThread();
     }
 
@@ -285,7 +285,7 @@ internal static class TrayKillSwitch
         try
         {
             using var req = new HttpRequestMessage(HttpMethod.Post, fullUrl);
-            req.Headers.TryAddWithoutValidation("X-Zalvryx-Admin-Token", token);
+            req.Headers.TryAddWithoutValidation("X-Zulvako-Admin-Token", token);
             req.Content = new StringContent("{}", Encoding.UTF8, "application/json");
             await Http.SendAsync(req).ConfigureAwait(false);
         }

@@ -3,23 +3,23 @@ using System.Net;
 using System.Text.Json.Nodes;
 using System.Threading;
 using System.Threading.Tasks;
-using ZalvryxPulseX.Capture;
-using ZalvryxPulseX.Http;
-using ZalvryxPulseX.Input;
-using ZalvryxPulseX.Native;
-using ZalvryxPulseX.Ocr;
-using ZalvryxPulseX.Overlay;
-using ZalvryxPulseX.Safety;
-using ZalvryxPulseX.Uia;
+using ZulvakoPulseX.Capture;
+using ZulvakoPulseX.Http;
+using ZulvakoPulseX.Input;
+using ZulvakoPulseX.Native;
+using ZulvakoPulseX.Ocr;
+using ZulvakoPulseX.Overlay;
+using ZulvakoPulseX.Safety;
+using ZulvakoPulseX.Uia;
 
-namespace ZalvryxPulseX;
+namespace ZulvakoPulseX;
 
 internal static class Program
 {
     private static async Task Main(string[] args)
     {
         Win32.SetProcessDpiAwarenessContext(Win32.DPI_AWARENESS_CONTEXT_PER_MONITOR_AWARE_V2);
-        int port = 44766;
+        int port = 44767;
         int parentPid = 0;
         for (int i = 0; i < args.Length - 1; i++)
         {
@@ -27,7 +27,7 @@ internal static class Program
             if (args[i] == "--parent-pid" && int.TryParse(args[i + 1], out int pp)) parentPid = pp;
         }
 
-        using var mutex = new Mutex(true, $"Local\\ZalvryxPulseX_{port}", out bool isNew);
+        using var mutex = new Mutex(true, $"Local\\ZulvakoPulseX_{port}", out bool isNew);
         if (!isNew) return;
 
         using var cts = new CancellationTokenSource();
@@ -51,8 +51,8 @@ internal static class Program
                 "/health" or "/status" => new
                 {
                     ok = true,
-                    service = "ZalvryxPulseX",
-                    version = "10.0.2",
+                    service = "ZulvakoPulseX",
+                    version = "1.0.0",
                     engine = "pulse-x-skydive",
                     hud_renderer = "jelly_3d_classic",
                     headless_default = true,

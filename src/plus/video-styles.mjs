@@ -1,9 +1,36 @@
 /**
- * ZALVRYX PLUS v7.0 — MULTI-STYLE EDITORIAL VIDEO PRESETS
+ * ZULVAKO v7.0 — MULTI-STYLE EDITORIAL VIDEO PRESETS
  * 5 genuinely distinct visual, motion, pacing, and audio craft profiles.
  */
 
 export const VIDEO_STYLES = {
+  "sakura": {
+    id: "sakura",
+    label: "Saniko Sakura (Japanese Minimalist Pink)",
+    resolution: { width: 1920, height: 1080, fps: 60 },
+    palette: {
+      bg: "#16131A",
+      bgSecondary: "#201B26",
+      surface: "#FFF7F9",
+      surfaceDark: "#201B26",
+      surfaceText: "#231920",
+      text: "#FDF6F8",
+      muted: "#CBBBC2",
+      accent: "#F7A8B8",
+      accentContrast: "#16131A",
+      border: "#3B3147",
+      gridColor: "rgba(247, 168, 184, 0.08)",
+    },
+    typography: {
+      heading: "'Segoe UI', 'Yu Gothic UI', Inter, system-ui, sans-serif",
+      serifItalic: "Georgia, 'Times New Roman', serif",
+      mono: "'Cascadia Code', Consolas, monospace",
+    },
+    spring: { damping: 20, stiffness: 155, mass: 0.85 },
+    pacing: { idealCutSec: 3.4, transition: "fade", overlapSec: 0.5 },
+    texture: "sakura_petals",
+    audio: { musicMood: "lofi_editorial", targetLufs: -14, musicVolume: 0.18, autoFoley: true },
+  },
   "editorial-explainer": {
     id: "editorial-explainer",
     label: "Editorial Explainer (Lama Dev Standard)",

@@ -15,13 +15,13 @@ function canonicalStringify(obj) {
 
 export class TamperEvidentAuditLog {
   constructor(logPath = null, { maxBytes = 5 * 1024 * 1024 } = {}) {
-    if (process.env.ZALVRYX_AUDIT_LOG) {
-      this.logPath = path.resolve(process.env.ZALVRYX_AUDIT_LOG);
+    if (process.env.ZULVAKO_AUDIT_LOG) {
+      this.logPath = path.resolve(process.env.ZULVAKO_AUDIT_LOG);
     } else if (logPath) {
       this.logPath = path.resolve(logPath);
     } else {
       const localApp = process.env.LOCALAPPDATA || path.join(os.homedir(), "AppData", "Local");
-      this.logPath = path.join(localApp, "ZalvryxHost", "logs", "audit.jsonl");
+      this.logPath = path.join(localApp, "ZulvakoHost", "logs", "audit.jsonl");
     }
     this.maxBytes = maxBytes;
     this._lastHash = this._recoverLastHash();

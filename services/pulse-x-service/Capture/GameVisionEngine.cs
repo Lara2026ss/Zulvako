@@ -13,11 +13,11 @@ using Windows.Graphics.Imaging;
 using Windows.Media.Ocr;
 using SD = System.Drawing;
 using SDI = System.Drawing.Imaging;
-using ZalvryxPulseX.Native;
-using ZalvryxPulseX.Ocr;
-using ZalvryxPulseX.Uia;
+using ZulvakoPulseX.Native;
+using ZulvakoPulseX.Ocr;
+using ZulvakoPulseX.Uia;
 
-namespace ZalvryxPulseX.Capture;
+namespace ZulvakoPulseX.Capture;
 
 /// <summary>
 /// Fast native in-memory vision scanner for games and complex UIs.

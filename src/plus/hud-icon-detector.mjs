@@ -1,5 +1,5 @@
 /**
- * ZALVRYX PLUS — SMART HUD ICON & LABEL DETECTOR
+ * ZULVAKO — SMART HUD ICON & LABEL DETECTOR
  * Maps MCP tool calls and Code Mode sub-actions to the 36 embedded 3D HUD sprites.
  * Uses underscore-safe boundaries so names like `figma_use`, `gdrive_search`, `gdocs_create`,
  * `canva_edit_design`, or `gslides_export` match accurately.
@@ -489,7 +489,7 @@ export function detectHudForSubAction({ kind = "", domain = "", action = "", arg
     return { icon: "tool", label: `Plugin ${dom}.${act}` };
   }
 
-  // zalvryx.<Domain>.<action>
+  // zulvako.<Domain>.<action>
   const combined = [dom, act, args?.path, args?.url, args?.command, args?.window_title, args?.what]
     .filter(Boolean)
     .join(" ");

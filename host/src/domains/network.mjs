@@ -4,7 +4,7 @@ import dns from "node:dns/promises";
 import net from "node:net";
 import os from "node:os";
 import { z } from "zod";
-import { ErrorCode, RiskLevel, ZalvryxError } from "../contracts.mjs";
+import { ErrorCode, RiskLevel, ZulvakoError } from "../contracts.mjs";
 import { DomainDefinition } from "../engine.mjs";
 import { redactData, redactString, validateOutboundUrl } from "../security/index.mjs";
 
@@ -14,11 +14,11 @@ const HOST_REGEX =
 function validateHost(host) {
   const h = String(host || "").trim();
   if (!h || /[;|&`$<>()\r\n ]/.test(h)) {
-    throw new ZalvryxError(ErrorCode.SECURITY_VIOLATION, `Host rechazado por caracteres no permitidos: '${h}'.`);
+    throw new ZulvakoError(ErrorCode.SECURITY_VIOLATION, `Host rechazado por caracteres no permitidos: '${h}'.`);
   }
   if (net.isIP(h.replace(/^\[|\]$/g, "")) !== 0) return h.replace(/^\[|\]$/g, "");
   if (!HOST_REGEX.test(h)) {
-    throw new ZalvryxError(ErrorCode.INVALID_ARGUMENT, `Hostname inválido: '${h}'.`);
+    throw new ZulvakoError(ErrorCode.INVALID_ARGUMENT, `Hostname inválido: '${h}'.`);
   }
   return h;
 }
@@ -130,7 +130,7 @@ export function createNetworkDomain() {
           method: args.method,
           redirect: "manual",
           signal: ctrl.signal,
-          headers: { "User-Agent": "ZalvryxHost-Diag/4.0" },
+          headers: { "User-Agent": "ZulvakoHost-Diag/4.0" },
         });
         const hdrs = {};
         for (const [k, v] of resp.headers.entries()) {

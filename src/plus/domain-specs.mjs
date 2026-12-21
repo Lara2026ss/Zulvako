@@ -1,5 +1,5 @@
 /**
- * ZALVRYX PLUS — CANONICAL DOMAIN SPECS & TOOL MODE SETS
+ * ZULVAKO — CANONICAL DOMAIN SPECS & TOOL MODE SETS
  * Extracted from plus-kernel.mjs (Modularization Block 1).
  */
 
@@ -140,7 +140,7 @@ export const PLUS_DOMAIN_SPECS = [
     starCapabilities: [
       "roblox.status() / roblox.execute(luauCode) — Inspección y ejecución Luau en Studio",
       "roblox.{listInstances,getScript,setScript,playtest} — Edición de scripts y pruebas",
-      "zalvryx.RobloxStudio['Pipeline.import_blender_asset'](...) — Puente Blender HD -> Roblox",
+      "zulvako.RobloxStudio['Pipeline.import_blender_asset'](...) — Puente Blender HD -> Roblox",
     ],
     executeOneLiner: "await roblox.status()",
     hostDomains: [],
@@ -171,9 +171,9 @@ export const PLUS_DOMAIN_SPECS = [
     description:
       "Mapa vivo de los 9 Mega-Dominios, buscador tokenizado .d.ts, recetas ejecutables, diagnóstico integral de herramientas (doctor), gestión de plugins ESM y Flight Recorder de errores/trazas.",
     starCapabilities: [
-      "zalvryx.Guide.overview() / recipes() / doctor({ fix: true }) — Mapa completo y auto-reparación",
+      "zulvako.Guide.overview() / recipes() / doctor({ fix: true }) — Mapa completo y auto-reparación",
       "debug.diagnostics() / debug.trace(traceId) — Flight Recorder de bugs y latencias",
-      "zalvryx.Guide.plugins({ op: 'list'|'reload'|'scaffold' }) — Extensibilidad ESM en caliente",
+      "zulvako.Guide.plugins({ op: 'list'|'reload'|'scaffold' }) — Extensibilidad ESM en caliente",
     ],
     executeOneLiner: "await debug.diagnostics({ limit: 10 })",
     hostDomains: [],

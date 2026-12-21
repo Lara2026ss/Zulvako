@@ -9,10 +9,10 @@ using SD = System.Drawing;
 using SD2D = System.Drawing.Drawing2D;
 using SDI = System.Drawing.Imaging;
 using SWF = System.Windows.Forms;
-using ZalvryxPulseX.Native;
-using ZalvryxPulseX.Uia;
+using ZulvakoPulseX.Native;
+using ZulvakoPulseX.Uia;
 
-namespace ZalvryxPulseX.Capture;
+namespace ZulvakoPulseX.Capture;
 
 internal static class ScreenCaptureEngine
 {
@@ -123,9 +123,49 @@ internal static class ScreenCaptureEngine
                 int ny = Math.Clamp((int)Math.Round((cy - originY) * 1000.0 / spaceH), 0, 1000);
                 string lbl = it.Name ?? "";
                 if (lbl.Length > 48) lbl = lbl[..47] + "…";
-                els.Add(new { id = tag, source = "uia", role = it.Type ?? "", label = lbl, x = it.X, y = it.Y, w = it.Width, h = it.Height, cx, cy, nx, ny });
+                els.Add(new { id = tag, source = "uia", role = it.Type ?? "", label = lbl, x = it.X, y = it.Y, w = it.Width, h = it.Height, cx, cy, screen_x = cx, screen_y = cy, nx, ny, color_hex = "" });
                 drawn++;
                 if (drawn >= maxElements) break;
+            }
+
+            // Hybrid Set-of-Mark: if UIA returns 0 or very few elements (e.g. canvas/icon-only web UIs),
+            // run lightweight LockBits visual fallback inside the client area.
+            if (drawn < 5 && drawn < maxElements)
+            {
+                int clientLocalX = 0, clientLocalY = 0, clientW = bmp.Width, clientH = bmp.Height;
+                if (hwnd != IntPtr.Zero && Win32.GetClientRect(hwnd, out var cr))
+                {
+                    var ptC = new Win32.POINT(0, 0);
+                    if (Win32.ClientToScreen(hwnd, ref ptC))
+                    {
+                        clientLocalX = Math.Clamp(ptC.X - originX, 0, Math.Max(0, bmp.Width - 1));
+                        clientLocalY = Math.Clamp(ptC.Y - originY, 0, Math.Max(0, bmp.Height - 1));
+                        clientW = Math.Clamp(cr.Width, 1, Math.Max(1, bmp.Width - clientLocalX));
+                        clientH = Math.Clamp(cr.Height, 1, Math.Max(1, bmp.Height - clientLocalY));
+                    }
+                }
+                var visualBoxes = FastVisionEngine.DetectVisualInteractiveBoxes(bmp, originX, originY, clientLocalX, clientLocalY, clientW, clientH, maxElements - drawn);
+                using var visPen = new SD.Pen(SD.Color.FromArgb(215, 56, 189, 248), 1.6f);
+                using var visTagFg = new SD.SolidBrush(SD.Color.FromArgb(255, 125, 211, 252));
+                foreach (var vb in visualBoxes)
+                {
+                    int rx = vb.x - originX;
+                    int ry = vb.y - originY;
+                    if (rx < -2 || ry < -2 || rx >= bmp.Width || ry >= bmp.Height) continue;
+                    g.DrawRectangle(visPen, rx, ry, vb.w, vb.h);
+                    string tag = $"@{drawn + 1}";
+                    var sz = g.MeasureString(tag, font);
+                    float ty = Math.Max(0, ry - sz.Height);
+                    g.FillRectangle(tagBg, rx, ty, sz.Width + 2, sz.Height);
+                    g.DrawString(tag, font, visTagFg, rx + 1, ty);
+                    int cx = vb.x + vb.w / 2;
+                    int cy = vb.y + vb.h / 2;
+                    int nx = Math.Clamp((int)Math.Round((cx - originX) * 1000.0 / spaceW), 0, 1000);
+                    int ny = Math.Clamp((int)Math.Round((cy - originY) * 1000.0 / spaceH), 0, 1000);
+                    els.Add(new { id = tag, source = "visual", role = "visual_control", label = vb.colorHex, x = vb.x, y = vb.y, w = vb.w, h = vb.h, cx, cy, screen_x = cx, screen_y = cy, nx, ny, color_hex = vb.colorHex });
+                    drawn++;
+                    if (drawn >= maxElements) break;
+                }
             }
         }
         catch { }
@@ -218,8 +258,10 @@ internal static class ScreenCaptureEngine
 
             bool wantGrid = b["grid"]?.GetValue<bool>() ?? false;
             bool wantAnnotated = b["annotated"]?.GetValue<bool>() ?? false;
+            int maxEl = Math.Clamp(b["max_elements"]?.GetValue<int>() ?? 45, 5, 80);
             int markCount = 0;
-            if (wantAnnotated) markCount = DrawSetOfMarkOverlay(bmp, hwnd, r.left, r.top);
+            var elements = new List<object>();
+            if (wantAnnotated) (markCount, elements) = DrawSetOfMarkOverlayWithElements(bmp, hwnd, r.left, r.top, maxEl);
             if (wantGrid) DrawCoordinateGridOverlay(bmp, r.left, r.top, bmp.Width, bmp.Height);
 
             SaveEncoded(bmp, outPath, format, maxWidth, quality);
@@ -244,6 +286,11 @@ internal static class ScreenCaptureEngine
                 annotated = wantAnnotated,
                 annotated_count = markCount,
                 grid = wantGrid,
+                space = "screen",
+                origin_x = r.left,
+                origin_y = r.top,
+                space_rect = new { x = r.left, y = r.top, w = r.Width, h = r.Height },
+                elements = wantAnnotated ? elements : null,
                 format,
                 mime_type = mimeType,
                 hwnd = (long)hwnd,
@@ -345,6 +392,8 @@ internal static class ScreenCaptureEngine
             annotated_count = markCount2,
             grid = wantGrid2,
             space = "screen",
+            origin_x = x,
+            origin_y = y,
             space_rect = new { x, y, w, h },
             elements = wantAnnotated2 ? elements2 : null,
             format,

@@ -1,6 +1,6 @@
 #!/usr/bin/env node
 /**
- * ZALVRYX PLUS v9.9.0 — PROGRAMMATIC ACTION & CONTRACT AUDITOR
+ * ZULVAKO v9.9.0 — PROGRAMMATIC ACTION & CONTRACT AUDITOR
  * Validates all 9 Mega-Domains:
  * - Zero duplicate action names within any domain
  * - Zero missing handlers for declared actions (simple, Pulse X, Host, Studio)

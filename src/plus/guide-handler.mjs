@@ -1,5 +1,5 @@
 /**
- * ZALVRYX PLUS — UNIFIED GUIDE & DOCTOR HANDLER
+ * ZULVAKO — UNIFIED GUIDE & DOCTOR HANDLER
  * Replaces legacy host/src/domains/guide.mjs and studio/src/domains/guide-domain.mjs.
  */
 
@@ -22,7 +22,7 @@ import { getDiagnostics, getTraceById } from "./diagnostics.mjs";
 const execFileAsync = promisify(execFile);
 
 const V7_TOPICS = {
-  execute: { domain: "Code", action: "execute", description: "Ejecuta JS async en sandbox node:vm con barrera real de realm, compilación VM cacheada, parallel/mapLimit/batch/sleep y fachadas para los 9 Mega-Dominios: desktop.*, pulse(), sh(), files.*, docs.*, browser.*, web.*, blender.*, video.*, audio.*, roblox.*, sys.*, debug.*, state.*, jobs.*, snippets.* y zalvryx.<Dominio>.<accion>()." },
+  execute: { domain: "Code", action: "execute", description: "Ejecuta JS async en sandbox node:vm con barrera real de realm, compilación VM cacheada, parallel/mapLimit/batch/sleep y fachadas para los 9 Mega-Dominios: desktop.*, pulse(), sh(), files.*, docs.*, browser.*, web.*, blender.*, video.*, audio.*, roblox.*, sys.*, debug.*, state.*, jobs.*, snippets.* y zulvako.<Dominio>.<accion>()." },
   search: { domain: "Code", action: "search", description: "Índice invertido ultrarrápido (palabras clave + sinónimos ES/EN) sobre las 614+ acciones y helpers, devolviendo firmas TypeScript (.d.ts) y ejemplos ejecutables." },
   describe: { domain: "Code", action: "describe", description: "Devuelve firmas TypeScript (.d.ts) granulares para un target ('Dominio', 'Dominio.accion') o lista targets[] con límite max_chars." },
   snippet: { domain: "Code", action: "snippet", description: "Administra macros JS reutilizables (op: 'save' | 'list' | 'get' | 'run' | 'delete')." },
@@ -35,7 +35,7 @@ const V7_TOPICS = {
   video_director: { domain: "Video", action: "direct_video", description: "Compilador TimelineProject -> Remotion 4 + TTS word-sync + caché SHA-256 + Auto-Foley + BGM -14 LUFS + yt-dlp." },
   code_mode: { domain: "Code", action: "execute", description: "Cloudflare Code Mode puro (2 tools: search + execute, >90% ahorro en tools/list) con acceso completo a los 9 Mega-Dominios." },
   security_profile: { domain: "System", action: "get_environment_info", description: "Política Personal sin fricción por defecto (permite shutdown programado, ajustes de usuario y paquetes; bloquea solo riesgo catastrófico irreversible con código humano de 6 caracteres)." },
-  plugins: { domain: "Guide", action: "doctor", description: "Sistema de plugins ESM de usuario en ZALVRYX_PLUGINS_DIR o ~/.zalvryx/plugins, integrados con _runWithSecurity y .d.ts." },
+  plugins: { domain: "Guide", action: "doctor", description: "Sistema de plugins ESM de usuario en ZULVAKO_PLUGINS_DIR o ~/.zulvako/plugins, integrados con _runWithSecurity y .d.ts." },
 };
 
 export async function executeGuide(plusKernel, action, params = {}, meta = {}) {
@@ -49,7 +49,7 @@ export async function executeGuide(plusKernel, action, params = {}, meta = {}) {
       is_plugin: Boolean(s.isPlugin),
       total_actions: plusKernel._collectActionsForSpec(s).length,
       star_capabilities: s.starCapabilities || [],
-      execute_one_liner: s.executeOneLiner || `await zalvryx.${s.name}.${(s.simpleActions || [])[0] || "status"}()`,
+      execute_one_liner: s.executeOneLiner || `await zulvako.${s.name}.${(s.simpleActions || [])[0] || "status"}()`,
       simple_actions: s.simpleActions || [],
       subdomains: [...(s.hostDomains || []), ...(s.studioSubdomains || [])],
     }));
@@ -66,7 +66,7 @@ export async function executeGuide(plusKernel, action, params = {}, meta = {}) {
         compact_tools: [...COMPACT_TOOL_NAMES],
         tool_modes: ["cloudflare", "compact", "full"],
         security_profile: getSecurityProfile(),
-        full_mode_env: "ZALVRYX_TOOL_MODE=full",
+        full_mode_env: "ZULVAKO_TOOL_MODE=full",
         code_mode_facades: [
           "desktop (understand, see, ocr, captureScreen, hud, pastePrompt, mouse, keys, game, window)",
           "pulse (burst UI steps)",
@@ -199,13 +199,13 @@ export async function executeGuide(plusKernel, action, params = {}, meta = {}) {
       const safeName = /^[A-Za-z]/.test(rawName) ? rawName : `Plugin${rawName}`;
       const slug = safeName.toLowerCase().replace(/[^a-z0-9_-]+/g, "-");
       const template = `/**
- * Zalvryx Plus User Plugin — ${safeName}
- * Drop this .mjs file into ZALVRYX_PLUGINS_DIR or ~/.zalvryx/plugins and run Guide.plugins({ op: "reload" }).
+ * Zulvako User Plugin — ${safeName}
+ * Drop this .mjs file into ZULVAKO_PLUGINS_DIR or ~/.zulvako/plugins and run Guide.plugins({ op: "reload" }).
  */
 export default {
   name: "${safeName}",
   version: "1.0.0",
-  description: "Plugin personalizado ${safeName} para Zalvryx Plus.",
+  description: "Plugin personalizado ${safeName} para Zulvako.",
   actions: {
     hello: {
       description: "Acción de ejemplo con validación de parámetros.",
@@ -310,10 +310,10 @@ export default {
     const localApp = process.env.LOCALAPPDATA || path.join(os.homedir(), "AppData", "Local");
     const robloxPluginsDir = path.join(localApp, "Roblox", "Plugins");
     const robloxPluginInstalled =
-      fs.existsSync(path.join(robloxPluginsDir, "ZalvryxStudioBridge.lua")) ||
-      fs.existsSync(path.join(robloxPluginsDir, "ZalvryxStudioBridge.rbxmx")) ||
+      fs.existsSync(path.join(robloxPluginsDir, "ZulvakoStudioBridge.lua")) ||
+      fs.existsSync(path.join(robloxPluginsDir, "ZulvakoStudioBridge.rbxmx")) ||
       (fs.existsSync(robloxPluginsDir) &&
-        fs.readdirSync(robloxPluginsDir).some((f) => /zalvryx/i.test(f)));
+        fs.readdirSync(robloxPluginsDir).some((f) => /zulvako/i.test(f)));
 
     const actionsTaken = [];
     const repairCommands = [];
@@ -352,7 +352,7 @@ export default {
         version: meta.version,
         node: process.version,
         security_profile: getSecurityProfile(),
-        tool_mode_default: process.env.ZALVRYX_TOOL_MODE || "compact",
+        tool_mode_default: process.env.ZULVAKO_TOOL_MODE || "compact",
         host_domains: plusKernel.hostEngine.domains.size,
         studio_subdomains: plusKernel.studioKernel.subdomains.size,
         compressed_domains: plusKernel.domains.size,

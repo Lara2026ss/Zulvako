@@ -3,7 +3,7 @@ using System.IO;
 using System.Text;
 using System.Text.Json.Nodes;
 
-namespace ZalvryxPulseX.Overlay;
+namespace ZulvakoPulseX.Overlay;
 
 internal sealed class PulseConfigSnapshot
 {
@@ -16,8 +16,8 @@ internal sealed class PulseConfigSnapshot
 }
 
 /// <summary>
-/// Manages persistent user preferences in %LOCALAPPDATA%\ZalvryxHost\pulse-config.json
-/// (or ZALVRYX_PULSE_CONFIG_PATH override for isolated tests).
+/// Manages persistent user preferences in %LOCALAPPDATA%\ZulvakoHost\pulse-config.json
+/// (or ZULVAKO_PULSE_CONFIG_PATH override for isolated tests).
 /// </summary>
 internal static class PulseConfigManager
 {
@@ -27,14 +27,14 @@ internal static class PulseConfigManager
 
     public static string GetConfigPath()
     {
-        string envOverride = Environment.GetEnvironmentVariable("ZALVRYX_PULSE_CONFIG_PATH");
+        string envOverride = Environment.GetEnvironmentVariable("ZULVAKO_PULSE_CONFIG_PATH");
         if (!string.IsNullOrWhiteSpace(envOverride))
             return Path.GetFullPath(envOverride.Trim());
 
         string localApp = Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData);
         if (string.IsNullOrWhiteSpace(localApp))
             localApp = Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.UserProfile), "AppData", "Local");
-        return Path.Combine(localApp, "ZalvryxHost", "pulse-config.json");
+        return Path.Combine(localApp, "ZulvakoHost", "pulse-config.json");
     }
 
     public static PulseConfigSnapshot Load(bool forceDisk = false)
@@ -45,9 +45,9 @@ internal static class PulseConfigManager
                 return Clone(_cached);
 
             var snap = new PulseConfigSnapshot();
-            string hudEnv = (Environment.GetEnvironmentVariable("ZALVRYX_PULSE_HUD") ?? "").Trim().ToLowerInvariant();
+            string hudEnv = (Environment.GetEnvironmentVariable("ZULVAKO_PULSE_HUD") ?? "").Trim().ToLowerInvariant();
             if (hudEnv is "off" or "0" or "false") snap.HudEnabled = false;
-            if (string.Equals(Environment.GetEnvironmentVariable("ZALVRYX_PULSE_HUD_MUTE"), "1", StringComparison.OrdinalIgnoreCase))
+            if (string.Equals(Environment.GetEnvironmentVariable("ZULVAKO_PULSE_HUD_MUTE"), "1", StringComparison.OrdinalIgnoreCase))
                 snap.HudSoundEnabled = false;
 
             string path = GetConfigPath();

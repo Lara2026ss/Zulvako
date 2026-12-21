@@ -5,14 +5,14 @@ import fs from "node:fs";
 import os from "node:os";
 import path from "node:path";
 import { z } from "zod";
-import { ErrorCode, RiskLevel, ZalvryxError } from "../contracts.mjs";
+import { ErrorCode, RiskLevel, ZulvakoError } from "../contracts.mjs";
 import { DomainDefinition } from "../engine.mjs";
 import { buildSandboxedEnv, redactString, validateOutboundUrl, validateSafePath } from "../security/index.mjs";
 import { registerVideoInspector } from "./video-inspector.mjs";
 
 const DEFAULT_CREATIVE_PROJECT_DIR =
-  process.env.ZALVRYX_CREATIVE_PROJECT_DIR ||
-  path.join(os.homedir(), ".gemini", "antigravity", "scratch", "zalvryx-creative-studio");
+  process.env.ZULVAKO_CREATIVE_PROJECT_DIR ||
+  path.join(os.homedir(), ".gemini", "antigravity", "scratch", "zulvako-creative-studio");
 
 function resolveProjectDir(rawDir) {
   if (rawDir) {
@@ -43,7 +43,7 @@ function resolveEngineScript(projectDir, scriptName) {
   for (const cand of candidates) {
     if (fs.existsSync(cand)) return cand;
   }
-  throw new ZalvryxError(
+  throw new ZulvakoError(
     ErrorCode.NOT_FOUND,
     `No se encontró el motor creativo '${scriptName}' en '${projectDir}\\scripts\\creative_engine'.`
   );
@@ -58,7 +58,7 @@ async function runCreativePython({ projectDir, scriptName, payload = null, timeo
   if (payload !== null) {
     tempPayloadFile = path.join(
       os.tmpdir(),
-      `zalvryx_creative_${Date.now()}_${Math.random().toString(36).slice(2, 8)}.json`
+      `zulvako_creative_${Date.now()}_${Math.random().toString(36).slice(2, 8)}.json`
     );
     fs.writeFileSync(tempPayloadFile, JSON.stringify({ ...payload, project_dir: projectDir }, null, 2), "utf8");
     args.push("--payload-json", `@${tempPayloadFile}`);
@@ -74,7 +74,7 @@ async function runCreativePython({ projectDir, scriptName, payload = null, timeo
           PYTHONIOENCODING: "utf-8",
           PYTHONUTF8: "1",
           TERM: "dumb",
-          ZALVRYX_CREATIVE_PROJECT_DIR: projectDir,
+          ZULVAKO_CREATIVE_PROJECT_DIR: projectDir,
         }),
         windowsHide: true,
       });
@@ -89,7 +89,7 @@ async function runCreativePython({ projectDir, scriptName, payload = null, timeo
           try {
             child.kill();
           } catch {}
-          reject(new ZalvryxError(ErrorCode.TIMEOUT, `Tiempo límite excedido ejecutando '${scriptName}'.`));
+          reject(new ZulvakoError(ErrorCode.TIMEOUT, `Tiempo límite excedido ejecutando '${scriptName}'.`));
         }
       }, timeoutMs);
 
@@ -103,7 +103,7 @@ async function runCreativePython({ projectDir, scriptName, payload = null, timeo
         if (!settled) {
           settled = true;
           clearTimeout(timer);
-          reject(new ZalvryxError(ErrorCode.EXECUTION_ERROR, `No se pudo iniciar Python (${pythonExe}): ${err.message}`));
+          reject(new ZulvakoError(ErrorCode.EXECUTION_ERROR, `No se pudo iniciar Python (${pythonExe}): ${err.message}`));
         }
       });
       child.on("close", (code) => {
@@ -114,7 +114,7 @@ async function runCreativePython({ projectDir, scriptName, payload = null, timeo
         const trimmed = stdout.trim();
         if (code !== 0) {
           const msg = redactString((stderr || trimmed || `Exit code ${code}`).slice(-1400));
-          reject(new ZalvryxError(ErrorCode.EXECUTION_ERROR, `Error en motor '${scriptName}' (código ${code}): ${msg}`));
+          reject(new ZulvakoError(ErrorCode.EXECUTION_ERROR, `Error en motor '${scriptName}' (código ${code}): ${msg}`));
           return;
         }
 
@@ -132,7 +132,7 @@ async function runCreativePython({ projectDir, scriptName, payload = null, timeo
             } catch {}
           }
           reject(
-            new ZalvryxError(
+            new ZulvakoError(
               ErrorCode.EXECUTION_ERROR,
               `Salida JSON inválida de '${scriptName}': ${redactString(trimmed.slice(-500))}`
             )
@@ -152,7 +152,7 @@ async function runCreativePython({ projectDir, scriptName, payload = null, timeo
 export function createCreativeDomain() {
   const dom = new DomainDefinition(
     "Creative",
-    "Dominio audiovisual nativo de Zalvryx Host: inspección de video fotograma por fotograma (video_inspector), análisis de referencias (yt-dlp/OpenCV/librosa), dibujo por capas en GIMP CLI (.xcf/PNG), dirección de prompts 8s para Google Veo 3 y montaje automático al beat con FFmpeg."
+    "Dominio audiovisual nativo de Zulvako Host: inspección de video fotograma por fotograma (video_inspector), análisis de referencias (yt-dlp/OpenCV/librosa), dibujo por capas en GIMP CLI (.xcf/PNG), dirección de prompts 8s para Google Veo 3 y montaje automático al beat con FFmpeg."
   );
 
   dom.register({
@@ -191,7 +191,7 @@ export function createCreativeDomain() {
       .strict(),
     handler: async (args) => {
       if (!args.url && !args.video_path) {
-        throw new ZalvryxError(ErrorCode.INVALID_ARGUMENT, "Proporciona 'url' o 'video_path' para analizar.");
+        throw new ZulvakoError(ErrorCode.INVALID_ARGUMENT, "Proporciona 'url' o 'video_path' para analizar.");
       }
       const projectDir = resolveProjectDir(args.project_dir);
       const safePayload = {

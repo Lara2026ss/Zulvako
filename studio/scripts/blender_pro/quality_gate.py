@@ -1,5 +1,5 @@
 """
-Zalvryx Plus v9.9.0 — Automatic Anti-Slop Quality Gate for Blender 5.x models.
+Zulvako v9.9.0 — Automatic Anti-Slop Quality Gate for Blender 5.x models.
 Detects boxy un-beveled primitives, missing/flat materials, non-manifold edges,
 floating parts (Z != 0), empty/degenerate geometry, and unrealistic scale.
 """
@@ -218,4 +218,128 @@ def audit_scene(exclude_prefixes=("ZStudio_",), min_parts=1, target_score=85):
             "min_z": min_z,
             "dimensions_m": dims,
         },
+    }
+
+
+def _aabb_gap_m(min_a, max_a, min_b, max_b):
+    """Minimum Euclidean gap in meters between two world-space AABBs (0.0 if touching/overlapping)."""
+    dx = max(0.0, min_a.x - max_b.x, min_b.x - max_a.x)
+    dy = max(0.0, min_a.y - max_b.y, min_b.y - max_a.y)
+    dz = max(0.0, min_a.z - max_b.z, min_b.z - max_a.z)
+    return (dx * dx + dy * dy + dz * dz) ** 0.5
+
+
+def audit_assembly(parts_spec=None, exclude_prefixes=("ZStudio_",), max_gap_mm=2.0, triangle_budget=None, target_dimensions_cm=None):
+    """
+    Quantitative Assembly & Measurement Audit (Rule 09/10/11: Measure, don't eyeball).
+    - Computes per-part world AABB dimensions in cm.
+    - Measures parent-child contact gaps in mm (0 mm target when attach_to / parent is declared).
+    - Checks total triangle budget and target bounding-box dimensions vs parts.json.
+    - Returns at most 5 numbered actionable critic_fixes.
+    """
+    objs = [
+        o for o in bpy.data.objects
+        if o.type == "MESH" and not any(o.name.startswith(p) for p in exclude_prefixes)
+    ]
+    by_name = {o.name: o for o in objs}
+    by_lower = {o.name.lower(): o for o in objs}
+
+    base = audit_scene(exclude_prefixes=exclude_prefixes)
+    part_metrics = []
+    bboxes = {}
+    for o in objs:
+        mn, mx = world_bbox([o])
+        bboxes[o.name] = (mn, mx)
+        bm = bmesh.new()
+        bm.from_mesh(o.data)
+        tris = sum(max(1, len(f.verts) - 2) for f in bm.faces)
+        bm.free()
+        part_metrics.append({
+            "name": o.name,
+            "tris": tris,
+            "min_m": [round(mn.x, 4), round(mn.y, 4), round(mn.z, 4)],
+            "max_m": [round(mx.x, 4), round(mx.y, 4), round(mx.z, 4)],
+            "size_cm": [
+                round((mx.x - mn.x) * 100.0, 2),
+                round((mx.y - mn.y) * 100.0, 2),
+                round((mx.z - mn.z) * 100.0, 2),
+            ],
+        })
+
+    gaps = []
+    spec_deltas = []
+    critic_fixes = []
+
+    if isinstance(parts_spec, list):
+        for p in parts_spec:
+            pid = str(p.get("id") or p.get("name") or "")
+            obj = by_name.get(pid) or by_lower.get(pid.lower())
+            if not obj:
+                critic_fixes.append(f"Missing part '{pid}' declared in parts.json.")
+                continue
+            mn, mx = bboxes[obj.name]
+            # Check parent / attach_to gap in mm
+            attach = p.get("attach_to") or p.get("parent")
+            if attach:
+                parent_obj = by_name.get(str(attach)) or by_lower.get(str(attach).lower())
+                if parent_obj and parent_obj.name in bboxes:
+                    p_mn, p_mx = bboxes[parent_obj.name]
+                    gap_mm = round(_aabb_gap_m(mn, mx, p_mn, p_mx) * 1000.0, 2)
+                    gaps.append({"part": obj.name, "parent": parent_obj.name, "gap_mm": gap_mm, "ok": gap_mm <= float(max_gap_mm)})
+                    if gap_mm > float(max_gap_mm):
+                        critic_fixes.append(
+                            f"Part '{obj.name}' floats {gap_mm} mm away from parent '{parent_obj.name}' (max {max_gap_mm} mm) — translate to close gap to 0 mm."
+                        )
+            # Check declared dimensions_cm if provided
+            exp_cm = p.get("dimensions_cm") or p.get("size_cm")
+            if isinstance(exp_cm, (list, tuple)) and len(exp_cm) == 3:
+                act_cm = [(mx.x - mn.x) * 100.0, (mx.y - mn.y) * 100.0, (mx.z - mn.z) * 100.0]
+                deltas = [round(act_cm[i] - float(exp_cm[i]), 2) for i in range(3)]
+                max_d = max(abs(d) for d in deltas)
+                spec_deltas.append({"part": obj.name, "expected_cm": list(exp_cm), "actual_cm": [round(x, 2) for x in act_cm], "delta_cm": deltas})
+                if max_d > 1.5:
+                    critic_fixes.append(
+                        f"Part '{obj.name}' size delta is {deltas} cm vs parts.json {list(exp_cm)} cm — rescale to match target dimensions."
+                    )
+
+    total_tris = base["metrics"]["tris"]
+    budget_ok = True
+    if triangle_budget is not None and int(triangle_budget) > 0:
+        budget_ok = total_tris <= int(triangle_budget)
+        if not budget_ok:
+            critic_fixes.append(
+                f"Total triangles ({total_tris}) exceed triangle_budget ({int(triangle_budget)}) — decimate/simplify by {total_tris - int(triangle_budget)} tris."
+            )
+
+    if isinstance(target_dimensions_cm, (list, tuple)) and len(target_dimensions_cm) == 3 and objs:
+        act_dims_cm = [round(d * 100.0, 2) for d in base["metrics"]["dimensions_m"]]
+        deltas = [round(act_dims_cm[i] - float(target_dimensions_cm[i]), 2) for i in range(3)]
+        if max(abs(d) for d in deltas) > 2.0:
+            critic_fixes.append(
+                f"Overall bounding box is {act_dims_cm} cm vs target {list(target_dimensions_cm)} cm (delta {deltas} cm)."
+            )
+
+    for iss in base["issues"]:
+        if len(critic_fixes) < 5:
+            critic_fixes.append(iss["message"])
+
+    floating_gaps = [g for g in gaps if not g["ok"]]
+    assembly_passed = bool(base["passed"] and budget_ok and len(floating_gaps) == 0)
+
+    return {
+        "ok": True,
+        "assembly_passed": assembly_passed,
+        "score": base["score"],
+        "budget_ok": budget_ok,
+        "triangle_budget": int(triangle_budget) if triangle_budget else None,
+        "total_tris": total_tris,
+        "grounded_z": base["metrics"]["grounded_z"],
+        "min_z_m": base["metrics"]["min_z"],
+        "dimensions_cm": [round(d * 100.0, 2) for d in base["metrics"]["dimensions_m"]],
+        "part_count": len(objs),
+        "parts": part_metrics,
+        "parent_child_gaps": gaps,
+        "spec_deltas": spec_deltas,
+        "critic_fixes": critic_fixes[:5],
+        "quality_issues": base["issues"],
     }

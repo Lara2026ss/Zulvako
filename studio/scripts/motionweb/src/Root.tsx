@@ -28,7 +28,7 @@ const DEFAULT_PROPS: KineticCommercialProps = {
       type: "outro",
       durationInFrames: 120,
       theme: "light",
-      subtitle: "by ALVRYX",
+      subtitle: "by SANIKO",
     },
   ],
 };

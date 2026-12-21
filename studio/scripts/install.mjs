@@ -1,6 +1,6 @@
 #!/usr/bin/env node
 /**
- * ZALVRYX ROBLOX STUDIO SUITE v2.1 — CLI INSTALLER & DOCTOR
+ * ZULVAKO ROBLOX STUDIO SUITE v2.1 — CLI INSTALLER & DOCTOR
  *
  * Usage:
  *   node scripts/install.mjs                         # Install Roblox plugin + register in Antigravity
@@ -72,7 +72,7 @@ function printHumanSummary(title, payload) {
 const opts = parseArgs(process.argv.slice(2));
 
 if (opts.help) {
-  console.log(`Zalvryx Roblox Studio Suite — Installer & Doctor
+  console.log(`Zulvako Roblox Studio Suite — Installer & Doctor
 
 Usage:
   node scripts/install.mjs [options]
@@ -81,8 +81,8 @@ Options:
   --client <name>       antigravity (default), claude, cursor, codex, or all
   --server-name <name>  MCP server key name (default: ${DEFAULT_SERVER_NAME})
   --port <number>       HTTP Bridge port (default: ${DEFAULT_BRIDGE_PORT})
-  --skip-plugin         Skip installing ZalvryxRobloxBridge.lua into Roblox Studio
-  --plugin-only         Only install ZalvryxRobloxBridge.lua into Roblox Studio
+  --skip-plugin         Skip installing ZulvakoRobloxBridge.lua into Roblox Studio
+  --plugin-only         Only install ZulvakoRobloxBridge.lua into Roblox Studio
   --doctor              Inspect installation health without making changes
   --uninstall           Remove MCP client entries and Studio plugin
   --json                Output pure JSON
@@ -93,7 +93,7 @@ Options:
 if (opts.doctor) {
   const report = inspectInstallationDoctor(ROOT_DIR, { serverName: opts.serverName });
   if (opts.json) console.log(JSON.stringify(report, null, 2));
-  else printHumanSummary("Zalvryx Roblox Studio Suite — Doctor", report);
+  else printHumanSummary("Zulvako Roblox Studio Suite — Doctor", report);
   process.exit(report.healthy ? 0 : 1);
 }
 
@@ -129,7 +129,7 @@ if (opts.json) {
   console.log(JSON.stringify(results, null, 2));
 } else {
   printHumanSummary(
-    opts.uninstall ? "Zalvryx Roblox Studio Suite — Uninstall" : "Zalvryx Roblox Studio Suite — Install",
+    opts.uninstall ? "Zulvako Roblox Studio Suite — Uninstall" : "Zulvako Roblox Studio Suite — Install",
     results
   );
 }

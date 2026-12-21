@@ -104,8 +104,8 @@ test("v9.6.1 Blender 5.x E2E: relief + silhouette + inspect + glb export + 2x2 E
     assert.equal(prev._mcp_images[0].mimeType, "image/jpeg");
     assert.equal(prev.views.length, 4);
 
-    if (process.env.ZALVRYX_BLENDER_SAVE_PREVIEW) {
-      fs.copyFileSync(prevPath, process.env.ZALVRYX_BLENDER_SAVE_PREVIEW);
+    if (process.env.ZULVAKO_BLENDER_SAVE_PREVIEW) {
+      fs.copyFileSync(prevPath, process.env.ZULVAKO_BLENDER_SAVE_PREVIEW);
     }
   } finally {
     fs.rmSync(tmpDir, { recursive: true, force: true });

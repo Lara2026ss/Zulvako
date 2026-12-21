@@ -1,5 +1,5 @@
 /**
- * ZALVRYX PLUS v5.6.0 — HUMAN-CRAFT & SURGICAL REAL-TIME VIDEO ENGINE
+ * ZULVAKO v5.6.0 — HUMAN-CRAFT & SURGICAL REAL-TIME VIDEO ENGINE
  * Built from real human editing craft (J/L-cuts, organic micro-zooms, adaptive typography,
  * true sidechain vocal ducking, natural filmic grading, non-destructive timeline projects,
  * and frame/segment-accurate surgical patching without full re-renders).
@@ -366,7 +366,7 @@ export const VIDEO_CRAFT_ACTIONS = {
     description:
       "Gestiona un proyecto de línea de tiempo no destructivo (*.zvp.json) para iterar y editar cualquier marca de tiempo al instante: op='create' | 'get' | 'add_op' | 'update_op' | 'remove_op' | 'render'.",
     handler: async (_engines, params = {}) => {
-      const projPath = path.resolve(params.project_path || path.join(os.tmpdir(), "zalvryx_project.zvp.json"));
+      const projPath = path.resolve(params.project_path || path.join(os.tmpdir(), "zulvako_project.zvp.json"));
       const op = String(params.op || "get").toLowerCase();
 
       if (op === "create") {

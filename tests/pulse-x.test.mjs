@@ -11,7 +11,7 @@ import { RiskLevel } from "../host/src/contracts.mjs";
 
 function readToken() {
   const localApp = process.env.LOCALAPPDATA || path.join(os.homedir(), "AppData", "Local");
-  const p = path.join(localApp, "ZalvryxHost", "security", `pulsex_${PULSE_X_PORT}.token`);
+  const p = path.join(localApp, "ZulvakoHost", "security", `pulsex_${PULSE_X_PORT}.token`);
   return fs.existsSync(p) ? fs.readFileSync(p, "utf8").trim() : "";
 }
 
@@ -72,7 +72,7 @@ test("Pulse X HTTP hardening (401/403/413), verb short-circuit, screenshot_on_fa
       hud: false,
       task_label: "Validar short-circuit",
       steps: [
-        { verb: "attach", window_title: "__ZALVRYX_NON_EXISTENT_WINDOW_9999__", label: "Inexistente" },
+        { verb: "attach", window_title: "__ZULVAKO_NON_EXISTENT_WINDOW_9999__", label: "Inexistente" },
         { verb: "read", label: "No debe ejecutarse" },
       ],
     });
@@ -102,12 +102,12 @@ test("Pulse X HTTP hardening (401/403/413), verb short-circuit, screenshot_on_fa
 
 test("Pulse X Pro v8.5: /hud/state, multi-monitor capture, pulse_record lifecycle & .d.ts search", async () => {
   const { kernel } = await createPlusServer({ lazyRobloxBridge: true });
-  const prevHudEnv = process.env.ZALVRYX_PULSE_HUD;
+  const prevHudEnv = process.env.ZULVAKO_PULSE_HUD;
   try {
-    // 1. ZALVRYX_PULSE_HUD=off skips /hud/state cleanly without launching Pulse X
-    process.env.ZALVRYX_PULSE_HUD = "off";
+    // 1. ZULVAKO_PULSE_HUD=off skips /hud/state cleanly without launching Pulse X
+    process.env.ZULVAKO_PULSE_HUD = "off";
     await notifyHudStateBestEffort("thinking", "NoOpTest");
-    process.env.ZALVRYX_PULSE_HUD = prevHudEnv ?? "auto";
+    process.env.ZULVAKO_PULSE_HUD = prevHudEnv ?? "auto";
 
     // 2. .d.ts search discovers pulse_record / desktop.record and monitor parameter
     const recSearch = await kernel.execute("search", { query: "grabar macro" });
@@ -371,8 +371,8 @@ test("Pulse X Pro v8.5: /hud/state, multi-monitor capture, pulse_record lifecycl
     assert.equal(hCancel.ok, true);
     assert.equal(hCancel.data.cancelled, 1);
   } finally {
-    if (prevHudEnv === undefined) delete process.env.ZALVRYX_PULSE_HUD;
-    else process.env.ZALVRYX_PULSE_HUD = prevHudEnv;
+    if (prevHudEnv === undefined) delete process.env.ZULVAKO_PULSE_HUD;
+    else process.env.ZULVAKO_PULSE_HUD = prevHudEnv;
     await kernel.shutdown();
   }
 });

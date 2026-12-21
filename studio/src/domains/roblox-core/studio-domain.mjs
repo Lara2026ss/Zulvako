@@ -182,7 +182,7 @@ export function registerStudioDomain(kernel) {
             return bridge.dispatch("Studio", "reset_to_baseplate", { clearScripts: args.clearScripts }, { sessionId, signal });
           }
           const targetPath = path.resolve(
-            args.outputPath || path.join(os.homedir(), "Documents", `Zalvryx_Baseplate_${Date.now()}_${crypto.randomUUID().slice(0, 6)}.rbxlx`)
+            args.outputPath || path.join(os.homedir(), "Documents", `Zulvako_Baseplate_${Date.now()}_${crypto.randomUUID().slice(0, 6)}.rbxlx`)
           );
           try {
             fs.mkdirSync(path.dirname(targetPath), { recursive: true });

@@ -1,5 +1,5 @@
 /**
- * ZALVRYX PLUS — FILE EDIT BATCH OPERATIONS (v9.8.0)
+ * ZULVAKO — FILE EDIT BATCH OPERATIONS (v9.8.0)
  * Extracted from src/plus/file-edit-helpers.mjs.
  * Provides atomic multi-file apply+syntax-check and controlled find/replace batch edits.
  */
@@ -86,7 +86,7 @@ export function findAndReplaceBatchFilesImpl(params = {}, deps) {
     return { ok: false, error: `Expresión regular inválida: ${err.message}` };
   }
 
-  const ignored = new Set(["node_modules", ".git", "bin", "obj", ".remotion", "dist", "artifacts", ".zalvryx_backups"]);
+  const ignored = new Set(["node_modules", ".git", "bin", "obj", ".remotion", "dist", "artifacts", ".zulvako_backups"]);
   const matchedFiles = [];
 
   function walk(dir) {

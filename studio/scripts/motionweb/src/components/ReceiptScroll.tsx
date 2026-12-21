@@ -16,7 +16,7 @@ export const ReceiptScroll: React.FC<{
   totalValue?: string;
   styleSpec: StyleSpec;
 }> = ({
-  title = "ZALVRYX STUDIO AUDIT",
+  title = "ZULVAKO STUDIO AUDIT",
   subtitle = "COST & TOKEN BREAKDOWN",
   items = [
     { label: "tools/list (cloudflare)", value: "206 tok" },

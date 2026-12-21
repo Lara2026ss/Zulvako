@@ -1,5 +1,5 @@
 /**
- * ZALVRYX PLUS — OAUTH 2.1 & PIN PAIRING STORE (DPAPI-BACKED)
+ * ZULVAKO — OAUTH 2.1 & PIN PAIRING STORE (DPAPI-BACKED)
  * - Stores DCR clients (max 50, LRU) and SHA-256 token hashes inside LocalDpapiVault (`remote_oauth_*`).
  * - Never stores plaintext access/refresh tokens on disk.
  * - Implements refresh_token rotation with reuse detection (revokes entire token family on reuse).

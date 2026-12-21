@@ -73,7 +73,7 @@ test("hud-icon-detector priority table (18 cases: code vs docs vs git vs termina
 test("AntigravityActivityWatcher defaults to 'auto' and PastePrompt checks focus/submit honesty", () => {
   const watcherPath = path.join(ROOT, "services", "pulse-x-service", "Overlay", "AntigravityActivityWatcher.cs");
   const watcherSrc = fs.readFileSync(watcherPath, "utf8");
-  assert.ok(watcherSrc.includes('GetEnvironmentVariable("ZALVRYX_AGY_WATCHER") ?? "auto"'), "AGY watcher must default to auto");
+  assert.ok(watcherSrc.includes('GetEnvironmentVariable("ZULVAKO_AGY_WATCHER") ?? "auto"'), "AGY watcher must default to auto");
 
   const dispPath = path.join(ROOT, "services", "pulse-x-service", "Input", "BackgroundDispatcher.Input.cs");
   const dispSrc = fs.readFileSync(dispPath, "utf8");

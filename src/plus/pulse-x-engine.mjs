@@ -1,5 +1,5 @@
 /**
- * ZALVRYX PLUS v7.0 — PULSE X ENGINE
+ * ZULVAKO v7.0 — PULSE X ENGINE
  * Unified, ultra-fast background desktop automation engine:
  * - Native C# Burst Pipelines (`steps`) with short-circuit, latencies_ms, screenshot_on_fail, hud & automatic `snapshot_diff`
  * - Fluent `desktop` & `desktop.window(titleOrHwnd)` SDK for JS `code` scripts
@@ -144,7 +144,7 @@ export function createDesktopSdk(callPulseX) {
 export async function runPulseXScript(callPulseX, params = {}, ctx = {}) {
   // Support native C# Burst Pipeline when `steps` is provided
   if (Array.isArray(params.steps) && params.steps.length > 0 && !params.code && !params.script) {
-    const hudEnv = String(process.env.ZALVRYX_PULSE_HUD || "auto").trim().toLowerCase();
+    const hudEnv = String(process.env.ZULVAKO_PULSE_HUD || "auto").trim().toLowerCase();
     const hudEnabled = params.hud !== undefined ? Boolean(params.hud) : hudEnv !== "off";
     const total = params.steps.length;
     if (typeof ctx?.onProgress === "function") {
@@ -222,7 +222,7 @@ export async function runPulseXScript(callPulseX, params = {}, ctx = {}) {
   const started = Date.now();
 
   try {
-    const script = new vm.Script(wrapped, { filename: "zalvryx-pulse-x.mjs" });
+    const script = new vm.Script(wrapped, { filename: "zulvako-pulse-x.mjs" });
     const execPromise = script.runInContext(context, { timeout: Math.min(timeoutMs, 10_000) });
     let timer = null;
     const timeoutPromise = new Promise((_, reject) => {

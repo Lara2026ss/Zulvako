@@ -1,5 +1,5 @@
 /**
- * ZALVRYX PLUS — SHA-256 CONTENT-ADDRESSED VIDEO CACHE
+ * ZULVAKO — SHA-256 CONTENT-ADDRESSED VIDEO CACHE
  * Namespaces: "voice" | "foley" | "render"
  * Features: canonical SHA-256 hashing, external file fingerprint (mtime/size),
  * automatic LRU eviction (default 500 MB cap + max age), and clearVideoCache().
@@ -14,14 +14,14 @@ const DEFAULT_MAX_BYTES = 500 * 1024 * 1024;
 const DEFAULT_MAX_AGE_MS = 7 * 24 * 3600 * 1000;
 
 export function getVideoCacheDir() {
-  if (process.env.ZALVRYX_VIDEO_CACHE_DIR) {
-    return path.resolve(process.env.ZALVRYX_VIDEO_CACHE_DIR);
+  if (process.env.ZULVAKO_VIDEO_CACHE_DIR) {
+    return path.resolve(process.env.ZULVAKO_VIDEO_CACHE_DIR);
   }
   const localApp = process.env.LOCALAPPDATA;
   if (localApp) {
-    return path.join(localApp, "ZalvryxHost", "cache", "video");
+    return path.join(localApp, "ZulvakoHost", "cache", "video");
   }
-  return path.join(os.tmpdir(), "zalvryx_video_cache");
+  return path.join(os.tmpdir(), "zulvako_video_cache");
 }
 
 function canonicalStringify(val) {

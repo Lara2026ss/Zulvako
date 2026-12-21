@@ -1,5 +1,5 @@
 /**
- * ZALVRYX PLUS — WORD-SYNCED VOICEOVER TTS ENGINE
+ * ZULVAKO — WORD-SYNCED VOICEOVER TTS ENGINE
  * Providers: "auto" | "sapi" (Windows native offline) | "edge-tts" (optional Python neural) | "mock" (deterministic)
  * Output: { ok, provider_used, audio_path, srt_path, duration_sec, words, markers, cache_hit }
  */
@@ -282,11 +282,11 @@ export async function synthesizeVoiceover(opts = {}, ctx = {}) {
     }
   }
 
-  const outDir = opts.output_dir ? path.resolve(opts.output_dir) : path.join(os.tmpdir(), "zalvryx_voice");
+  const outDir = opts.output_dir ? path.resolve(opts.output_dir) : path.join(os.tmpdir(), "zulvako_voice");
   fs.mkdirSync(outDir, { recursive: true });
   const id = crypto.randomBytes(5).toString("hex");
-  const baseWav = path.join(outDir, `zalvryx_tts_${id}.wav`);
-  const baseSrt = path.join(outDir, `zalvryx_tts_${id}.srt`);
+  const baseWav = path.join(outDir, `zulvako_tts_${id}.wav`);
+  const baseSrt = path.join(outDir, `zulvako_tts_${id}.srt`);
 
   let result;
   let audioPath = baseWav;
@@ -299,7 +299,7 @@ export async function synthesizeVoiceover(opts = {}, ctx = {}) {
     const hasEdge = await isEdgeTtsAvailable(ctx?.signal);
     if (hasEdge) {
       try {
-        audioPath = path.join(outDir, `zalvryx_tts_${id}.mp3`);
+        audioPath = path.join(outDir, `zulvako_tts_${id}.mp3`);
         result = await synthesizeEdgeTts(text, { voice: voice || "es-MX-DaliaNeural", rate }, audioPath, ctx?.signal);
       } catch {
         audioPath = baseWav;

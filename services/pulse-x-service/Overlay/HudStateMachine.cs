@@ -1,4 +1,4 @@
-namespace ZalvryxPulseX.Overlay;
+namespace ZulvakoPulseX.Overlay;
 
 internal enum HudLifecycleState
 {

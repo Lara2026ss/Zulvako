@@ -90,7 +90,7 @@ export function registerMusicStudioDomain(kernel) {
         local: async ({ args }) => runMusicEngine("mix_and_master", args),
       },
       import_stem: {
-        description: "Importa pistas o stems externos (ej. exportados de FL Studio) a la biblioteca organizada de Zalvryx Studio.",
+        description: "Importa pistas o stems externos (ej. exportados de FL Studio) a la biblioteca organizada de Zulvako Studio.",
         params: { sourcePath: "string (requerido)", name: "string", bpm: "number", category: "string (stem|music|sfx)" },
         timeoutMs: 30_000,
         local: async ({ args }) => runMusicEngine("import_stem", { ...args, libraryDir: DEFAULT_STEMS_DIR }),

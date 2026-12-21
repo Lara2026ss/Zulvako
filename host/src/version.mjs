@@ -1,4 +1,4 @@
-/** Official version & identity constants for Zalvryx Plus (dynamically synced with package.json). */
+/** Official version & identity constants for Zulvako (dynamically synced with package.json). */
 
 import fs from "node:fs";
 import path from "node:path";
@@ -20,8 +20,8 @@ function readPackageVersion() {
 }
 
 export const VERSION = readPackageVersion();
-export const PRODUCT_NAME = "Zalvryx Plus";
+export const PRODUCT_NAME = "Zulvako";
 export const PRODUCT_VERSION = `v${VERSION}`;
 export const PRODUCT_LABEL = `${PRODUCT_NAME} ${VERSION}`;
-export const SERVER_IDENTIFIER = "zalvryx-plus";
-export const RESOURCE_SCHEME = "zalvryx://";
+export const SERVER_IDENTIFIER = "zulvako";
+export const RESOURCE_SCHEME = "zulvako://";

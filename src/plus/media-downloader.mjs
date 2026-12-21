@@ -1,5 +1,5 @@
 /**
- * ZALVRYX PLUS v9.7.0 — FIRST-CLASS MEDIA DOWNLOADER (yt-dlp + JobManager)
+ * ZULVAKO v9.7.0 — FIRST-CLASS MEDIA DOWNLOADER (yt-dlp + JobManager)
  * Reuses media binary discovery and safe process runner from host/src/domains/video/inspector-helpers.mjs.
  * Zero shell interpolation, strict http/https URL validation, flag-injection defense ('--'), and validateSafePath.
  */
@@ -7,7 +7,7 @@
 import fs from "node:fs";
 import os from "node:os";
 import path from "node:path";
-import { ErrorCode, ZalvryxError } from "../../host/src/contracts.mjs";
+import { ErrorCode, ZulvakoError } from "../../host/src/contracts.mjs";
 import { redactString, validateSafePath } from "../../host/src/security/index.mjs";
 import {
   isYoutubeUrl,
@@ -31,7 +31,7 @@ function appendCookieArgs(args, opts = {}) {
   if (opts.cookies_from_browser !== undefined && opts.cookies_from_browser !== null && opts.cookies_from_browser !== "") {
     const b = String(opts.cookies_from_browser).trim().toLowerCase();
     if (!ALLOWED_COOKIE_BROWSERS.has(b)) {
-      throw new ZalvryxError(
+      throw new ZulvakoError(
         ErrorCode.INVALID_ARGUMENT,
         `cookies_from_browser inválido: '${b}'. Permitidos: chrome, edge, firefox.`
       );
@@ -53,10 +53,10 @@ function formatYtDlpError(prefix, rawOutput) {
 }
 
 export function getDefaultDownloadDir() {
-  if (process.env.ZALVRYX_MEDIA_DIR) {
-    return path.resolve(process.env.ZALVRYX_MEDIA_DIR);
+  if (process.env.ZULVAKO_MEDIA_DIR) {
+    return path.resolve(process.env.ZULVAKO_MEDIA_DIR);
   }
-  return path.join(os.homedir(), "Downloads", "ZalvryxMedia");
+  return path.join(os.homedir(), "Downloads", "ZulvakoMedia");
 }
 
 export function resolveDownloadDir(outputDir) {
@@ -67,25 +67,25 @@ export function resolveDownloadDir(outputDir) {
 export function validateMediaUrl(rawUrl) {
   const s = String(rawUrl ?? "").trim();
   if (!s) {
-    throw new ZalvryxError(ErrorCode.INVALID_ARGUMENT, "Se requiere una URL válida.");
+    throw new ZulvakoError(ErrorCode.INVALID_ARGUMENT, "Se requiere una URL válida.");
   }
   if (s.startsWith("-") || s.includes("\0") || /[\r\n]/.test(s)) {
-    throw new ZalvryxError(ErrorCode.SECURITY_VIOLATION, "URL rechazada por seguridad (posible inyección de flags o caracteres de control).");
+    throw new ZulvakoError(ErrorCode.SECURITY_VIOLATION, "URL rechazada por seguridad (posible inyección de flags o caracteres de control).");
   }
   let parsed;
   try {
     parsed = new URL(s);
   } catch {
-    throw new ZalvryxError(ErrorCode.INVALID_ARGUMENT, `URL inválida: '${redactString(s)}'.`);
+    throw new ZulvakoError(ErrorCode.INVALID_ARGUMENT, `URL inválida: '${redactString(s)}'.`);
   }
   if (parsed.protocol !== "http:" && parsed.protocol !== "https:") {
-    throw new ZalvryxError(
+    throw new ZulvakoError(
       ErrorCode.SECURITY_VIOLATION,
       `Esquema '${parsed.protocol}' no permitido. Solo http:// o https://.`
     );
   }
   if (parsed.username || parsed.password) {
-    throw new ZalvryxError(ErrorCode.SECURITY_VIOLATION, "No se permiten credenciales embebidas en la URL.");
+    throw new ZulvakoError(ErrorCode.SECURITY_VIOLATION, "No se permiten credenciales embebidas en la URL.");
   }
   return parsed.toString();
 }
@@ -107,7 +107,7 @@ export async function resolveYtDlpInvocation(binaries = null) {
 export function sanitizeTemplate(tmpl) {
   const raw = String(tmpl || "%(title).120s [%(id)s].%(ext)s").trim();
   if (raw.includes("..") || raw.includes("\0") || /^[\\/]/.test(raw) || /^[a-zA-Z]:/.test(raw)) {
-    throw new ZalvryxError(ErrorCode.SECURITY_VIOLATION, "filename_template inválido (no se permiten rutas absolutas ni '..').");
+    throw new ZulvakoError(ErrorCode.SECURITY_VIOLATION, "filename_template inválido (no se permiten rutas absolutas ni '..').");
   }
   return raw;
 }
@@ -251,7 +251,7 @@ export async function videoInfo(url, opts = {}) {
   const safeUrl = validateMediaUrl(url);
   const inv = opts._ytdlpInvocation || (await resolveYtDlpInvocation());
   if (!inv.exe) {
-    throw new ZalvryxError(
+    throw new ZulvakoError(
       ErrorCode.NOT_FOUND,
       "yt-dlp no está instalado. Instálalo con: winget install yt-dlp.yt-dlp o pip install -U yt-dlp"
     );
@@ -260,7 +260,7 @@ export async function videoInfo(url, opts = {}) {
   const args = [...inv.prefixArgs, ...buildYtDlpInfoArgs(safeUrl, opts)];
   const res = await runner(inv.exe, args, { timeoutMs: Math.min(Number(opts.timeout_ms || 30_000), 90_000) });
   if (res.code !== 0) {
-    throw new ZalvryxError(
+    throw new ZulvakoError(
       ErrorCode.EXECUTION_ERROR,
       formatYtDlpError("yt-dlp falló al obtener metadatos", res.stderr || res.stdout)
     );
@@ -269,7 +269,7 @@ export async function videoInfo(url, opts = {}) {
   try {
     meta = JSON.parse(res.stdout || "{}");
   } catch {
-    throw new ZalvryxError(ErrorCode.EXECUTION_ERROR, "yt-dlp devolvió JSON inválido.");
+    throw new ZulvakoError(ErrorCode.EXECUTION_ERROR, "yt-dlp devolvió JSON inválido.");
   }
   const fmts = summarizeFormats(meta.formats);
   const bestSize = Number(meta.filesize || meta.filesize_approx || fmts[0]?.estimated_size_bytes || 0) || null;
@@ -311,7 +311,7 @@ export async function videoDownload(url, opts = {}, ctx = {}) {
 
   const inv = opts._ytdlpInvocation || (await resolveYtDlpInvocation());
   if (!inv.exe) {
-    throw new ZalvryxError(
+    throw new ZulvakoError(
       ErrorCode.NOT_FOUND,
       "yt-dlp no está instalado. Instálalo con: winget install yt-dlp.yt-dlp o pip install -U yt-dlp"
     );
@@ -327,7 +327,7 @@ export async function videoDownload(url, opts = {}, ctx = {}) {
   });
 
   if (res.code !== 0) {
-    throw new ZalvryxError(
+    throw new ZulvakoError(
       ErrorCode.EXECUTION_ERROR,
       formatYtDlpError("yt-dlp falló al descargar", res.stderr || res.stdout)
     );
@@ -361,13 +361,13 @@ export async function videoSubtitles(url, opts = {}) {
   const lang = SAFE_LANG_RE.test(String(opts.lang || "es").trim()) ? String(opts.lang || "es").trim() : "es";
   const inv = opts._ytdlpInvocation || (await resolveYtDlpInvocation());
   if (!inv.exe) {
-    throw new ZalvryxError(
+    throw new ZulvakoError(
       ErrorCode.NOT_FOUND,
       "yt-dlp no está instalado. Instálalo con: winget install yt-dlp.yt-dlp o pip install -U yt-dlp"
     );
   }
 
-  const tmpDir = fs.mkdtempSync(path.join(os.tmpdir(), "zalvryx-subs-"));
+  const tmpDir = fs.mkdtempSync(path.join(os.tmpdir(), "zulvako-subs-"));
   try {
     const runner = opts._runProcess || runProcess;
     const args = [...inv.prefixArgs, ...buildYtDlpSubtitlesArgs(safeUrl, { lang, outDir: tmpDir })];
@@ -375,7 +375,7 @@ export async function videoSubtitles(url, opts = {}) {
     const subFiles = fs.readdirSync(tmpDir).filter((f) => /\.(vtt|srt|ttml|srv3)$/i.test(f));
     if (subFiles.length === 0) {
       if (res.code !== 0) {
-        throw new ZalvryxError(
+        throw new ZulvakoError(
           ErrorCode.EXECUTION_ERROR,
           formatYtDlpError(`No se pudieron descargar subtítulos (${lang})`, res.stderr || res.stdout)
         );

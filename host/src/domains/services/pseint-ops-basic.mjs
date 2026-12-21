@@ -8,7 +8,7 @@ import os from "node:os";
 import path from "node:path";
 import { promisify } from "node:util";
 import { z } from "zod";
-import { ErrorCode, RiskLevel, ZalvryxError } from "../../contracts.mjs";
+import { ErrorCode, RiskLevel, ZulvakoError } from "../../contracts.mjs";
 import { buildSandboxedEnv, validateSafePath } from "../../security/index.mjs";
 import { EXPORT_LANGUAGES, PSEINT_TEMPLATES, findPseintBinaries } from "./pseint-templates.mjs";
 import { runPseintCli, validatePseintCode } from "./pseint-cli.mjs";
@@ -63,7 +63,7 @@ export function registerPseintBasicOps(dom) {
       .strict(),
     handler: async (args) => {
       if (!args.path && !args.code) {
-        throw new ZalvryxError(ErrorCode.INVALID_ARGUMENT, "Proporciona 'path' o 'code' para validar.");
+        throw new ZulvakoError(ErrorCode.INVALID_ARGUMENT, "Proporciona 'path' o 'code' para validar.");
       }
       let source = args.code || "";
       let resolvedPath = null;
@@ -80,7 +80,7 @@ export function registerPseintBasicOps(dom) {
         let targetFile = resolvedPath;
         let tmpFile = null;
         if (!targetFile) {
-          tmpFile = path.join(os.tmpdir(), `zalvryx_val_${Date.now()}_${crypto.randomUUID().slice(0, 6)}.psc`);
+          tmpFile = path.join(os.tmpdir(), `zulvako_val_${Date.now()}_${crypto.randomUUID().slice(0, 6)}.psc`);
           fs.writeFileSync(tmpFile, source, "utf8");
           targetFile = tmpFile;
         }
@@ -151,7 +151,7 @@ export function registerPseintBasicOps(dom) {
     handler: async (args) => {
       const target = validateSafePath(args.path);
       if (!target.toLowerCase().endsWith(".psc")) {
-        throw new ZalvryxError(ErrorCode.INVALID_ARGUMENT, "El archivo debe tener extensión .psc");
+        throw new ZulvakoError(ErrorCode.INVALID_ARGUMENT, "El archivo debe tener extensión .psc");
       }
       const validation = validatePseintCode(args.code);
       fs.mkdirSync(path.dirname(target), { recursive: true });
@@ -186,7 +186,7 @@ export function registerPseintBasicOps(dom) {
       const filePath = validateSafePath(args.path, { mustExist: true });
       const original = fs.readFileSync(filePath, "utf8");
       if (!original.includes(args.target)) {
-        throw new ZalvryxError(ErrorCode.NOT_FOUND, "El bloque 'target' no se encontró en el archivo .psc.");
+        throw new ZulvakoError(ErrorCode.NOT_FOUND, "El bloque 'target' no se encontró en el archivo .psc.");
       }
       const updated = original.replace(args.target, args.replacement);
       const validation = validatePseintCode(updated);
@@ -209,7 +209,7 @@ export function registerPseintBasicOps(dom) {
       const filePath = validateSafePath(args.path, { mustExist: true });
       const bins = findPseintBinaries();
       if (!bins.installed) {
-        throw new ZalvryxError(
+        throw new ZulvakoError(
           ErrorCode.NOT_FOUND,
           "PSeInt no está instalado en rutas estándar. Descárgalo en https://pseint.sourceforge.net/"
         );
@@ -217,9 +217,9 @@ export function registerPseintBasicOps(dom) {
 
       if (args.mode === "flowchart") {
         if (!bins.cli_exe || !bins.draw_exe) {
-          throw new ZalvryxError(ErrorCode.NOT_FOUND, "No se encontró pseint.exe o psdraw3.exe para abrir el diagrama.");
+          throw new ZulvakoError(ErrorCode.NOT_FOUND, "No se encontró pseint.exe o psdraw3.exe para abrir el diagrama.");
         }
-        const psdPath = path.join(os.tmpdir(), `zalvryx_pseint_draw_${Date.now()}_${crypto.randomUUID().slice(0, 6)}.psd`);
+        const psdPath = path.join(os.tmpdir(), `zulvako_pseint_draw_${Date.now()}_${crypto.randomUUID().slice(0, 6)}.psd`);
         await runPseintCli({ cliExe: bins.cli_exe, filePath, extraArgs: ["--draw", psdPath], timeoutMs: 8000 });
         const child = spawn(bins.draw_exe, [psdPath], { detached: true, stdio: "ignore", windowsHide: false });
         child.unref();

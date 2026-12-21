@@ -1,5 +1,5 @@
 /**
- * ZALVRYX PLUS v9.7.0 — WORKSPACE BOOTSTRAP & PARALLEL BATCH FILE READER
+ * ZULVAKO v9.7.0 — WORKSPACE BOOTSTRAP & PARALLEL BATCH FILE READER
  * Single-call startup context for Gemini App: tree, git state, manifests, local rules, skills, and runtime health.
  * Parallel multi-file reader with hash_short ready for atomic files.multiPatch chaining.
  */

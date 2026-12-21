@@ -1,5 +1,5 @@
 /**
- * ZALVRYX PLUS v7.4.0 — EPHEMERAL IN-RAM CODE MODE SESSION STORE
+ * ZULVAKO v7.4.0 — EPHEMERAL IN-RAM CODE MODE SESSION STORE
  * - Sliding TTL (default 10 min, configurable for tests)
  * - LRU cap (max 50 sessions)
  * - Serialized payload cap (max 2 MB per session)

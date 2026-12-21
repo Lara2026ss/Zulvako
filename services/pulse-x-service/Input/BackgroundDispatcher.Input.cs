@@ -7,14 +7,14 @@ using System.Text.Json.Nodes;
 using System.Threading;
 using System.Threading.Tasks;
 using SWA = System.Windows.Automation;
-using ZalvryxPulseX.Capture;
-using ZalvryxPulseX.Native;
-using ZalvryxPulseX.Ocr;
-using ZalvryxPulseX.Overlay;
-using ZalvryxPulseX.Safety;
-using ZalvryxPulseX.Uia;
+using ZulvakoPulseX.Capture;
+using ZulvakoPulseX.Native;
+using ZulvakoPulseX.Ocr;
+using ZulvakoPulseX.Overlay;
+using ZulvakoPulseX.Safety;
+using ZulvakoPulseX.Uia;
 
-namespace ZalvryxPulseX.Input;
+namespace ZulvakoPulseX.Input;
 
 internal static partial class BackgroundDispatcher
 {

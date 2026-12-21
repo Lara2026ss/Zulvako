@@ -1,4 +1,4 @@
-"""Zalvryx MusicStudio Engine v1.0 (Headless 48kHz Stereo Synthesis & Mixing).
+"""Zulvako MusicStudio Engine v1.0 (Headless 48kHz Stereo Synthesis & Mixing).
 Zero external DAW required (no FL Studio GUI). Supports customizable BPM, keys,
 scales, moods, multi-act progressions, instruments, sidechain ducking, stereo reverb,
 brand sonic signatures, non-repetitive SFX pack generation, and stem library management.

@@ -5,7 +5,7 @@ import fs from "node:fs";
 import os from "node:os";
 import path from "node:path";
 import { z } from "zod";
-import { ErrorCode, RiskLevel, ZalvryxError } from "../contracts.mjs";
+import { ErrorCode, RiskLevel, ZulvakoError } from "../contracts.mjs";
 import { DomainDefinition } from "../engine.mjs";
 import { redactData } from "../security/index.mjs";
 import { cdpCall, findChrome, isolatedProfileDir, listCdpTabs } from "./orbit.mjs";
@@ -39,7 +39,7 @@ function todayIsoDate() {
 export function getQuotaFilePath(customPath = null) {
   if (customPath) return customPath;
   const localApp = process.env.LOCALAPPDATA || path.join(os.homedir(), "AppData", "Local");
-  return path.join(localApp, "ZalvryxHost", "linkedin_quota.json");
+  return path.join(localApp, "ZulvakoHost", "linkedin_quota.json");
 }
 
 export function loadDailyQuota(quotaPath = null) {
@@ -79,7 +79,7 @@ export function recordDailyAction(kind, targetUrl, quotaPath = null) {
   const state = loadDailyQuota(file);
   if (kind === "message") {
     if (state.messages_sent >= state.daily_limit_messages) {
-      throw new ZalvryxError(
+      throw new ZulvakoError(
         ErrorCode.RATE_LIMITED,
         `[LINKEDIN_GUARD] Límite diario de mensajes alcanzado (${state.messages_sent}/${state.daily_limit_messages}). Espera a mañana para proteger tu cuenta.`
       );
@@ -87,7 +87,7 @@ export function recordDailyAction(kind, targetUrl, quotaPath = null) {
     state.messages_sent += 1;
   } else if (kind === "connection") {
     if (state.connections_sent >= state.daily_limit_connections) {
-      throw new ZalvryxError(
+      throw new ZulvakoError(
         ErrorCode.RATE_LIMITED,
         `[LINKEDIN_GUARD] Límite diario de invitaciones alcanzado (${state.connections_sent}/${state.daily_limit_connections}). Espera a mañana para proteger tu cuenta.`
       );
@@ -106,13 +106,13 @@ export function recordDailyAction(kind, targetUrl, quotaPath = null) {
 export function assertQuotaAvailable(kind, quotaPath = null) {
   const state = loadDailyQuota(quotaPath);
   if (kind === "message" && state.messages_sent >= state.daily_limit_messages) {
-    throw new ZalvryxError(
+    throw new ZulvakoError(
       ErrorCode.RATE_LIMITED,
       `[LINKEDIN_GUARD] Límite diario de mensajes alcanzado (${state.messages_sent}/${state.daily_limit_messages}).`
     );
   }
   if (kind === "connection" && state.connections_sent >= state.daily_limit_connections) {
-    throw new ZalvryxError(
+    throw new ZulvakoError(
       ErrorCode.RATE_LIMITED,
       `[LINKEDIN_GUARD] Límite diario de invitaciones alcanzado (${state.connections_sent}/${state.daily_limit_connections}).`
     );
@@ -125,14 +125,14 @@ export function validateLinkedInUrl(rawUrl, allowedPrefixes = ["https://www.link
   try {
     parsed = new URL(String(rawUrl || "").trim());
   } catch {
-    throw new ZalvryxError(ErrorCode.INVALID_ARGUMENT, `URL de LinkedIn inválida: '${rawUrl}'.`);
+    throw new ZulvakoError(ErrorCode.INVALID_ARGUMENT, `URL de LinkedIn inválida: '${rawUrl}'.`);
   }
   if (parsed.protocol !== "https:" || !/(^|\.)linkedin\.com$/i.test(parsed.hostname)) {
-    throw new ZalvryxError(ErrorCode.SECURITY_VIOLATION, `[LINKEDIN_GUARD] Solo se permiten URLs HTTPS de linkedin.com.`);
+    throw new ZulvakoError(ErrorCode.SECURITY_VIOLATION, `[LINKEDIN_GUARD] Solo se permiten URLs HTTPS de linkedin.com.`);
   }
   const normalized = parsed.toString();
   if (allowedPrefixes.length > 0 && !allowedPrefixes.some((p) => normalized.startsWith(p))) {
-    throw new ZalvryxError(ErrorCode.INVALID_ARGUMENT, `La URL no coincide con el tipo de ruta esperada en LinkedIn.`);
+    throw new ZulvakoError(ErrorCode.INVALID_ARGUMENT, `La URL no coincide con el tipo de ruta esperada en LinkedIn.`);
   }
   return normalized;
 }
@@ -140,7 +140,7 @@ export function validateLinkedInUrl(rawUrl, allowedPrefixes = ["https://www.link
 async function ensureAuthenticatedLinkedIn(port) {
   const tabs = await listCdpTabs(port);
   if (tabs.length === 0) {
-    throw new ZalvryxError(
+    throw new ZulvakoError(
       ErrorCode.NOT_FOUND,
       `No hay navegador Orbit activo en 127.0.0.1:${port}. Ejecuta LinkedIn.open_session primero e inicia sesión manualmente.`
     );
@@ -157,7 +157,7 @@ async function ensureAuthenticatedLinkedIn(port) {
   });
   const info = probe.result?.value || {};
   if (info.isAuthWall) {
-    throw new ZalvryxError(
+    throw new ZulvakoError(
       ErrorCode.PERMISSION_DENIED,
       "Tu sesión de LinkedIn no está iniciada o requiere verificación/CAPTCHA en el navegador Orbit. Inicia sesión manualmente en la ventana de Chrome y vuelve a intentar."
     );
@@ -234,7 +234,7 @@ export function createLinkedInDomain() {
         return { launched: false, already_running: true, port: args.port, url: "https://www.linkedin.com/feed/" };
       }
       const chrome = findChrome();
-      if (!chrome) throw new ZalvryxError(ErrorCode.NOT_FOUND, "No se encontró Google Chrome ni Microsoft Edge.");
+      if (!chrome) throw new ZulvakoError(ErrorCode.NOT_FOUND, "No se encontró Google Chrome ni Microsoft Edge.");
       const profDir = isolatedProfileDir();
       const child = spawn(
         chrome,
@@ -442,7 +442,7 @@ export function createLinkedInDomain() {
       })()`;
       const openRes = await cdpCall(args.port, "Runtime.evaluate", { expression: openExpr, returnByValue: true });
       if (!openRes.result?.value?.opened) {
-        throw new ZalvryxError(ErrorCode.NOT_FOUND, "No se encontró el botón de Mensaje en este perfil (puede requerir conexión previa).");
+        throw new ZulvakoError(ErrorCode.NOT_FOUND, "No se encontró el botón de Mensaje en este perfil (puede requerir conexión previa).");
       }
       await sleep(1200);
       const typeExpr = `(() => {
@@ -454,7 +454,7 @@ export function createLinkedInDomain() {
       })()`;
       const typeRes = await cdpCall(args.port, "Runtime.evaluate", { expression: typeExpr, returnByValue: true });
       if (!typeRes.result?.value?.typed) {
-        throw new ZalvryxError(ErrorCode.NOT_FOUND, "No se encontró la caja de texto del mensaje en LinkedIn.");
+        throw new ZulvakoError(ErrorCode.NOT_FOUND, "No se encontró la caja de texto del mensaje en LinkedIn.");
       }
       return { drafted: true, sent: false, profile_url: safeUrl, length: args.message.length };
     },
@@ -462,7 +462,7 @@ export function createLinkedInDomain() {
 
   dom.register({
     name: "send_message",
-    description: "Envía un mensaje directo en LinkedIn desde tu cuenta. Protegido por Zalvryx Human Gate y límite diario estricto (máx. 15/día).",
+    description: "Envía un mensaje directo en LinkedIn desde tu cuenta. Protegido por Zulvako Human Gate y límite diario estricto (máx. 15/día).",
     risk: RiskLevel.DESTRUCTIVE,
     inputSchema: z.object({
       profile_url: z.string().min(1),
@@ -481,7 +481,7 @@ export function createLinkedInDomain() {
       })()`;
       const openRes = await cdpCall(args.port, "Runtime.evaluate", { expression: openExpr, returnByValue: true });
       if (!openRes.result?.value?.opened) {
-        throw new ZalvryxError(ErrorCode.NOT_FOUND, "No se encontró el botón de Mensaje en este perfil.");
+        throw new ZulvakoError(ErrorCode.NOT_FOUND, "No se encontró el botón de Mensaje en este perfil.");
       }
       await sleep(1200);
       const sendExpr = `(() => {
@@ -496,7 +496,7 @@ export function createLinkedInDomain() {
       })()`;
       const sendRes = await cdpCall(args.port, "Runtime.evaluate", { expression: sendExpr, returnByValue: true });
       if (!sendRes.result?.value?.ok) {
-        throw new ZalvryxError(ErrorCode.EXECUTION_ERROR, `No se pudo enviar el mensaje (${sendRes.result?.value?.reason || "error"}).`);
+        throw new ZulvakoError(ErrorCode.EXECUTION_ERROR, `No se pudo enviar el mensaje (${sendRes.result?.value?.reason || "error"}).`);
       }
       const quota = recordDailyAction("message", safeUrl);
       return { sent: true, profile_url: safeUrl, quota };
@@ -505,7 +505,7 @@ export function createLinkedInDomain() {
 
   dom.register({
     name: "send_connection",
-    description: "Envía una invitación de conexión en LinkedIn con nota opcional (<=300 chars). Protegido por Zalvryx Human Gate y límite diario (máx. 15/día).",
+    description: "Envía una invitación de conexión en LinkedIn con nota opcional (<=300 chars). Protegido por Zulvako Human Gate y límite diario (máx. 15/día).",
     risk: RiskLevel.DESTRUCTIVE,
     inputSchema: z.object({
       profile_url: z.string().min(1),
@@ -524,7 +524,7 @@ export function createLinkedInDomain() {
       })()`;
       const clickRes = await cdpCall(args.port, "Runtime.evaluate", { expression: clickConnectExpr, returnByValue: true });
       if (!clickRes.result?.value?.clicked) {
-        throw new ZalvryxError(ErrorCode.NOT_FOUND, "No se encontró el botón Conectar visible en este perfil (puede estar bajo 'Más').");
+        throw new ZulvakoError(ErrorCode.NOT_FOUND, "No se encontró el botón Conectar visible en este perfil (puede estar bajo 'Más').");
       }
       await sleep(1100);
       if (args.note) {
@@ -554,7 +554,7 @@ export function createLinkedInDomain() {
       })()`;
       const sentRes = await cdpCall(args.port, "Runtime.evaluate", { expression: sendInviteExpr, returnByValue: true });
       if (!sentRes.result?.value) {
-        throw new ZalvryxError(ErrorCode.EXECUTION_ERROR, "No se pudo confirmar el envío de la invitación de conexión.");
+        throw new ZulvakoError(ErrorCode.EXECUTION_ERROR, "No se pudo confirmar el envío de la invitación de conexión.");
       }
       const quota = recordDailyAction("connection", safeUrl);
       return { sent: true, profile_url: safeUrl, with_note: Boolean(args.note), quota };

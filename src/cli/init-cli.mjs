@@ -35,7 +35,7 @@ export function mergeMcpConfig(
     serverPath = path.join(ROOT_DIR, "server.mjs"),
     profile = "personal",
     mode = "cloudflare",
-    serverName = "Zalvryx_Plus",
+    serverName = "Zulvako_Plus",
   } = {}
 ) {
   const base = existingObj && typeof existingObj === "object" && !Array.isArray(existingObj) ? { ...existingObj } : {};
@@ -48,9 +48,9 @@ export function mergeMcpConfig(
     command: "node",
     args: [serverPath],
     env: {
-      ZALVRYX_TOOL_MODE: mode,
-      ZALVRYX_SECURITY_PROFILE: profile,
-      ZALVRYX_PULSE_HUD: "auto",
+      ZULVAKO_TOOL_MODE: mode,
+      ZULVAKO_SECURITY_PROFILE: profile,
+      ZULVAKO_PULSE_HUD: "auto",
     },
   };
 
@@ -98,7 +98,7 @@ export function runInit({
     const existed = fs.existsSync(cfgPath);
     if (existed) {
       try {
-        const raw = fs.readFileSync(cfgPath, "utf8");
+        const raw = fs.readFileSync(cfgPath, "utf8").replace(/^\uFEFF/, "");
         existing = raw.trim() ? JSON.parse(raw) : {};
       } catch (err) {
         results.push({ client, path: cfgPath, ok: false, error: `JSON inválido en ${cfgPath}: ${err.message}` });
@@ -157,13 +157,13 @@ export function runStatus({ clientPaths = null } = {}) {
     if (exists) {
       try {
         const parsed = JSON.parse(fs.readFileSync(cfgPath, "utf8"));
-        configured = Boolean(parsed?.mcpServers?.Zalvryx_Plus);
+        configured = Boolean(parsed?.mcpServers?.Zulvako_Plus);
       } catch {}
     }
     clients[name] = { path: cfgPath, exists, configured };
   }
 
-  const pulseExe = path.join(ROOT_DIR, "services", "pulse-x-service", "bin", "publish", "ZalvryxPulseX.exe");
+  const pulseExe = path.join(ROOT_DIR, "services", "pulse-x-service", "bin", "publish", "ZulvakoPulseX.exe");
   const motionModules = path.join(ROOT_DIR, "studio", "scripts", "motionweb", "node_modules");
 
   return {
@@ -216,12 +216,12 @@ export async function runCli(argv = process.argv.slice(2)) {
   const opts = parseCliArgs(argv);
   if (opts.help) {
     console.log(`
-Zalvryx Plus CLI
+Zulvako CLI
 
 Uso:
-  zalvryx-plus init [--clients antigravity,claude,cursor,windsurf] [--profile personal|strict] [--mode cloudflare|compact|full] [--dry-run] [--json]
-  zalvryx-plus status [--json]
-  zalvryx-plus release-manifest [--publish-dir <dir>] [--out <dir>] [--json]
+  zulvako init [--clients antigravity,claude,cursor,windsurf] [--profile personal|strict] [--mode cloudflare|compact|full] [--dry-run] [--json]
+  zulvako status [--json]
+  zulvako release-manifest [--publish-dir <dir>] [--out <dir>] [--json]
 `);
     return { ok: true };
   }
@@ -252,7 +252,7 @@ if (process.argv[1] && path.resolve(process.argv[1]) === path.resolve(fileURLToP
       if (!res?.ok) process.exit(1);
     })
     .catch((err) => {
-      console.error(`[zalvryx-plus] Fatal: ${err?.message || err}`);
+      console.error(`[zulvako] Fatal: ${err?.message || err}`);
       process.exit(1);
     });
 }
