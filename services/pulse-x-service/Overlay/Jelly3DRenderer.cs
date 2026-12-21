@@ -319,9 +319,8 @@ internal static class Jelly3DRenderer
             g.InterpolationMode = InterpolationMode.HighQualityBicubic;
             g.PixelOffsetMode = PixelOffsetMode.HighQuality;
             g.SmoothingMode = SmoothingMode.HighQuality;
-            // Draw slightly inset so outer bevel & SDF never hit canvas border
-            int pad = 6;
-            g.DrawImage(src, new Rectangle(pad, pad, FieldSz - pad * 2, FieldSz - pad * 2));
+            // NormalizeSpriteCanvas already provides 8% safe margin, so pad=0 gives exact 1:1 scale match with settled HD sprite
+            g.DrawImage(src, new Rectangle(0, 0, FieldSz, FieldSz));
         }
 
         var inside = new bool[FieldCount];

@@ -421,6 +421,7 @@ internal sealed partial class SkydiveHudWindow : IDisposable
                 _curH = BaseCompactH * 0.88f;
                 _curAlpha = 0f;
             }
+            if (_phase == "idle") _lastTickUtc = DateTime.UtcNow;
             _animTimer?.Start();
         });
     }
@@ -434,6 +435,7 @@ internal sealed partial class SkydiveHudWindow : IDisposable
             _hudState = "acting";
             _springUtc = DateTime.UtcNow;
             _springImpulse = 0.14f;
+            if (_phase == "idle") _lastTickUtc = DateTime.UtcNow;
             _animTimer?.Start();
         });
     }
@@ -468,6 +470,7 @@ internal sealed partial class SkydiveHudWindow : IDisposable
                 _phase = "collapse";
                 _phaseStartUtc = now;
             }
+            if (_phase == "idle") _lastTickUtc = DateTime.UtcNow;
             _animTimer?.Start();
         });
     }
@@ -548,7 +551,8 @@ internal sealed partial class SkydiveHudWindow : IDisposable
                     _hudState = "idle";
                     if (_phase is not ("detransform" or "fadeout"))
                         BeginDetransformOrFade(DateTime.UtcNow);
-                    _animTimer?.Start();
+                    if (_phase == "idle") _lastTickUtc = DateTime.UtcNow;
+            _animTimer?.Start();
                 }
                 else
                 {
@@ -652,7 +656,8 @@ internal sealed partial class SkydiveHudWindow : IDisposable
                     _curAlpha = 0f;
                     _pillAlpha = 0f;
                 }
-                _animTimer?.Start();
+                if (_phase == "idle") _lastTickUtc = DateTime.UtcNow;
+            _animTimer?.Start();
                 return;
             }
 
@@ -673,7 +678,8 @@ internal sealed partial class SkydiveHudWindow : IDisposable
                 _holdMs = ResolveHoldMs(null);
                 _springUtc = now;
                 _springImpulse = 0.16f;
-                _animTimer?.Start();
+                if (_phase == "idle") _lastTickUtc = DateTime.UtcNow;
+            _animTimer?.Start();
                 return;
             }
 
@@ -745,6 +751,7 @@ internal sealed partial class SkydiveHudWindow : IDisposable
                 _curAlpha = 0f;
                 _pillAlpha = _pillHidden ? 0f : 1f;
             }
+            if (_phase == "idle") _lastTickUtc = DateTime.UtcNow;
             _animTimer?.Start();
         });
         return new { ok = true, state = norm };
@@ -774,14 +781,16 @@ internal sealed partial class SkydiveHudWindow : IDisposable
                     if (_phase == "enter") _animOriginUtc = now;
                     _springUtc = now;
                     _springImpulse = 0.14f;
-                    _animTimer?.Start();
+                    if (_phase == "idle") _lastTickUtc = DateTime.UtcNow;
+            _animTimer?.Start();
                 }
             }
             else if (_phase == "live")
             {
                 _phase = "fadeout";
                 _phaseStartUtc = DateTime.UtcNow;
-                _animTimer?.Start();
+                if (_phase == "idle") _lastTickUtc = DateTime.UtcNow;
+            _animTimer?.Start();
             }
         });
     }
@@ -805,7 +814,8 @@ internal sealed partial class SkydiveHudWindow : IDisposable
                 if (_phase == "enter") _animOriginUtc = now;
                 _springUtc = now;
                 _springImpulse = 0.18f;
-                _animTimer?.Start();
+                if (_phase == "idle") _lastTickUtc = DateTime.UtcNow;
+            _animTimer?.Start();
             }
             else if (_phase == "rec")
             {
@@ -815,7 +825,8 @@ internal sealed partial class SkydiveHudWindow : IDisposable
                 _phase = "collapse";
                 _holdMs = 1100;
                 _phaseStartUtc = DateTime.UtcNow;
-                _animTimer?.Start();
+                if (_phase == "idle") _lastTickUtc = DateTime.UtcNow;
+            _animTimer?.Start();
             }
         });
     }
@@ -861,14 +872,34 @@ internal sealed partial class SkydiveHudWindow : IDisposable
             phaseMs = (now - _phaseStartUtc).TotalMilliseconds;
             // Monotonic per-oscillator phase accumulators (wrapped cleanly mod 2*PI -> 100% seamless infinite loops, zero cuts!)
             const float TwoPi = MathF.PI * 2f;
-            _bobAngle = (_bobAngle + dt * 1.55f) % TwoPi;
-            _rollAngle = (_rollAngle + dt * 1.15f) % TwoPi;
-            _breathAngle = (_breathAngle + dt * 1.85f) % TwoPi;
-            _glowAngle = (_glowAngle + dt * 1.35f) % TwoPi;
+            _bobAngle = (_bobAngle + dt * 1.50f) % TwoPi;
+            _bobHalfAngle = (_bobHalfAngle + dt * 0.75f) % TwoPi;
+            _rollAngle = (_rollAngle + dt * 1.10f) % TwoPi;
+            _breathAngle = (_breathAngle + dt * 1.75f) % TwoPi;
+            _glowAngle = (_glowAngle + dt * 1.25f) % TwoPi;
             _rainbowPos = (_rainbowPos + dt * 0.42f) % 5f;
             animSec = _bobAngle;
             springAge = Math.Max(0.0, (now - _springUtc).TotalSeconds);
             iconFlipAge = Math.Max(0.0, (now - _iconFlipUtc).TotalSeconds);
+
+            // Smoothly interpolate active glow colors to match the real PNG colors of the current icon (zero snaps!)
+            var (tC1, tC2) = GetRealIconGlowColors(_renderKey ?? _iconKind);
+            float cRate = 1f - MathF.Exp(-8.5f * dt);
+            if (!_glowColorsInit)
+            {
+                _glowC1R = tC1.R; _glowC1G = tC1.G; _glowC1B = tC1.B;
+                _glowC2R = tC2.R; _glowC2G = tC2.G; _glowC2B = tC2.B;
+                _glowColorsInit = true;
+            }
+            else
+            {
+                _glowC1R += (tC1.R - _glowC1R) * cRate;
+                _glowC1G += (tC1.G - _glowC1G) * cRate;
+                _glowC1B += (tC1.B - _glowC1B) * cRate;
+                _glowC2R += (tC2.R - _glowC2R) * cRate;
+                _glowC2G += (tC2.G - _glowC2G) * cRate;
+                _glowC2B += (tC2.B - _glowC2B) * cRate;
+            }
 
             // Continuous harmonic vertical bounce spring (never snaps on repeated tool calls!)
             const float bOmega = 12.5f;
@@ -985,14 +1016,14 @@ internal sealed partial class SkydiveHudWindow : IDisposable
             if (_phase == "enter")
             {
                 _lifecycle = HudLifecycleState.Spawning;
-                float t = Math.Clamp((float)(phaseMs / 520.0), 0f, 1f);
-                float spring = 1f - MathF.Exp(-6.2f * t) * MathF.Cos(t * 8.8f);
-                float ease = Math.Clamp(spring, 0f, 1.08f);
-                _curW = BaseCompactW * (0.68f + 0.32f * ease);
-                _curH = BaseCompactH * (0.68f + 0.32f * ease);
-                _curAlpha = Math.Clamp(1f - MathF.Pow(1f - t, 3.0f), 0f, 1f);
-                if (t >= 1f)
+                float t = _enterProgress;
+                float ease = 1f - MathF.Pow(1f - t, 3.0f);
+                _curW = BaseCompactW;
+                _curH = BaseCompactH;
+                _curAlpha = Math.Clamp(ease, 0f, 1f);
+                if (_enterProgress >= 1f)
                 {
+                    _curAlpha = 1f;
                     _phase = _hudState == "idle" ? "thinking" : _hudState;
                     _lifecycle = HudLifecycleState.Active;
                 }
@@ -1079,8 +1110,8 @@ internal sealed partial class SkydiveHudWindow : IDisposable
                 float easeInOut = t < 0.5f ? 4f * t * t * t : 1f - MathF.Pow(-2f * t + 2f, 3f) / 2f;
                 _curAlpha = Math.Clamp(1f - easeInOut, 0f, 1f);
                 _pillAlpha = Math.Min(_pillAlpha, _curAlpha);
-                _curW += (BaseCompactW * 0.62f - _curW) * (1f - MathF.Exp(-10f * dt));
-                _curH += (BaseCompactH * 0.68f - _curH) * (1f - MathF.Exp(-10f * dt));
+                _curW = BaseCompactW;
+                _curH = BaseCompactH;
                 if (t >= 1f)
                 {
                     SetClickThrough(true);
@@ -1137,6 +1168,7 @@ internal sealed partial class SkydiveHudWindow : IDisposable
 
     private static readonly string HudFontFamily = PickHudFont();
     private static readonly Dictionary<string, Bitmap> IconGlows = BuildIconGlows();
+    private static readonly Dictionary<string, (Color Primary, Color Secondary)> IconPalette = BuildIconPalette();
     private static readonly Dictionary<string, byte[]> EmbeddedSounds = LoadEmbeddedSounds();
     private static readonly bool SoundDisabled = string.Equals(
         Environment.GetEnvironmentVariable("ZALVRYX_PULSE_HUD_SOUND"), "off", StringComparison.OrdinalIgnoreCase);
@@ -1161,10 +1193,14 @@ internal sealed partial class SkydiveHudWindow : IDisposable
     private float _bounceYV = 0f;
     private float _enterProgress = 0f;
     private float _bobAngle = 0f;
+    private float _bobHalfAngle = 0f;
     private float _rollAngle = 0f;
     private float _breathAngle = 0f;
     private float _glowAngle = 0f;
     private float _rainbowPos = 0f;
+    private float _glowC1R = 66f, _glowC1G = 133f, _glowC1B = 244f;
+    private float _glowC2R = 139f, _glowC2G = 92f, _glowC2B = 246f;
+    private bool _glowColorsInit = false;
     private DateTime _lastTickUtc = DateTime.UtcNow;
 
     // Interactive cursor-driven 3D tilt, magnetic pull, and poke spring state (non-activating, 0% CPU when idle)
@@ -1368,6 +1404,142 @@ internal sealed partial class SkydiveHudWindow : IDisposable
         return "Segoe UI";
     }
 
+    // Extract the true dominant vivid primary & secondary colors directly from each icon's real PNG pixels
+    private static Dictionary<string, (Color Primary, Color Secondary)> BuildIconPalette()
+    {
+        var map = new Dictionary<string, (Color, Color)>(StringComparer.OrdinalIgnoreCase);
+        foreach (var kv in EmbeddedIcons)
+        {
+            try
+            {
+                using var thumb = new Bitmap(32, 32, PixelFormat.Format32bppArgb);
+                using (var tg = Graphics.FromImage(thumb))
+                {
+                    tg.Clear(Color.Transparent);
+                    tg.InterpolationMode = InterpolationMode.HighQualityBilinear;
+                    tg.DrawImage(kv.Value, 0, 0, 32, 32);
+                }
+                // 12 hue buckets (30 deg each) weighted by alpha * saturation^1.5 so true vibrant colors win over white glare
+                var wSum = new double[12];
+                var rSum = new double[12];
+                var gSum = new double[12];
+                var bSum = new double[12];
+                double fallbackW = 0, fbR = 0, fbG = 0, fbB = 0;
+
+                for (int y = 0; y < 32; y++)
+                {
+                    for (int x = 0; x < 32; x++)
+                    {
+                        var c = thumb.GetPixel(x, y);
+                        if (c.A < 80) continue;
+                        float a = c.A / 255f;
+                        float r = c.R / 255f, gVal = c.G / 255f, b = c.B / 255f;
+                        float max = MathF.Max(r, MathF.Max(gVal, b));
+                        float min = MathF.Min(r, MathF.Min(gVal, b));
+                        float delta = max - min;
+                        float sat = max > 0.01f ? delta / max : 0f;
+                        fallbackW += a; fbR += c.R * a; fbG += c.G * a; fbB += c.B * a;
+                        if (sat < 0.18f || max < 0.16f) continue;
+
+                        float hue = 0f;
+                        if (delta > 0.001f)
+                        {
+                            if (max == r) hue = 60f * (((gVal - b) / delta) % 6f);
+                            else if (max == gVal) hue = 60f * (((b - r) / delta) + 2f);
+                            else hue = 60f * (((r - gVal) / delta) + 4f);
+                            if (hue < 0f) hue += 360f;
+                        }
+                        int bucket = Math.Clamp((int)(hue / 30f) % 12, 0, 11);
+                        double w = a * Math.Pow(sat, 1.45) * (0.35 + 0.65 * max);
+                        wSum[bucket] += w;
+                        rSum[bucket] += c.R * w;
+                        gSum[bucket] += c.G * w;
+                        bSum[bucket] += c.B * w;
+                    }
+                }
+
+                int best1 = -1, best2 = -1;
+                for (int i = 0; i < 12; i++)
+                {
+                    if (wSum[i] > 0.01 && (best1 < 0 || wSum[i] > wSum[best1])) best1 = i;
+                }
+                for (int i = 0; i < 12; i++)
+                {
+                    if (i == best1 || wSum[i] <= 0.01) continue;
+                    int dist = Math.Min(Math.Abs(i - best1), 12 - Math.Abs(i - best1));
+                    if (dist >= 2 && (best2 < 0 || wSum[i] > wSum[best2])) best2 = i;
+                }
+
+                Color c1;
+                if (best1 >= 0)
+                {
+                    c1 = Color.FromArgb(
+                        Math.Clamp((int)Math.Round(rSum[best1] / wSum[best1]), 0, 255),
+                        Math.Clamp((int)Math.Round(gSum[best1] / wSum[best1]), 0, 255),
+                        Math.Clamp((int)Math.Round(bSum[best1] / wSum[best1]), 0, 255));
+                }
+                else if (fallbackW > 0.01)
+                {
+                    c1 = Color.FromArgb(
+                        Math.Clamp((int)Math.Round(fbR / fallbackW), 0, 255),
+                        Math.Clamp((int)Math.Round(fbG / fallbackW), 0, 255),
+                        Math.Clamp((int)Math.Round(fbB / fallbackW), 0, 255));
+                }
+                else
+                {
+                    c1 = Color.FromArgb(66, 133, 244);
+                }
+
+                Color c2 = best2 >= 0
+                    ? Color.FromArgb(
+                        Math.Clamp((int)Math.Round(rSum[best2] / wSum[best2]), 0, 255),
+                        Math.Clamp((int)Math.Round(gSum[best2] / wSum[best2]), 0, 255),
+                        Math.Clamp((int)Math.Round(bSum[best2] / wSum[best2]), 0, 255))
+                    : Color.FromArgb(
+                        Math.Min(255, c1.R + 24),
+                        Math.Min(255, c1.G + 24),
+                        Math.Min(255, c1.B + 28));
+
+                map[kv.Key] = (c1, c2);
+            }
+            catch { }
+        }
+        return map;
+    }
+
+    private (Color C1, Color C2) GetRealIconGlowColors(string key)
+    {
+        if (string.Equals(key, "gemini", StringComparison.OrdinalIgnoreCase) ||
+            string.Equals(key, "antigravity", StringComparison.OrdinalIgnoreCase))
+        {
+            var pal = new[]
+            {
+                Color.FromArgb(66, 133, 244),
+                Color.FromArgb(36, 193, 224),
+                Color.FromArgb(52, 168, 83),
+                Color.FromArgb(251, 188, 4),
+                Color.FromArgb(234, 67, 53),
+            };
+            double pos = _rainbowPos;
+            int i0 = (int)Math.Floor(pos) % pal.Length;
+            int i1 = (i0 + 1) % pal.Length;
+            int i2 = (i0 + 2) % pal.Length;
+            float f = (float)(pos - Math.Floor(pos));
+            var rc1 = Color.FromArgb(
+                (int)(pal[i0].R + (pal[i1].R - pal[i0].R) * f),
+                (int)(pal[i0].G + (pal[i1].G - pal[i0].G) * f),
+                (int)(pal[i0].B + (pal[i1].B - pal[i0].B) * f));
+            var rc2 = Color.FromArgb(
+                (int)(pal[i1].R + (pal[i2].R - pal[i1].R) * f),
+                (int)(pal[i1].G + (pal[i2].G - pal[i1].G) * f),
+                (int)(pal[i1].B + (pal[i2].B - pal[i1].B) * f));
+            return (rc1, rc2);
+        }
+        if (!string.IsNullOrEmpty(key) && IconPalette.TryGetValue(key, out var pair))
+            return pair;
+        return (Color.FromArgb(66, 133, 244), Color.FromArgb(139, 92, 246));
+    }
+
     // Soft, shape-following light bleed (blurred copy of each sprite) instead of a circular halo.
     private static Dictionary<string, Bitmap> BuildIconGlows()
     {
@@ -1506,9 +1678,10 @@ internal sealed partial class SkydiveHudWindow : IDisposable
             double morphT = (now - _morphUtc).TotalSeconds;
             bool morphing = _morphFrom != null && morphT < MorphDurationSec;
 
-            // 1. Floating icon with 100% seamless infinite sinusoidal loop + continuous harmonic spring bounce
-            float floatY = 2.6f * MathF.Sin(_bobAngle);
-            float cx = BaseCanvasW / 2f + _magX;
+            // 1. Floating icon with 100% seamless infinite sinusoidal loop + continuous harmonic spring bounce (icon scale decoupled from pill sc!)
+            float floatY = 2.8f * MathF.Sin(_bobAngle);
+            float floatX = 1.2f * MathF.Sin(_bobHalfAngle);
+            float cx = BaseCanvasW / 2f + _magX + floatX;
             float cy = 58f + floatY + _bounceY + _magY;
             float targetSep = _agentCount >= 2 ? 32f : 0f;
             _agentSep += (targetSep - _agentSep) * 0.22f;
@@ -1516,12 +1689,12 @@ internal sealed partial class SkydiveHudWindow : IDisposable
             {
                 string leftKey = EmbeddedIcons.ContainsKey("gemini_blue") ? "gemini_blue" : _renderKey;
                 string rightKey = EmbeddedIcons.ContainsKey("gemini_purple") ? "gemini_purple" : _renderKey;
-                Draw3DJellySprite(g, null, leftKey, cx - _agentSep, cy, sc * 0.86f, 1f, 1f, alpha, -1f, _tiltYaw, _tiltPitch, 0.03f * MathF.Sin((float)(animSec * 1.6)), (float)animSec, _specularPhase, _tiltPitch * 1.5f);
-                Draw3DJellySprite(g, null, rightKey, cx + _agentSep, cy, sc * 0.86f, 1f, 1f, alpha, -1f, _tiltYaw, _tiltPitch, -0.03f * MathF.Sin((float)(animSec * 1.6)), (float)animSec, _specularPhase, _tiltPitch * 1.5f);
+                Draw3DJellySprite(g, null, leftKey, cx - _agentSep, cy, 0.86f, 1f, 1f, alpha, -1f, _tiltYaw, _tiltPitch, 0.03f * MathF.Sin(_rollAngle), (float)animSec, _specularPhase, _tiltPitch * 1.5f);
+                Draw3DJellySprite(g, null, rightKey, cx + _agentSep, cy, 0.86f, 1f, 1f, alpha, -1f, _tiltYaw, _tiltPitch, -0.03f * MathF.Sin(_rollAngle), (float)animSec, _specularPhase, _tiltPitch * 1.5f);
             }
             else
             {
-                DrawJellyIcon(g, cx, cy, sc, alpha, animSec, phase, hudState, morphing ? morphT : -1.0, (float)springAge);
+                DrawJellyIcon(g, cx, cy, 1.0f, alpha, animSec, phase, hudState, morphing ? morphT : -1.0, (float)springAge);
             }
 
             if (phase is "collapse" or "standby" or "idle")
@@ -1670,36 +1843,14 @@ internal sealed partial class SkydiveHudWindow : IDisposable
                 float glowCx = Math.Clamp(px + pw * 0.5f + driftX, px + glowW * 0.35f, px + pw - glowW * 0.35f);
                 float glowX = glowCx - glowW * 0.5f;
 
-                Color c1, c2;
-                if (string.Equals(_renderKey, "gemini", StringComparison.OrdinalIgnoreCase))
-                {
-                    var pal = new[]
-                    {
-                        Color.FromArgb(66, 133, 244),
-                        Color.FromArgb(36, 193, 224),
-                        Color.FromArgb(52, 168, 83),
-                        Color.FromArgb(251, 188, 4),
-                        Color.FromArgb(234, 67, 53),
-                    };
-                    double pos = _rainbowPos;
-                    int i0 = (int)Math.Floor(pos) % pal.Length;
-                    int i1 = (i0 + 1) % pal.Length;
-                    int i2 = (i0 + 2) % pal.Length;
-                    float f = (float)(pos - Math.Floor(pos));
-                    c1 = Color.FromArgb(
-                        (int)(pal[i0].R + (pal[i1].R - pal[i0].R) * f),
-                        (int)(pal[i0].G + (pal[i1].G - pal[i0].G) * f),
-                        (int)(pal[i0].B + (pal[i1].B - pal[i0].B) * f));
-                    c2 = Color.FromArgb(
-                        (int)(pal[i1].R + (pal[i2].R - pal[i1].R) * f),
-                        (int)(pal[i1].G + (pal[i2].G - pal[i1].G) * f),
-                        (int)(pal[i1].B + (pal[i2].B - pal[i1].B) * f));
-                }
-                else
-                {
-                    c1 = HudLayoutEngine.GetAccentColor(_renderKey);
-                    c2 = HudLayoutEngine.GetSecondaryAccent(_renderKey);
-                }
+                Color c1 = Color.FromArgb(
+                    Math.Clamp((int)MathF.Round(_glowC1R), 0, 255),
+                    Math.Clamp((int)MathF.Round(_glowC1G), 0, 255),
+                    Math.Clamp((int)MathF.Round(_glowC1B), 0, 255));
+                Color c2 = Color.FromArgb(
+                    Math.Clamp((int)MathF.Round(_glowC2R), 0, 255),
+                    Math.Clamp((int)MathF.Round(_glowC2G), 0, 255),
+                    Math.Clamp((int)MathF.Round(_glowC2B), 0, 255));
 
                 float glowH = 22f * sc;
                 using (var glowEllipse = new GraphicsPath())
@@ -1945,22 +2096,22 @@ internal sealed partial class SkydiveHudWindow : IDisposable
     private void DrawJellyIcon(Graphics g, float cx, float cy, float sc, float alpha, double animSec,
         string phase, string hudState, double morphT, float springAge)
     {
-        // Continuous _enterProgress (0 -> 1) guarantees zero snap when phase leaves "enter"
+        // Continuous _enterProgress (0 -> 1) with smooth cubic ease-out (zero overshoot snap!)
         float enterT = _enterProgress;
-        float enterFold = 1f - enterT;
-        float enterBack = 1f + 2.2f * MathF.Pow(enterT - 1f, 3f) + 1.2f * MathF.Pow(enterT - 1f, 2f);
-        float enterScale = 0.34f + 0.66f * Math.Clamp(enterBack, 0f, 1.12f);
+        float enterEase = 1f - MathF.Pow(1f - enterT, 3f);
+        float enterFold = 1f - enterEase;
+        float enterScale = 0.42f + 0.58f * enterEase;
         float exitFold = phase == "fadeout" ? Math.Clamp(1f - alpha, 0f, 1f) : 0f;
         float exitScale = phase == "fadeout"
-            ? (exitFold < 0.24f ? 1f + 0.06f * MathF.Sin(exitFold / 0.24f * MathF.PI) : Math.Max(0.12f, 1f - (exitFold - 0.24f) / 0.76f))
+            ? Math.Max(0.24f, 1f - 0.76f * exitFold * exitFold)
             : 1f;
         float sizeScale = sc * enterScale * exitScale;
 
         // 100% seamless continuous idle oscillators (monotonic angle accumulators -> zero wrap cuts!)
-        float rollRad = (2.1f * MathF.Sin(_rollAngle) - 14f * enterFold + 14f * exitFold) * (MathF.PI / 180f);
+        float rollRad = (2.4f * MathF.Sin(_rollAngle) - 10f * enterFold + 10f * exitFold) * (MathF.PI / 180f);
         float breath = hudState == "rec"
             ? 0.040f * MathF.Pow(MathF.Max(0f, MathF.Sin(_breathAngle * 2f)), 3f)
-            : 0.022f * MathF.Sin(_breathAngle);
+            : 0.024f * MathF.Sin(_breathAngle);
         // Gentle uniform breathing & spring (zero horizontal stretching!)
         float springOffset = (_jellyScale - 1f) * 0.16f;
         float uniScale = Math.Clamp(1f + breath + springOffset, 0.92f, 1.09f);
@@ -2004,9 +2155,12 @@ internal sealed partial class SkydiveHudWindow : IDisposable
             return;
         }
 
-        // Soft radial colored glow directly behind the icon (smooth seamless breathing)
+        // Soft radial colored glow directly behind the icon using true extracted & smoothly lerped icon color
         {
-            Color glowCol = HudLayoutEngine.GetAccentColor(toKey);
+            Color glowCol = Color.FromArgb(
+                Math.Clamp((int)MathF.Round(_glowC1R), 0, 255),
+                Math.Clamp((int)MathF.Round(_glowC1G), 0, 255),
+                Math.Clamp((int)MathF.Round(_glowC1B), 0, 255));
             float gs = IconSize * sizeScale * 1.32f;
             float ga = Math.Clamp(alpha * (0.28f + 0.05f * MathF.Sin(_breathAngle)), 0f, 1f);
             using var gp = new GraphicsPath();
@@ -2014,7 +2168,7 @@ internal sealed partial class SkydiveHudWindow : IDisposable
             using var gb = new PathGradientBrush(gp)
             {
                 CenterPoint = new PointF(cx, cy),
-                CenterColor = Color.FromArgb((int)(145 * ga), glowCol.R, glowCol.G, glowCol.B),
+                CenterColor = Color.FromArgb((int)(140 * ga), glowCol.R, glowCol.G, glowCol.B),
                 SurroundColors = new[] { Color.FromArgb(0, glowCol.R, glowCol.G, glowCol.B) },
             };
             g.FillPath(gb, gp);
@@ -2060,13 +2214,20 @@ internal sealed partial class SkydiveHudWindow : IDisposable
             g.ScaleTransform(sx * cosYaw, sy * cosPitch);
             g.InterpolationMode = InterpolationMode.HighQualityBicubic;
             g.PixelOffsetMode = PixelOffsetMode.HighQuality;
-            var dst = new RectangleF(-drawSz * 0.5f, -drawSz * 0.5f, drawSz, drawSz);
+            // True sub-pixel float rendering (PointF[3]) eliminates 1px integer jitter during smooth idle breathing!
+            float half = drawSz * 0.5f;
+            var destPts = new[]
+            {
+                new PointF(-half, -half),
+                new PointF(half, -half),
+                new PointF(-half, half),
+            };
             using var ia = new ImageAttributes();
             ia.SetWrapMode(WrapMode.TileFlipXY);
             float drawAlpha = Math.Clamp(alpha * settledBlend, 0f, 1f);
             if (drawAlpha < 0.99f)
                 ia.SetColorMatrix(new ColorMatrix { Matrix33 = drawAlpha }, ColorMatrixFlag.Default, ColorAdjustType.Bitmap);
-            g.DrawImage(toSprite, Rectangle.Round(dst), 0, 0, toSprite.Width, toSprite.Height, GraphicsUnit.Pixel, ia);
+            g.DrawImage(toSprite, destPts, new RectangleF(0, 0, toSprite.Width, toSprite.Height), GraphicsUnit.Pixel, ia);
             g.Restore(saved);
         }
     }
