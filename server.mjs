@@ -5,6 +5,7 @@
  * with opt-in cloudflare (2 tools) and full (9 Mega-Domains) modes via ZALVRYX_TOOL_MODE.
  */
 
+import crypto from "node:crypto";
 import fs from "node:fs";
 import os from "node:os";
 import path from "node:path";
@@ -146,6 +147,14 @@ export function createZalvryxMcpServer(kernel, options = {}) {
   server.setRequestHandler(CallToolRequestSchema, async (request, extra) => {
     const { name, arguments: args } = request.params;
     activeToolCalls += 1;
+    const baseSid = String(getDefaultSessionId() || (isRemote ? "" : "stdio_default_session"));
+    const shortSid = baseSid ? baseSid.replace(/[^a-zA-Z0-9]/g, "").slice(0, 8) : crypto.randomBytes(3).toString("hex");
+    // Unique per-agent ID: concurrent Gemini App sessions & parallel subagents never collide or overwrite each other!
+    const callRand = crypto.randomBytes(3).toString("hex");
+    const agentId = isRemote
+      ? (activeToolCalls > 1 ? `gemini_sub_${shortSid}_${callRand}` : `gemini_${shortSid}`)
+      : (activeToolCalls > 1 ? `agy_sub_${callRand}` : "antigravity");
+    const isolatedSessionId = activeToolCalls > 1 ? `${baseSid || "agent"}_${callRand}` : (baseSid || `remote_${shortSid}`);
     let envelope;
     let isPulseOwnHud = false;
     try {
@@ -169,6 +178,7 @@ export function createZalvryxMcpServer(kernel, options = {}) {
         notifyHudStateBestEffort("thinking", hudLabel, {
           isRemote,
           source: clientSource,
+          agentId,
           icon: hudIcon,
           ttlMs: 45000,
           agents: activeToolCalls,
@@ -183,10 +193,11 @@ export function createZalvryxMcpServer(kernel, options = {}) {
         onLog: emitLog,
         isRemote,
         source: clientSource,
-        sessionId: getDefaultSessionId() || (isRemote ? null : "stdio_default_session"),
+        agentId,
+        sessionId: isolatedSessionId,
         remotePolicy: getRemotePolicy(),
         isPaused,
-        defaultSessionId: getDefaultSessionId() || (isRemote ? null : "stdio_default_session"),
+        defaultSessionId: isolatedSessionId,
       });
     } finally {
       activeToolCalls = Math.max(0, activeToolCalls - 1);
@@ -196,6 +207,7 @@ export function createZalvryxMcpServer(kernel, options = {}) {
       notifyHudStateBestEffort(ok ? "done" : "error", ok ? "Listo" : "Error", {
         isRemote,
         source: clientSource,
+        agentId,
         icon: getAgentBaseIcon(isRemote),
         stayStandby: isRemote,
         standbyMs: isRemote ? 2200 : 0,
@@ -220,20 +232,24 @@ export function createZalvryxMcpServer(kernel, options = {}) {
       if (!img || typeof img !== "object") continue;
 
       if (typeof img.data === "string" && img.data.length > 0) {
+        // Strict MCP image compliance: strip any data: URI prefix & whitespace before returning base64.
+        // Note: Some remote clients (e.g. Gemini App) drop type:"image" blocks and only show JSON text;
+        // callers may pass fallback_map: true to pulse_see / captureScreen to include a compact scene_map.
+        const rawB64 = img.data.replace(/^data:image\/[a-zA-Z0-9.+-]+;base64,/i, "").replace(/\s+/g, "");
         const mimeType = inferImageMimeType(img);
         const maxB64Len = Math.ceil((MAX_MCP_IMAGE_BYTES * 4) / 3) + 16;
         if (!mimeType) {
           imageWarnings.push("imagen base64 omitida: mimeType inválido");
           continue;
         }
-        if (img.data.length > maxB64Len) {
-          imageWarnings.push("imagen base64 omitida: excede el límite de 4 MB");
+        if (!rawB64 || rawB64.length > maxB64Len) {
+          imageWarnings.push("imagen base64 omitida: vacía o excede el límite de 4 MB");
           continue;
         }
-        const key = `b64:${img.data.length}:${img.data.slice(0, 64)}`;
+        const key = `b64:${rawB64.length}:${rawB64.slice(0, 64)}`;
         if (seenImgKeys.has(key)) continue;
         seenImgKeys.add(key);
-        imageBlocks.push({ type: "image", data: img.data, mimeType });
+        imageBlocks.push({ type: "image", data: rawB64, mimeType });
         continue;
       }
 

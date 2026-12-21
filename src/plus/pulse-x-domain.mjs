@@ -15,6 +15,13 @@ import { fileURLToPath } from "node:url";
 import { promisify } from "node:util";
 import { runPulseXScript } from "./pulse-x-engine.mjs";
 import { enrichScanRegionsResult } from "./minecraft-f3-parser.mjs";
+import {
+  buildSemanticSnapshot,
+  computeSemanticDelta,
+  findInSemanticSnapshot,
+  projectSemanticSnapshot,
+  globalSemanticStore,
+} from "./semantic-perception.mjs";
 import { validateSafePath } from "../../host/src/security/guards.mjs";
 
 const execFileAsync = promisify(execFile);
@@ -228,7 +235,7 @@ export async function ensurePulseXService() {
   throw new Error("Timeout iniciando ZalvryxPulseX en 127.0.0.1:" + PULSE_X_PORT);
 }
 
-export async function notifyHudStateBestEffort(state, label, { isRemote = false, source = "", hwnd = 0, ttlMs = 15000, icon = "", agents = 1, pillHidden = null, stayStandby = null, standbyMs = null, ensureRunning = false, steps = null, thoughts = null } = {}) {
+export async function notifyHudStateBestEffort(state, label, { isRemote = false, source = "", agentId = "", hwnd = 0, ttlMs = 15000, icon = "", agents = 1, pillHidden = null, stayStandby = null, standbyMs = null, ensureRunning = false, steps = null, thoughts = null } = {}) {
   const hudEnv = String(process.env.ZALVRYX_PULSE_HUD || "auto").trim().toLowerCase();
   if (hudEnv === "off" || hudEnv === "0" || hudEnv === "false") return;
   const cfg = loadPulseConfig();
@@ -257,6 +264,7 @@ export async function notifyHudStateBestEffort(state, label, { isRemote = false,
           label,
           is_remote: Boolean(isRemote),
           source: effSource,
+          ...(agentId ? { agent_id: String(agentId) } : {}),
           hwnd: Number(hwnd) || 0,
           ttl_ms: ttlMs,
           icon: String(icon || ""),
@@ -459,6 +467,117 @@ export const PULSE_X_ACTIONS = {
         const res = await callPulseXService("/ocr", params, 20_000, ctx?.signal);
         return res?.ok === false ? err("pulse_see", res.error || "OCR falló.", res.error_code || "OCR_ERROR") : ok("pulse_see", res);
       }
+      if (what === "scene_map" || what === "scenemap") {
+        const res = await callPulseXService("/scene_map", params, 15_000, ctx?.signal);
+        return res?.ok === false ? err("pulse_see", res.error || "scene_map falló.", res.error_code || "SCENE_MAP_ERROR") : ok("pulse_see", res);
+      }
+      if (what === "find_color_blobs" || what === "color_blobs" || what === "blobs") {
+        const res = await callPulseXService("/find_color_blobs", params, 15_000, ctx?.signal);
+        return res?.ok === false ? err("pulse_see", res.error || "find_color_blobs falló.", res.error_code || "COLOR_BLOBS_ERROR") : ok("pulse_see", res);
+      }
+      if (what === "capture_diff" || what === "diff") {
+        const res = await callPulseXService("/capture_diff", params, 15_000, ctx?.signal);
+        return res?.ok === false ? err("pulse_see", res.error || "capture_diff falló.", res.error_code || "CAPTURE_DIFF_ERROR") : ok("pulse_see", res);
+      }
+      if (what === "find_hotbar" || what === "hotbar") {
+        const res = await callPulseXService("/find_hotbar", params, 15_000, ctx?.signal);
+        return res?.ok === false ? err("pulse_see", res.error || "find_hotbar falló.", res.error_code || "HOTBAR_ERROR") : ok("pulse_see", res);
+      }
+      if (what === "perceive" || what === "delta" || what === "find_semantic" || what === "inspect_semantic") {
+        const sessionKey = String(params.session_id || ctx?.sessionId || "default");
+        if (what === "find_semantic") {
+          let snap = params.snapshot_id ? globalSemanticStore.get(params.snapshot_id) : globalSemanticStore.get(sessionKey);
+          if (!snap) return err("pulse_see", "No hay snapshot semántico previo. Ejecuta desktop.perceive() primero.", "NO_SEMANTIC_SNAPSHOT");
+          return ok("pulse_see", findInSemanticSnapshot(snap, params.query || ""));
+        }
+        if (what === "inspect_semantic") {
+          let snap = params.snapshot_id ? globalSemanticStore.get(params.snapshot_id) : globalSemanticStore.get(sessionKey);
+          if (!snap) return err("pulse_see", "No hay snapshot semántico previo. Ejecuta desktop.perceive() primero.", "NO_SEMANTIC_SNAPSHOT");
+          return ok("pulse_see", projectSemanticSnapshot(snap, params));
+        }
+        const includeOcr = params.include_ocr !== false;
+        const includeUia = params.include_uia !== false;
+        const includeSceneMap = Boolean(params.include_scene_map);
+        const includeColors = Array.isArray(params.color_presets) && params.color_presets.length > 0;
+        const [winRes, curRes, uiaRes, ocrRes, smRes, ...blobResults] = await Promise.allSettled([
+          callPulseXService("/windows", { title_filter: params.window_title || "" }, 5_000, ctx?.signal),
+          callPulseXService("/cursor", { hwnd: params.hwnd, window_title: params.window_title }, 3_000, ctx?.signal),
+          includeUia ? callPulseXService("/snapshot", { ...params, compact: true }, 6_000, ctx?.signal) : Promise.resolve(null),
+          includeOcr ? callPulseXService("/ocr", { ...params, compact: true, include_text: true }, 12_000, ctx?.signal) : Promise.resolve(null),
+          includeSceneMap ? callPulseXService("/scene_map", { ...params, save: false, cols: params.cols || 40, rows: params.rows || 18 }, 8_000, ctx?.signal) : Promise.resolve(null),
+          ...(includeColors ? params.color_presets.slice(0, 4).map((preset) =>
+            callPulseXService("/find_color_blobs", { ...params, preset, max_results: 10 }, 6_000, ctx?.signal)
+          ) : []),
+        ]);
+        const wins = winRes.status === "fulfilled" ? (winRes.value?.windows || []) : [];
+        const activeWin = params.hwnd
+          ? wins.find((w) => Number(w.hwnd) === Number(params.hwnd)) || wins[0] || null
+          : params.window_title
+          ? wins.find((w) => String(w.title || "").toLowerCase().includes(String(params.window_title).toLowerCase())) || wins[0] || null
+          : wins[0] || null;
+        const curVal = curRes.status === "fulfilled" ? curRes.value : null;
+        const uiaVal = uiaRes.status === "fulfilled" ? uiaRes.value : null;
+        const ocrVal = ocrRes.status === "fulfilled" ? ocrRes.value : null;
+        const smVal = smRes.status === "fulfilled" ? smRes.value : null;
+        const uiaElements = Array.isArray(uiaVal?.elements) ? uiaVal.elements : (Array.isArray(uiaVal?.nodes) ? uiaVal.nodes : []);
+        const ocrBoxes = Array.isArray(ocrVal?.boxes) ? ocrVal.boxes : (Array.isArray(ocrVal?.lines) ? ocrVal.lines : []);
+        const colorBlobs = [];
+        if (includeColors) {
+          blobResults.forEach((br, idx) => {
+            if (br.status === "fulfilled" && Array.isArray(br.value?.blobs)) {
+              for (const b of br.value.blobs) colorBlobs.push({ ...b, preset: params.color_presets[idx] });
+            }
+          });
+        }
+        const rect = ocrVal?.space_rect || uiaVal?.window_rect || (activeWin ? { x: activeWin.x, y: activeWin.y, w: activeWin.width, h: activeWin.height } : null);
+        const snap = buildSemanticSnapshot({
+          windowInfo: activeWin,
+          cursor: curVal ? { x: curVal.x ?? curVal.screen_x, y: curVal.y ?? curVal.screen_y } : null,
+          uiaElements,
+          ocrBoxes,
+          colorBlobs,
+          sceneMap: smVal?.ok ? smVal : null,
+          rect,
+          maxElements: params.max_elements || 40,
+        });
+        const prev = what === "delta" ? globalSemanticStore.get(params.since_id || sessionKey) : null;
+        globalSemanticStore.save(snap, sessionKey);
+        if (what === "delta") {
+          if (!prev) return ok("pulse_see", { ...projectSemanticSnapshot(snap, { detail: params.detail || "overview" }), delta_mode: "baseline_created" });
+          return ok("pulse_see", computeSemanticDelta(prev, snap));
+        }
+        return ok("pulse_see", projectSemanticSnapshot(snap, {
+          detail: params.detail,
+          include: params.include,
+          facet: params.facet,
+          zone: params.zone,
+          role: params.role,
+          color: params.color,
+          shape: params.shape,
+          cell: params.cell,
+          interactive: params.interactive,
+          limit: params.limit,
+          offset: params.offset,
+        }));
+      }
+      if (what === "live_start" || what === "live_stop" || what === "live_status" || what === "live_frame" || what === "live_peek" || what === "live_wait_for_change" || what === "live_watch") {
+        const endpoint = "/" + what.replace("live_", "live/");
+        const res = await callPulseXService(endpoint, params, Math.max(15_000, Number(params.timeout_ms || 0) + 5_000), ctx?.signal);
+        if (res?.ok === false) return err("pulse_see", res.error || `${what} falló.`, res.error_code || "LIVE_STREAM_ERROR");
+        const isRemote = Boolean(ctx?.isRemote);
+        if ((what === "live_frame" || what === "live_peek") && res?.image_base64) {
+          const mime = res.mime_type || "image/jpeg";
+          const imgB64 = res.image_base64;
+          const cleaned = {
+            ...res,
+            image_base64: undefined,
+            image_delivery: isRemote ? "metadata_only_or_mcp_image" : "mcp_image_block",
+            _mcp_images: [{ data: imgB64, mimeType: mime }],
+          };
+          return ok("pulse_see", cleaned);
+        }
+        return ok("pulse_see", res);
+      }
       if (what === "scan_regions" || what === "regions" || what === "hud_read") {
         const res = await callPulseXService("/scan_regions", params, 20_000, ctx?.signal);
         if (res?.ok === false) return err("pulse_see", res.error || "scan_regions falló.", res.error_code || "SCAN_ERROR");
@@ -504,7 +623,13 @@ export const PULSE_X_ACTIONS = {
         const res = await callPulseXService("/capture", capParams);
         if (res?.ok === false) return err("pulse_see", res.error || "No se pudo capturar.", "NOT_FOUND");
         const mime = res?.mime_type || (String(res?.path || "").endsWith(".jpg") ? "image/jpeg" : "image/png");
-        return ok("pulse_see", { ...res, _mcp_images: res?.path ? [{ path: res.path, mimeType: mime }] : [] });
+        const payload = { ...res, _mcp_images: res?.path ? [{ path: res.path, mimeType: mime }] : [] };
+        if (params.fallback_map) {
+          const sm = await callPulseXService("/scene_map", { ...params, save: false, cols: params.cols || 36, rows: params.rows || 18 }, 10_000, ctx?.signal).catch(() => null);
+          if (sm?.ok) payload.scene_map = { cols: sm.cols, rows: sm.rows, legend: sm.legend, grid_lines: sm.grid_lines, origin_x: sm.origin_x, origin_y: sm.origin_y, step_x: sm.step_x, step_y: sm.step_y };
+          payload.elements_count = Array.isArray(res?.elements) ? res.elements.length : Number(res?.annotated_count || 0);
+        }
+        return ok("pulse_see", payload);
       }
       if (what === "burst") {
         const count = Math.max(2, Math.min(6, Number(params.frames || 3)));
@@ -538,6 +663,11 @@ export const PULSE_X_ACTIONS = {
             ? ocr.lines.map((l) => l?.text || "").filter(Boolean).join("\n")
             : "";
         const data = { capture: cap, snapshot: snap, cursor: cur, ocr_text: ocrText };
+        if (params.fallback_map) {
+          const sm = await callPulseXService("/scene_map", { ...params, save: false, cols: params.cols || 36, rows: params.rows || 18 }, 10_000, ctx?.signal).catch(() => null);
+          if (sm?.ok) data.scene_map = { cols: sm.cols, rows: sm.rows, legend: sm.legend, grid_lines: sm.grid_lines, origin_x: sm.origin_x, origin_y: sm.origin_y, step_x: sm.step_x, step_y: sm.step_y };
+          data.elements_count = Array.isArray(cap?.elements) ? cap.elements.length : Number(cap?.annotated_count || 0);
+        }
         const mime = cap?.mime_type || (String(cap?.path || "").endsWith(".jpg") ? "image/jpeg" : "image/png");
         if (cap?.path) data._mcp_images = [{ path: cap.path, mimeType: mime }];
         return ok("pulse_see", data);

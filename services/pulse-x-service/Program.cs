@@ -41,7 +41,7 @@ internal static class Program
         AntigravityActivityWatcher.Start(
             cts.Token,
             () => BackgroundDispatcher.GetHud().IsRecording,
-            (state, icon, label, agents) => BackgroundDispatcher.GetHud().SetHudState(state, label, isRemote: false, targetHwnd: IntPtr.Zero, ttlMs: 24000, iconKind: icon, agents: agents, source: "antigravity"));
+            (state, icon, label, agents, realSteps) => BackgroundDispatcher.GetHud().SetHudState(state, label, isRemote: false, targetHwnd: IntPtr.Zero, ttlMs: 24000, iconKind: icon, agents: agents, source: "antigravity", externalSteps: realSteps, agentId: "antigravity"));
         var server = new LocalAuthServer(port);
 
         await server.RunAsync(async (path, body) =>
@@ -105,10 +105,21 @@ internal static class Program
                             regObj["y"]?.GetValue<int>() ?? 0,
                             Math.Max(8, regObj["w"]?.GetValue<int>() ?? regObj["width"]?.GetValue<int>() ?? 100),
                             Math.Max(8, regObj["h"]?.GetValue<int>() ?? regObj["height"]?.GetValue<int>() ?? 100))
-                        : null
+                        : null,
+                    body["numeric_mode"]?.GetValue<bool>() ?? false
                 ).ConfigureAwait(false),
                 "/wait_for" => await BackgroundDispatcher.WaitForConditionAsync(body).ConfigureAwait(false),
                 "/capture" => ScreenCaptureEngine.Capture(body),
+                "/scene_map" => FastVisionEngine.SceneMap(body),
+                "/find_color_blobs" => FastVisionEngine.FindColorBlobs(body),
+                "/capture_diff" => FastVisionEngine.CaptureDiff(body),
+                "/find_hotbar" => FastVisionEngine.FindHotbar(body),
+                "/live/start" => LiveFrameHub.Start(body),
+                "/live/stop" => LiveFrameHub.Stop(),
+                "/live/status" => LiveFrameHub.Status(),
+                "/live/frame" or "/live/peek" => await LiveFrameHub.GetFrameAsync(body).ConfigureAwait(false),
+                "/live/wait_for_change" => await LiveFrameHub.WaitForChangeAsync(body).ConfigureAwait(false),
+                "/live/watch" => await LiveFrameHub.WatchAsync(body).ConfigureAwait(false),
                 "/scan_regions" => await GameVisionEngine.ScanRegionsAsync(body).ConfigureAwait(false),
                 "/cursor" or "/mouse_position" => BackgroundDispatcher.GetCursorState(
                     (body.ContainsKey("hwnd") || body.ContainsKey("window_title") || body.ContainsKey("title"))
@@ -152,6 +163,7 @@ internal static class Program
         {
             await Task.Delay(40).ConfigureAwait(false);
             try { HoldManager.CancelHold(); } catch { }
+            try { LiveFrameHub.DisposeGlobal(); } catch { }
             try { ActionRecorder.DisposeGlobal(); } catch { }
             try { BackgroundDispatcher.DisposeHud(); } catch { }
             try { TrayKillSwitch.DisposeGlobal(); } catch { }

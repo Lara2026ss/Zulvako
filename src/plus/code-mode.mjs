@@ -37,7 +37,16 @@ import {
 } from "./file-edit-helpers.mjs";
 import { RiskLevel } from "../../host/src/contracts.mjs";
 import { blenderFromImage, blenderInspect, blenderExport, blenderPreview } from "./blender-pro.mjs";
-import { blenderPlan, blenderBlockout, blenderRefine, blenderLookdev, blenderAuditQuality, blenderHdBuild } from "./blender-hd.mjs";
+import {
+  blenderPlan,
+  blenderBlockout,
+  blenderRefine,
+  blenderLookdev,
+  blenderAuditQuality,
+  blenderMeasureAssembly,
+  blenderHeadlessRun,
+  blenderHdBuild,
+} from "./blender-hd.mjs";
 import { getDiagnostics, getTraceById } from "./diagnostics.mjs";
 import { SessionStore } from "./session-store.mjs";
 import { workspaceBootstrap, filesReadBatch } from "./workspace-bootstrap.mjs";
@@ -232,6 +241,7 @@ export async function runCodeMode(plusKernel, params = {}, ctx = {}) {
         notifyHudStateBestEffort("thinking", subHud.label, {
           isRemote: Boolean(execCtx?.isRemote),
           source: execCtx?.source || "",
+          agentId: execCtx?.agentId || "",
           icon: subHud.icon,
           pillHidden: false,
           stayStandby: Boolean(execCtx?.isRemote),
@@ -267,6 +277,7 @@ export async function runCodeMode(plusKernel, params = {}, ctx = {}) {
             notifyHudStateBestEffort("thinking", dHud.label, {
               isRemote: Boolean(execCtx?.isRemote),
               source: execCtx?.source || "",
+              agentId: execCtx?.agentId || "",
               icon: dHud.icon,
               pillHidden: false,
               stayStandby: Boolean(execCtx?.isRemote),
@@ -286,6 +297,29 @@ export async function runCodeMode(plusKernel, params = {}, ctx = {}) {
         else if (method === "viewImage" || method === "inspectImage") res = await plusKernel.execute("Workspace", { action: "pulse_see", args: { what: "image", ...parsedArgs } }, execCtx);
         else if (method === "ocr") res = await plusKernel.execute("Workspace", { action: "pulse_see", args: { what: "ocr", compact: true, include_text: true, ...parsedArgs } }, execCtx);
         else if (method === "scanRegions") res = await plusKernel.execute("Workspace", { action: "pulse_see", args: { what: "scan_regions", ...parsedArgs } }, execCtx);
+        else if (method === "sceneMap") res = await plusKernel.execute("Workspace", { action: "pulse_see", args: { what: "scene_map", ...parsedArgs } }, execCtx);
+        else if (method === "findColorBlobs") res = await plusKernel.execute("Workspace", { action: "pulse_see", args: { what: "find_color_blobs", ...parsedArgs } }, execCtx);
+        else if (method === "captureDiff") res = await plusKernel.execute("Workspace", { action: "pulse_see", args: { what: "capture_diff", ...parsedArgs } }, execCtx);
+        else if (method === "findHotbar") res = await plusKernel.execute("Workspace", { action: "pulse_see", args: { what: "find_hotbar", ...parsedArgs } }, execCtx);
+        else if (method === "perceive") res = await plusKernel.execute("Workspace", { action: "pulse_see", args: { what: "perceive", ...parsedArgs } }, execCtx);
+        else if (method === "delta") res = await plusKernel.execute("Workspace", { action: "pulse_see", args: { what: "delta", ...parsedArgs } }, execCtx);
+        else if (method === "findSemantic") res = await plusKernel.execute("Workspace", { action: "pulse_see", args: { what: "find_semantic", ...parsedArgs } }, execCtx);
+        else if (method === "inspect") res = await plusKernel.execute("Workspace", { action: "pulse_see", args: { what: "inspect_semantic", ...parsedArgs } }, execCtx);
+        else if (method === "live") {
+          const op = String(parsedArgs.op || "status").toLowerCase();
+          const whatMap = {
+            start: "live_start",
+            stop: "live_stop",
+            status: "live_status",
+            frame: "live_frame",
+            peek: "live_peek",
+            wait_for_change: "live_wait_for_change",
+            waitforchange: "live_wait_for_change",
+            watch: "live_watch",
+          };
+          const what = whatMap[op] || "live_status";
+          res = await plusKernel.execute("Workspace", { action: "pulse_see", args: { what, ...parsedArgs } }, execCtx);
+        }
         else if (method === "watch") res = await plusKernel.execute("Workspace", { action: "pulse_see", args: { what: "burst", ...parsedArgs } }, execCtx);
         else if (method === "see") {
           if (String(parsedArgs.mode || parsedArgs.what || "").toLowerCase() === "semantic" || String(parsedArgs.mode || "").toLowerCase() === "understand") {
@@ -379,6 +413,7 @@ export async function runCodeMode(plusKernel, params = {}, ctx = {}) {
         notifyHudStateBestEffort("thinking", bHud.label, {
           isRemote: Boolean(execCtx?.isRemote),
           source: execCtx?.source || "",
+          agentId: execCtx?.agentId || "",
           icon: bHud.icon,
           pillHidden: false,
           stayStandby: Boolean(execCtx?.isRemote),
@@ -416,6 +451,7 @@ export async function runCodeMode(plusKernel, params = {}, ctx = {}) {
           notifyHudStateBestEffort("thinking", sHud.label, {
             isRemote: Boolean(execCtx?.isRemote),
             source: execCtx?.source || "",
+            agentId: execCtx?.agentId || "",
             icon: sHud.icon,
             pillHidden: false,
             stayStandby: Boolean(execCtx?.isRemote),
@@ -529,9 +565,26 @@ export async function runCodeMode(plusKernel, params = {}, ctx = {}) {
         } else if (name === "files.removeTempDir") {
           res = await plusKernel._runWithSecurity("Workspace", "files_remove_temp_dir", RiskLevel.WRITE, parsedArgs, execCtx?.hostMeta || {}, async () => removeTempDir(parsedArgs), execCtx);
         } else if (name === "blender.status") {
-          res = await plusKernel.execute("Blender", { action: "status", args: parsedArgs }, execCtx);
+          res = await plusKernel.execute("Blender", { action: "Blender.status", args: parsedArgs }, execCtx);
         } else if (name === "blender.run") {
-          res = await plusKernel.execute("Blender", { action: "run_python", args: parsedArgs }, execCtx);
+          const isFile = Boolean(parsedArgs.filePath || parsedArgs.filepath || parsedArgs.path);
+          res = await plusKernel.execute(
+            "Blender",
+            { action: isFile ? "Blender.execute_python_file" : "Blender.execute_python", args: parsedArgs },
+            execCtx
+          );
+        } else if (name === "blender.headlessRun") {
+          res = await plusKernel._runWithSecurity(
+            "Blender",
+            "Blender.run_headless_script",
+            RiskLevel.WRITE,
+            parsedArgs,
+            execCtx?.hostMeta || {},
+            async () => blenderHeadlessRun(parsedArgs.filePath || parsedArgs.filepath || parsedArgs.path || parsedArgs.script_path, parsedArgs, execCtx),
+            execCtx
+          );
+        } else if (name === "blender.backupBlend") {
+          res = await plusKernel.execute("Blender", { action: "Blender.backup_blend", args: parsedArgs }, execCtx);
         } else if (name === "blender.fromImage") {
           res = await plusKernel._runWithSecurity("Blender", "image_to_3d", RiskLevel.WRITE, parsedArgs, execCtx?.hostMeta || {}, async () => blenderFromImage(parsedArgs, execCtx), execCtx);
         } else if (name === "blender.inspect") {
@@ -550,6 +603,8 @@ export async function runCodeMode(plusKernel, params = {}, ctx = {}) {
           res = await plusKernel._runWithSecurity("Blender", "BlenderHD.lookdev", RiskLevel.WRITE, parsedArgs, execCtx?.hostMeta || {}, async () => blenderLookdev(parsedArgs.model_path || parsedArgs.path, parsedArgs.materials, parsedArgs.lighting, parsedArgs, execCtx), execCtx);
         } else if (name === "blender.auditQuality") {
           res = await plusKernel._runWithSecurity("Blender", "BlenderHD.audit_quality", RiskLevel.READ, parsedArgs, execCtx?.hostMeta || {}, async () => blenderAuditQuality(parsedArgs.model_path || parsedArgs.path, parsedArgs, execCtx), execCtx);
+        } else if (name === "blender.measureAssembly") {
+          res = await plusKernel._runWithSecurity("Blender", "BlenderHD.measure_assembly", RiskLevel.READ, parsedArgs, execCtx?.hostMeta || {}, async () => blenderMeasureAssembly(parsedArgs.model_path || parsedArgs.path, parsedArgs, execCtx), execCtx);
         } else if (name === "blender.hdBuild") {
           res = await plusKernel._runWithSecurity("Blender", "BlenderHD.hd_build", RiskLevel.WRITE, parsedArgs, execCtx?.hostMeta || {}, async () => blenderHdBuild(parsedArgs.spec || parsedArgs, parsedArgs, execCtx), execCtx);
         } else if (name === "debug.diagnostics") {
@@ -568,8 +623,8 @@ export async function runCodeMode(plusKernel, params = {}, ctx = {}) {
             "files.read", "files.write", "files.list", "files.exists", "files.readLines", "files.patch",
             "files.multiPatch", "files.editLines", "files.insertLines", "files.deleteLines", "files.diff",
             "files.grep", "files.tree", "files.outline", "files.readSymbol", "files.checkSyntax", "files.undoLast", "files.removeTempDir",
-            "blender.status", "blender.run", "blender.fromImage", "blender.inspect", "blender.export", "blender.preview",
-            "blender.plan", "blender.blockout", "blender.refine", "blender.lookdev", "blender.auditQuality", "blender.hdBuild",
+            "blender.status", "blender.run", "blender.headlessRun", "blender.backupBlend", "blender.fromImage", "blender.inspect", "blender.export", "blender.preview",
+            "blender.plan", "blender.blockout", "blender.refine", "blender.lookdev", "blender.auditQuality", "blender.measureAssembly", "blender.hdBuild",
             "debug.diagnostics", "debug.trace", "help", "snippets",
           ];
           const didYouMean = suggestClosest(name, knownShortcuts);

@@ -307,7 +307,7 @@ internal sealed partial class SkydiveHudWindow : IDisposable
             Win32.ShowWindow(_hwnd, Win32.SW_SHOWNOACTIVATE);
         }
 
-        _animTimer = new SWF.Timer { Interval = 7 }; // ~135+ FPS ultra-smooth while visible (0% CPU when hidden)
+        _animTimer = new SWF.Timer { Interval = 8 }; // Solid ~120 FPS while visible (0% CPU when hidden)
         _animTimer.Tick += (_, _) => OnTick();
 
         _ready.Set();
@@ -565,7 +565,7 @@ internal sealed partial class SkydiveHudWindow : IDisposable
         }
     }
 
-    public object SetHudState(string state, string label, bool isRemote = false, IntPtr targetHwnd = default, int ttlMs = 15000, string iconKind = "", int agents = 1, bool? pillHidden = null, bool? stayStandby = null, int? standbyMs = null, string source = null, List<HudStepEntry> externalSteps = null)
+    public object SetHudState(string state, string label, bool isRemote = false, IntPtr targetHwnd = default, int ttlMs = 15000, string iconKind = "", int agents = 1, bool? pillHidden = null, bool? stayStandby = null, int? standbyMs = null, string source = null, List<HudStepEntry> externalSteps = null, string agentId = null)
     {
         string norm = (state ?? "idle").Trim().ToLowerInvariant();
         if (norm is "idle" or "off" or "hide")
@@ -574,7 +574,7 @@ internal sealed partial class SkydiveHudWindow : IDisposable
             {
                 string srcNorm = (source ?? "").Trim().ToLowerInvariant();
                 string slotSrc = srcNorm is "antigravity" or "local" ? "antigravity" : (isRemote ? "gemini_app" : "antigravity");
-                UpsertAgentSlot("idle", slotSrc, isRemote, iconKind, "", "", 0, 1, null);
+                UpsertAgentSlot("idle", slotSrc, agentId, isRemote, iconKind, "", "", 0, 1, null);
                 // If another agent slot is still actively working, keep HUD alive for it!
                 if (GetOrderedActiveSlots(DateTime.UtcNow).Count > 0)
                 {
@@ -650,9 +650,9 @@ internal sealed partial class SkydiveHudWindow : IDisposable
                     _steps = externalSteps;
                 }
             }
-            _agentCount = Math.Clamp(agents, 1, 3);
+            _agentCount = Math.Clamp(agents, 1, 6);
             _stateTtlMs = Math.Clamp(ttlMs, 1000, 600000);
-            UpsertAgentSlot(norm, _agentSource, _isRemote, iconKind, label, (label ?? "").Trim(), _stateTtlMs, _agentCount, externalSteps);
+            UpsertAgentSlot(norm, _agentSource, agentId, _isRemote, iconKind, label, (label ?? "").Trim(), _stateTtlMs, _agentCount, externalSteps);
             if (stayStandby.HasValue) _stayStandbyAfterDone = stayStandby.Value;
             if (standbyMs.HasValue) _standbyTtlMs = Math.Clamp(standbyMs.Value, 0, 600000);
             _phaseStartUtc = now;
@@ -962,14 +962,14 @@ internal sealed partial class SkydiveHudWindow : IDisposable
             _lastFrameDt = dt;
             _lastTickUtc = now;
             phaseMs = (now - _phaseStartUtc).TotalMilliseconds;
-            // Monotonic per-oscillator phase accumulators (wrapped cleanly mod 2*PI -> 100% seamless infinite loops, zero cuts!)
-            const float TwoPi = MathF.PI * 2f;
-            _bobAngle = (_bobAngle + dt * 1.50f) % TwoPi;
-            _bobHalfAngle = (_bobHalfAngle + dt * 0.75f) % TwoPi;
-            _rollAngle = (_rollAngle + dt * 1.10f) % TwoPi;
-            _breathAngle = (_breathAngle + dt * 1.75f) % TwoPi;
-            _glowAngle = (_glowAngle + dt * 1.25f) % TwoPi;
-            _rainbowPos = (_rainbowPos + dt * 0.42f) % 5f;
+            // Monotonic double-precision phase accumulators (wrapped cleanly mod 2*PI -> zero drift over multi-hour sessions!)
+            const double TwoPi = Math.PI * 2.0;
+            _bobAngle = (_bobAngle + dt * 1.50) % TwoPi;
+            _bobHalfAngle = (_bobHalfAngle + dt * 0.75) % TwoPi;
+            _rollAngle = (_rollAngle + dt * 1.10) % TwoPi;
+            _breathAngle = (_breathAngle + dt * 1.75) % TwoPi;
+            _glowAngle = (_glowAngle + dt * 1.25) % TwoPi;
+            _rainbowPos = (_rainbowPos + dt * 0.42) % 5.0;
             animSec = _bobAngle;
             springAge = Math.Max(0.0, (now - _springUtc).TotalSeconds);
             iconFlipAge = Math.Max(0.0, (now - _iconFlipUtc).TotalSeconds);
@@ -1286,12 +1286,12 @@ internal sealed partial class SkydiveHudWindow : IDisposable
     private float _bounceY = 0f;
     private float _bounceYV = 0f;
     private float _enterProgress = 0f;
-    private float _bobAngle = 0f;
-    private float _bobHalfAngle = 0f;
-    private float _rollAngle = 0f;
-    private float _breathAngle = 0f;
-    private float _glowAngle = 0f;
-    private float _rainbowPos = 0f;
+    private double _bobAngle = 0.0;
+    private double _bobHalfAngle = 0.0;
+    private double _rollAngle = 0.0;
+    private double _breathAngle = 0.0;
+    private double _glowAngle = 0.0;
+    private double _rainbowPos = 0.0;
     private float _glowC1R = 66f, _glowC1G = 133f, _glowC1B = 244f;
     private float _glowC2R = 139f, _glowC2G = 92f, _glowC2B = 246f;
     private bool _glowColorsInit = false;
@@ -1692,6 +1692,7 @@ internal sealed partial class SkydiveHudWindow : IDisposable
             "vision" => "vision",
             "files" or "desktop" => "files",
             "pencil" or "code_edit" or "script" => "pencil",
+            "draw" or "nano_banana" or "banana" or "image_gen" => "draw",
             "compass" or "coords" or "coordinates" => "compass",
             "game" or "gaming" or "gamepad" or "roblox" => "game",
             "plan" or "planning" => "plan",
@@ -1885,12 +1886,13 @@ internal sealed partial class SkydiveHudWindow : IDisposable
             double morphT = (now - _morphUtc).TotalSeconds;
             bool morphing = _morphFrom != null && morphT < MorphDurationSec;
 
-            // 1. Floating icon(s): silky gelatinous split & merge with viscous liquid bridge when 2-3 agents/subagents work concurrently!
-            float floatY = 2.8f * MathF.Sin(_bobAngle);
-            float floatX = 1.2f * MathF.Sin(_bobHalfAngle);
+            // 1. Floating icon(s): silky gelatinous split & merge (up to 4 in front; >4 switches to compact mini-Gemini mode!)
+            float floatY = 2.8f * MathF.Sin((float)_bobAngle);
+            float floatX = 1.2f * MathF.Sin((float)_bobHalfAngle);
             float cx = BaseCanvasW / 2f + _magX + floatX;
             float cy = 58f + floatY + _bounceY + _magY;
             var activeSlots = GetOrderedActiveSlots(now);
+            bool compactMiniMode = IsCompactSwarmMode();
             StepMultiAgentPhysics(activeSlots, _lastFrameDt);
             if (activeSlots.Count >= 2)
             {
@@ -1899,9 +1901,9 @@ internal sealed partial class SkydiveHudWindow : IDisposable
                 {
                     var sA = activeSlots[bi];
                     var sB = activeSlots[bi + 1];
-                    float yA = cy + 2.4f * MathF.Sin(_bobAngle + bi * 1.1f);
-                    float yB = cy + 2.4f * MathF.Sin(_bobAngle + (bi + 1) * 1.1f);
-                    DrawViscousBridge(g, cx + sA.OffsetX, yA, cx + sB.OffsetX, yB, sA.IconKey, sB.IconKey, alpha * Math.Min(sA.SlotAlpha, sB.SlotAlpha));
+                    float yA = cy + 2.4f * MathF.Sin((float)_bobAngle + bi * 1.1f);
+                    float yB = cy + 2.4f * MathF.Sin((float)_bobAngle + (bi + 1) * 1.1f);
+                    DrawViscousBridge(g, cx + sA.OffsetX, yA, cx + sB.OffsetX, yB, compactMiniMode ? sA.BaseIcon : sA.IconKey, compactMiniMode ? sB.BaseIcon : sB.IconKey, alpha * Math.Min(sA.SlotAlpha, sB.SlotAlpha));
                 }
                 for (int si = 0; si < activeSlots.Count; si++)
                 {
@@ -1909,8 +1911,9 @@ internal sealed partial class SkydiveHudWindow : IDisposable
                     float slotAlpha = alpha * Math.Clamp(sl.SlotAlpha, 0f, 1f);
                     if (slotAlpha < 0.015f) continue;
                     float phaseShift = si * 1.1f;
-                    float slotFloatY = 2.4f * MathF.Sin(_bobAngle + phaseShift);
-                    Draw3DJellySprite(g, null, sl.IconKey, cx + sl.OffsetX, cy + slotFloatY, sl.Scale, 1f, 1f, slotAlpha, -1f, _tiltYaw, _tiltPitch, 0.03f * MathF.Sin(_rollAngle + phaseShift), (float)animSec, _specularPhase, _tiltPitch * 1.5f);
+                    float slotFloatY = 2.4f * MathF.Sin((float)_bobAngle + phaseShift);
+                    string renderIcon = compactMiniMode ? sl.BaseIcon : sl.IconKey;
+                    Draw3DJellySprite(g, null, renderIcon, cx + sl.OffsetX, cy + slotFloatY, sl.Scale, 1f, 1f, slotAlpha, -1f, _tiltYaw, _tiltPitch, 0.03f * MathF.Sin((float)_rollAngle + phaseShift), (float)animSec, _specularPhase, _tiltPitch * 1.5f);
                 }
             }
             else
@@ -1927,10 +1930,10 @@ internal sealed partial class SkydiveHudWindow : IDisposable
                 EnsureLoopForIcon(_renderKey, _agentCount);
             }
 
-            // 2. Smooth Google Gemini Agent charcoal glass pill + multi-bar compact mode (2-3 bars) + tabbed drawer
-            float drawerEase = Smooth(0f, 1f, _drawerAnim);
-            bool drawerVisible = drawerEase > 0.02f;
-            float effPillAlpha = drawerVisible ? Math.Max(alpha * Math.Clamp(_pillAlpha, 0f, 1f), alpha * drawerEase) : alpha * Math.Clamp(_pillAlpha, 0f, 1f);
+            // 2. Smooth Google Gemini Agent charcoal glass pill + multi-bar compact mode (suppressed in >4 mini-Gemini mode!)
+            float drawerEase = compactMiniMode ? 0f : Smooth(0f, 1f, _drawerAnim);
+            bool drawerVisible = !compactMiniMode && drawerEase > 0.02f;
+            float effPillAlpha = compactMiniMode ? 0f : (drawerVisible ? Math.Max(alpha * Math.Clamp(_pillAlpha, 0f, 1f), alpha * drawerEase) : alpha * Math.Clamp(_pillAlpha, 0f, 1f));
             if (effPillAlpha > 0.015f && !drawerVisible && activeSlots.Count >= 2 && _barSplitAnim > 0.04f)
             {
                 float pillSpawnT2 = Smooth(0f, 1f, _enterProgress);
@@ -2072,8 +2075,8 @@ internal sealed partial class SkydiveHudWindow : IDisposable
                 // Gentle, soft top-edge light reflection directly beneath the floating icon (seamless continuous loop)
                 var prevClip = g.Clip;
                 g.SetClip(path, CombineMode.Intersect);
-                float breathe = 0.84f + 0.16f * MathF.Sin(_breathAngle);
-                float driftX = _magX * 0.85f + MathF.Sin(_glowAngle) * 12f * sc;
+                float breathe = 0.84f + 0.16f * MathF.Sin((float)_breathAngle);
+                float driftX = _magX * 0.85f + MathF.Sin((float)_glowAngle) * 12f * sc;
                 float glowW = Math.Min(pw * 0.76f, 172f * sc);
                 float glowCx = Math.Clamp(px + pw * 0.5f + driftX, px + glowW * 0.35f, px + pw - glowW * 0.35f);
                 float glowX = glowCx - glowW * 0.5f;
@@ -2346,11 +2349,11 @@ internal sealed partial class SkydiveHudWindow : IDisposable
         cy += -10f * enterFold - 9f * exitEase;
         float sizeScale = sc * enterScale * exitScale;
 
-        // 100% seamless continuous idle oscillators (monotonic angle accumulators -> zero wrap cuts!)
-        float rollRad = (2.4f * MathF.Sin(_rollAngle) - 10f * enterFold + 10f * exitFold) * (MathF.PI / 180f);
+        // 100% seamless continuous idle oscillators (double-precision monotonic angle accumulators -> zero drift!)
+        float rollRad = (2.4f * MathF.Sin((float)_rollAngle) - 10f * enterFold + 10f * exitFold) * (MathF.PI / 180f);
         float breath = hudState == "rec"
-            ? 0.040f * MathF.Pow(MathF.Max(0f, MathF.Sin(_breathAngle * 2f)), 3f)
-            : 0.024f * MathF.Sin(_breathAngle);
+            ? 0.040f * MathF.Pow(MathF.Max(0f, MathF.Sin((float)_breathAngle * 2f)), 3f)
+            : 0.024f * MathF.Sin((float)_breathAngle);
         // Gentle uniform breathing & spring (zero horizontal stretching!)
         float springOffset = (_jellyScale - 1f) * 0.16f;
         float uniScale = Math.Clamp(1f + breath + springOffset, 0.92f, 1.09f);
@@ -2403,7 +2406,7 @@ internal sealed partial class SkydiveHudWindow : IDisposable
                     Math.Clamp((int)MathF.Round(_glowC1B), 0, 255))
                 : GetRealIconGlowColors(toKey).C1;
             float gs = IconSize * sizeScale * 1.32f;
-            float ga = Math.Clamp(alpha * (0.28f + 0.05f * MathF.Sin(_breathAngle)), 0f, 1f);
+            float ga = Math.Clamp(alpha * (0.28f + 0.05f * MathF.Sin((float)_breathAngle)), 0f, 1f);
             using var gp = new GraphicsPath();
             gp.AddEllipse(cx - gs * 0.5f, cy - gs * 0.5f, gs, gs);
             using var gb = new PathGradientBrush(gp)

@@ -68,10 +68,21 @@ export class OAuthStore {
     const cStore = this._readVaultJson(CLIENTS_KEY, { clients: {} });
     const tStore = this._readVaultJson(TOKENS_KEY, { access: {}, refresh: {}, retiredRefresh: {} });
     const now = Date.now();
-    const activeTokensCount = Object.values(tStore.access || {}).filter((v) => v && v.expiresAt > now).length;
+    const activeAccess = Object.values(tStore.access || {}).filter((v) => v && v.expiresAt > now);
+    const activeRefresh = Object.values(tStore.refresh || {}).filter((v) => v && v.expiresAt > now);
+    const activeClientIds = new Set();
+    for (const v of activeAccess) if (v.clientId) activeClientIds.add(v.clientId);
+    for (const v of activeRefresh) if (v.clientId) activeClientIds.add(v.clientId);
+    const uniqueNames = new Set();
+    for (const cid of activeClientIds) {
+      const c = cStore.clients?.[cid];
+      uniqueNames.add(String(c?.client_name || cid).trim().toLowerCase());
+    }
     return {
       clientsCount: Object.keys(cStore.clients || {}).length,
-      activeTokensCount,
+      activeClientsCount: activeClientIds.size,
+      uniqueDevicesCount: uniqueNames.size,
+      activeTokensCount: activeAccess.length,
     };
   }
 

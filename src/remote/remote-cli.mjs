@@ -193,9 +193,9 @@ export async function runPreflight(opts = {}) {
     },
     {
       id: "oauth_vault",
-      label: "Vault OAuth/DPAPI",
+      label: "Conexiones OAuth",
       status: "OK",
-      detail: `${paired.clientsCount} cliente(s) emparejado(s)`,
+      detail: `${paired.uniqueDevicesCount ?? paired.activeClientsCount ?? 0} dispositivo(s) activo(s) (${paired.activeTokensCount} token(s) vigentes)`,
     },
     {
       id: "policies",
@@ -311,27 +311,42 @@ async function main() {
     });
   }
 
-  const printBanner = () => {
-    console.log("\n" + ui.banner(`Zalvryx Plus v${VERSION}`, "Remote MCP Gateway (Gemini App iPhone & Web)"));
-    console.log(ui.kv("Estado", `${gw.paused ? ui.badge("PAUSADO") : ui.badge("ACTIVO")} (${info.remotePolicy})`));
+  const printBanner = (clearScreen = false) => {
+    if (clearScreen && process.stdout.isTTY && !opts.plain) {
+      process.stdout.write("\x1b[2J\x1b[H");
+    }
+    const pairedNow = gw.store.getPairedStats();
+    const realDevices = pairedNow.uniqueDevicesCount ?? pairedNow.activeClientsCount ?? 0;
+    const liveSessions = gw.sessions.size;
     const effMode = opts.toolMode || process.env.ZALVRYX_REMOTE_TOOL_MODE || process.env.ZALVRYX_TOOL_MODE || "compact";
     const toolCountLabel = effMode === "cloudflare" ? "2 tools" : effMode === "full" ? "9 tools" : "4 tools";
-    console.log(ui.kv("Tool Mode", `${effMode} (${toolCountLabel})`));
-    console.log(ui.kv("Túnel", `${tunnelRes.provider} ${ui.badge(gw.tunnelState)}${tunnelRes.fallbackLocal ? " (fallback local)" : ""}`));
-    console.log(ui.kv("MCP Endpoint", ui.accent(getMcpUrl())));
+    const statusPill = gw.paused ? ui.badge("PAUSADO") : ui.badge("ACTIVO");
+    const boxW = 72;
+    const topBar = ui.color ? `╭${"─".repeat(boxW)}╮` : `+${"-".repeat(boxW)}+`;
+    const midBar = ui.color ? `├${"─".repeat(boxW)}┤` : `+${"-".repeat(boxW)}+`;
+    const botBar = ui.color ? `╰${"─".repeat(boxW)}╯` : `+${"-".repeat(boxW)}+`;
+    const vBar = ui.color ? "│" : "|";
+
+    console.log(`\n${ui.accent(topBar)}`);
+    console.log(`${ui.accent(vBar)}  ${ui.bold(`ZALVRYX PLUS v${VERSION}`)} ${ui.muted("· Remote MCP Gateway (Gemini App & Multi-Agente)")}`);
+    console.log(`${ui.accent(midBar)}`);
+    console.log(`${ui.accent(vBar)}  ${ui.muted("Estado       :")} ${statusPill}  ${ui.muted("Política:")} ${info.remotePolicy}  ${ui.muted("Modo:")} ${effMode} (${toolCountLabel})`);
+    console.log(`${ui.accent(vBar)}  ${ui.muted("Conexiones   :")} ${ui.bold(String(liveSessions))} sesión(es) en vivo  ${ui.muted("·")}  ${ui.ok(`${realDevices} dispositivo(s) real(es)`)}`);
+    console.log(`${ui.accent(vBar)}  ${ui.muted("Túnel HTTPS  :")} ${tunnelRes.provider} ${ui.badge(gw.tunnelState)}${tunnelRes.fallbackLocal ? " (fallback local)" : ""}`);
+    console.log(`${ui.accent(vBar)}  ${ui.muted("MCP Endpoint :")} ${ui.accent(getMcpUrl())}`);
     if (info.pin) {
-      console.log(ui.kv("Pairing PIN", `${ui.bold(info.pin)} (expira en ${info.pinExpiresInSec}s)`));
+      console.log(`${ui.accent(vBar)}  ${ui.muted("Pairing PIN  :")} ${ui.bold(info.pin)} ${ui.muted(`(expira en ${info.pinExpiresInSec}s)`)}`);
     } else {
-      console.log(ui.kv("Emparejado", `${info.pairedClients} cliente(s) en DPAPI (pulsa [n] para nuevo PIN)`));
+      console.log(`${ui.accent(vBar)}  ${ui.muted("Emparejado   :")} ${ui.ok("OAuth 2.1 + DPAPI listo")} ${ui.muted("(pulsa [n] para nuevo PIN)")}`);
     }
-    console.log(ui.kv("Dashboard Local", info.localUiUrl));
-    console.log(ui.kv("Archivo de Logs", LOG_FILE));
-    console.log(ui.kv("Pulse X", gw.pulseXAlive ? ui.ok("activo") : ui.warn("offline")));
-    console.log(ui.hr("-"));
+    console.log(`${ui.accent(vBar)}  ${ui.muted("Pulse X HUD  :")} ${gw.pulseXAlive ? ui.ok("activo (120 FPS)") : ui.warn("offline")}  ${ui.muted("·  Dashboard:")} ${info.localUiUrl}`);
+    console.log(`${ui.accent(vBar)}  ${ui.muted("Logs Archivo :")} ${ui.muted(LOG_FILE)}`);
+    console.log(`${ui.accent(midBar)}`);
+    console.log(`${ui.accent(vBar)}  ${ui.muted("[p] pausa  [h] HUD on/off  [s] sesiones  [n] PIN  [c] copiar URL")}`);
+    console.log(`${ui.accent(vBar)}  ${ui.muted("[u] /ui    [l] logs.txt    [r] reconectar [d] debug [x] limpiar [q] salir")}`);
+    console.log(`${ui.accent(botBar)}\n`);
     if (tunnelRes.warning) console.log(`  ${ui.warn("[AVISO]")} ${tunnelRes.warning}`);
     if (!tunnelRes.ok && tunnelRes.installCmd) console.log(`  Instala con : ${tunnelRes.installCmd}`);
-    console.log(`  ${ui.muted("Teclas: [p] pausa | [n] PIN | [c] URL | [u] /ui | [l] logs.txt | [r] reconectar | [s] estado | [d] verbose | [q] salir")}`);
-    console.log(ui.hr("=") + "\n");
   };
 
   printBanner();
@@ -390,12 +405,19 @@ async function main() {
         console.log(`  ${nxt?.ok ? ui.ok("[OK]") : ui.warn("[WARN]")} Túnel: ${gw.tunnelState} | Pulse X: ${gw.pulseXAlive ? "activo" : "offline"}`);
       } else if (key === "s" || key === "S") {
         const st = gw._buildAdminStatus();
-        console.log(`  ${ui.accent("[estado]")} uptime=${formatDuration(st.uptimeSec)} | sesiones=${st.activeSessions} | llamadas=${st.stats.callsTotal} (err=${st.stats.callsError}, avg=${st.stats.avgLatencyMs}ms) | pulseX=${st.pulseX.alive ? "ok" : "off"}`);
+        const ps = gw.store.getPairedStats();
+        const devs = ps.uniqueDevicesCount ?? ps.activeClientsCount ?? 0;
+        const sessDetail = (st.sessions || []).map((x) => `${x.source}#${x.id}`).join(", ") || "ninguna";
+        console.log(`  ${ui.accent("[estado]")} uptime=${formatDuration(st.uptimeSec)} | sesiones=${st.activeSessions} (${sessDetail}) | dispositivos=${devs} | llamadas=${st.stats.callsTotal} (err=${st.stats.callsError}, avg=${st.stats.avgLatencyMs}ms) | pulseX=${st.pulseX.alive ? "ok" : "off"}`);
+      } else if (key === "h" || key === "H") {
+        const tog = await callPulseXService("/hud/toggle", { toggle: true }, 2500).catch(() => null);
+        const on = tog?.config?.hud_enabled;
+        console.log(`  ${ui.accent("[HUD]")} Pulse X HUD: ${on === true ? ui.ok("ACTIVADO") : on === false ? ui.warn("DESACTIVADO") : ui.warn("sin respuesta")}`);
+      } else if (key === "x" || key === "X") {
+        printBanner(true);
       } else if (key === "d" || key === "D") {
         verbose = !verbose;
         console.log(`  ${ui.muted(`[debug] Logs verbosos HTTP: ${verbose ? "ON" : "OFF"}`)}`);
-      } else if (key === "h" || key === "H") {
-        console.log(`  ${ui.muted("[p] pausa/reanuda | [n] nuevo PIN | [c] copiar /mcp | [u] abrir /ui | [r] reconectar | [s] estado | [d] debug | [q] salir")}`);
       }
     });
   }

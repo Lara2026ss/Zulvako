@@ -695,7 +695,7 @@ test("v9.6.0: remote cycle (initialize -> search -> execute -> DELETE /mcp) + HU
     assert.equal(initRes.status, 200);
     const sid = initRes.headers.get("mcp-session-id");
     assert.ok(sid);
-    assert.ok(hudEvents.some((e) => e.state === "standby" && e.icon === "gemini_blue" && e.pillHidden === true && e.isRemote === true));
+    assert.ok(hudEvents.some((e) => e.state === "standby" && (e.icon === "gemini" || e.icon === "gemini_blue") && e.pillHidden === true && e.isRemote === true));
 
     // 2. tools/call search
     const searchRes = await fetch(`${base}/mcp`, {

@@ -1,4 +1,5 @@
 using System;
+using System.Collections.Generic;
 using System.IO;
 using System.Text;
 using System.Text.Json.Nodes;
@@ -26,7 +27,7 @@ internal static class AntigravityActivityWatcher
     private static double _idleTimeoutSec = 60.0;
     private static bool _isShowing;
 
-    public static void Start(CancellationToken ct, Func<bool> shouldSkip, Action<string, string, string, int> onState)
+    public static void Start(CancellationToken ct, Func<bool> shouldSkip, Action<string, string, string, int, List<HudStepEntry>> onState)
     {
         string mode = (Environment.GetEnvironmentVariable("ZALVRYX_AGY_WATCHER") ?? "auto").Trim().ToLowerInvariant();
         string hudEnv = (Environment.GetEnvironmentVariable("ZALVRYX_PULSE_HUD") ?? "auto").Trim().ToLowerInvariant();
@@ -89,17 +90,18 @@ internal static class AntigravityActivityWatcher
     }
 
     private static int _activeSubagents = 0;
+    private static List<HudStepEntry> _latestRealSteps = null;
 
-    private static void Emit(Action<string, string, string, int> onState, string icon, string label, double idleSec = 22.0)
+    private static void Emit(Action<string, string, string, int, List<HudStepEntry>> onState, string icon, string label, double idleSec = 22.0)
     {
         _lastActivityUtc = DateTime.UtcNow;
         _idleTimeoutSec = idleSec;
         _isShowing = true;
-        int agents = Math.Clamp(1 + _activeSubagents, 1, 3);
-        onState?.Invoke("thinking", icon, label, agents);
+        int agents = Math.Clamp(1 + _activeSubagents, 1, 6);
+        onState?.Invoke("thinking", icon, label, agents, _latestRealSteps);
     }
 
-    private static void PollOnce(string brainDir, Action<string, string, string, int> onState)
+    private static void PollOnce(string brainDir, Action<string, string, string, int, List<HudStepEntry>> onState)
     {
         RefreshActiveFile(brainDir);
         if (string.IsNullOrEmpty(_activeFile) || !File.Exists(_activeFile))
@@ -156,8 +158,28 @@ internal static class AntigravityActivityWatcher
                 string name = tc["name"]?.GetValue<string>() ?? "";
                 var argsObj = tc["args"] as JsonObject;
                 string lowName = name.ToLowerInvariant();
+                if (lowName == "update_steps" && argsObj?["steps"] is JsonArray stepsArr && stepsArr.Count > 0)
+                {
+                    var parsed = new List<HudStepEntry>(Math.Min(10, stepsArr.Count));
+                    foreach (var sn in stepsArr)
+                    {
+                        if (sn is not JsonObject so) continue;
+                        string title = (so["title"]?.GetValue<string>() ?? "").Trim();
+                        string stRaw = (so["status"]?.GetValue<string>() ?? "pending").Trim().ToLowerInvariant();
+                        if (string.IsNullOrEmpty(title)) continue;
+                        string mapped = stRaw switch
+                        {
+                            "done" or "completed" => "done",
+                            "in_progress" or "active" => "active",
+                            "failed" or "error" => "error",
+                            _ => "pending",
+                        };
+                        parsed.Add(new HudStepEntry { Label = title.Length > 72 ? title[..69] + "..." : title, State = mapped, ElapsedMs = 0 });
+                    }
+                    if (parsed.Count > 0) _latestRealSteps = parsed;
+                }
                 if (lowName is "invoke_subagent" or "swarm")
-                    _activeSubagents = Math.Min(2, _activeSubagents + 1);
+                    _activeSubagents = Math.Min(5, _activeSubagents + 1);
                 var (icon, label) = MapToolCall(name, argsObj);
                 Emit(onState, icon, label, idleSec: 22.0);
                 continue;
@@ -172,13 +194,13 @@ internal static class AntigravityActivityWatcher
         MaybeClearIdle(onState);
     }
 
-    private static void MaybeClearIdle(Action<string, string, string, int> onState)
+    private static void MaybeClearIdle(Action<string, string, string, int, List<HudStepEntry>> onState)
     {
         if (_isShowing && (DateTime.UtcNow - _lastActivityUtc).TotalSeconds > _idleTimeoutSec)
         {
             _isShowing = false;
             _activeSubagents = 0;
-            onState?.Invoke("idle", "antigravity", "", 1);
+            onState?.Invoke("idle", "antigravity", "", 1, null);
         }
     }
 

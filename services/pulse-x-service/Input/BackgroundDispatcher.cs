@@ -36,6 +36,7 @@ internal static partial class BackgroundDispatcher
         string label = b["label"]?.GetValue<string>() ?? "Zalvryx Plus";
         string icon = b["icon"]?.GetValue<string>() ?? "";
         string source = b["source"]?.GetValue<string>() ?? "";
+        string agentId = b["agent_id"]?.GetValue<string>() ?? "";
         string srcLow = source.Trim().ToLowerInvariant();
         bool isRemote = (b["is_remote"]?.GetValue<bool>() ?? false)
             || srcLow is "remote" or "gemini_app" or "gemini";
@@ -88,7 +89,7 @@ internal static partial class BackgroundDispatcher
             }
         }
 
-        return Hud.SetHudState(state, label, isRemote, new IntPtr(hwndVal), ttlMs, iconKind: icon, agents: agents, pillHidden: pillHidden, stayStandby: stayStandby, standbyMs: standbyMs, source: source, externalSteps: externalSteps);
+        return Hud.SetHudState(state, label, isRemote, new IntPtr(hwndVal), ttlMs, iconKind: icon, agents: agents, pillHidden: pillHidden, stayStandby: stayStandby, standbyMs: standbyMs, source: source, externalSteps: externalSteps, agentId: agentId);
     }
 
     private static readonly Dictionary<string, ushort> VkMap = new(StringComparer.OrdinalIgnoreCase)
