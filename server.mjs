@@ -1,8 +1,8 @@
 #!/usr/bin/env node
 /**
- * ZALVRYX PLUS v9.5.0 — UNIFIED MCP SERVER
- * Pure Cloudflare Code Mode by default (2 tools: search + execute, >90% token reduction),
- * with opt-in compact (4 tools) and full (9 Mega-Domains) modes via ZALVRYX_TOOL_MODE.
+ * ZALVRYX PLUS v10.0.2 — UNIFIED MCP SERVER
+ * Compact 4-tool mode by default (Search, Code, Terminal, Plus),
+ * with opt-in cloudflare (2 tools) and full (9 Mega-Domains) modes via ZALVRYX_TOOL_MODE.
  */
 
 import fs from "node:fs";
@@ -146,36 +146,37 @@ export function createZalvryxMcpServer(kernel, options = {}) {
   server.setRequestHandler(CallToolRequestSchema, async (request, extra) => {
     const { name, arguments: args } = request.params;
     activeToolCalls += 1;
-    const progressToken = request.params?._meta?.progressToken;
-    const onProgress =
-      progressToken !== undefined && typeof extra?.sendNotification === "function"
-        ? async (progress, total, message) => {
-            try {
-              await extra.sendNotification({
-                method: "notifications/progress",
-                params: { progressToken, progress, total, message },
-              });
-            } catch {}
-          }
-        : null;
-    const detectedHud = detectHudForToolCall({ name, args, isRemote });
-    const hudIcon = detectedHud.icon;
-    const hudLabel = detectedHud.label;
-    const isPulseOwnHud = name === "Workspace" && ["pulse_run", "pulse_record", "desktop_run", "desktop_record"].includes(String(args?.action || ""));
-    if (!isPulseOwnHud) {
-      notifyHudStateBestEffort("thinking", hudLabel, {
-        isRemote,
-        source: clientSource,
-        icon: hudIcon,
-        ttlMs: 45000,
-        agents: activeToolCalls,
-        pillHidden: false,
-        stayStandby: isRemote,
-        standbyMs: isRemote ? 2200 : 0,
-      }).catch(() => {});
-    }
     let envelope;
+    let isPulseOwnHud = false;
     try {
+      const progressToken = request.params?._meta?.progressToken;
+      const onProgress =
+        progressToken !== undefined && typeof extra?.sendNotification === "function"
+          ? async (progress, total, message) => {
+              try {
+                await extra.sendNotification({
+                  method: "notifications/progress",
+                  params: { progressToken, progress, total, message },
+                });
+              } catch {}
+            }
+          : null;
+      const detectedHud = detectHudForToolCall({ name, args, isRemote });
+      const hudIcon = detectedHud.icon;
+      const hudLabel = detectedHud.label;
+      isPulseOwnHud = name === "Workspace" && ["pulse_run", "pulse_record", "desktop_run", "desktop_record"].includes(String(args?.action || ""));
+      if (!isPulseOwnHud) {
+        notifyHudStateBestEffort("thinking", hudLabel, {
+          isRemote,
+          source: clientSource,
+          icon: hudIcon,
+          ttlMs: 45000,
+          agents: activeToolCalls,
+          pillHidden: false,
+          stayStandby: isRemote,
+          standbyMs: isRemote ? 2200 : 0,
+        }).catch(() => {});
+      }
       envelope = await kernel.execute(name, args || {}, {
         signal: extra?.signal,
         onProgress,

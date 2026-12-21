@@ -32,6 +32,44 @@ internal sealed partial class SkydiveHudWindow
     private int _lastLiveSlotCount = 0;
     private float _barSplitAnim = 0f; // 0 = unified single bar, 1 = fully split 2-3 compact bars
 
+    private void ResetMultiAgentSlots()
+    {
+        _slots.Clear();
+        _lastTabBounds.Clear();
+        _selectedTabIdx = 0;
+        _lastLiveSlotCount = 0;
+        _barSplitAnim = 0f;
+    }
+
+    private AgentSlot GetSelectedLiveSlot(List<AgentSlot> allSlots)
+    {
+        var live = new List<AgentSlot>(3);
+        foreach (var s in allSlots) if (!s.IsMergingOut) live.Add(s);
+        if (live.Count < 2) return null;
+        int idx = Math.Clamp(_selectedTabIdx, 0, live.Count - 1);
+        return live[idx];
+    }
+
+    private bool IsPointOverAnySlotIcon(float localX, float localY, float radius = 50f)
+    {
+        float baseX = BaseCanvasW * 0.5f + _magX;
+        float baseY = 58f + _magY;
+        if (_slots.Count >= 2)
+        {
+            foreach (var kv in _slots)
+            {
+                var sl = kv.Value;
+                if (sl.SlotAlpha < 0.10f) continue;
+                float dx = localX - (baseX + sl.OffsetX);
+                float dy = localY - baseY;
+                if (dx * dx + dy * dy <= radius * radius) return true;
+            }
+        }
+        float cdx = localX - baseX;
+        float cdy = localY - baseY;
+        return cdx * cdx + cdy * cdy <= radius * radius;
+    }
+
     private void BeginSlotMergeOut(string slotId)
     {
         if (_slots.TryGetValue(slotId, out var s) && !s.IsMergingOut)
@@ -262,9 +300,10 @@ internal sealed partial class SkydiveHudWindow
 
     private void DrawMultiAgentCompactBars(Graphics g, List<AgentSlot> allSlots, float sc, float effPillAlpha, float py)
     {
-        var liveSlots = new List<AgentSlot>(3);
-        foreach (var s in allSlots) if (!s.IsMergingOut) liveSlots.Add(s);
-        int count = liveSlots.Count;
+        var visibleSlots = new List<AgentSlot>(3);
+        foreach (var s in allSlots)
+            if (s.SlotAlpha > 0.02f && visibleSlots.Count < 3) visibleSlots.Add(s);
+        int count = visibleSlots.Count;
         if (count < 2) return;
 
         float splitEase = Smooth(0f, 1f, _barSplitAnim);
@@ -288,7 +327,7 @@ internal sealed partial class SkydiveHudWindow
 
         for (int i = 0; i < count; i++)
         {
-            var sl = liveSlots[i];
+            var sl = visibleSlots[i];
             float targetBx = startX + i * (eachW + gap);
             // Smoothly glide each compact bar outward from center on split, and back to center on merge!
             float bx = centerBarX + (targetBx - centerBarX) * splitEase;

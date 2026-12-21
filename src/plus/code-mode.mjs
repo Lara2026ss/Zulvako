@@ -231,10 +231,11 @@ export async function runCodeMode(plusKernel, params = {}, ctx = {}) {
         const subHud = detectHudForSubAction({ kind: "zalvryx", domain: domainName, action: actionName, args: parsedArgs, isRemote: Boolean(execCtx?.isRemote) });
         notifyHudStateBestEffort("thinking", subHud.label, {
           isRemote: Boolean(execCtx?.isRemote),
+          source: execCtx?.source || "",
           icon: subHud.icon,
           pillHidden: false,
           stayStandby: Boolean(execCtx?.isRemote),
-          standbyMs: execCtx?.isRemote ? 60000 : 0,
+          standbyMs: execCtx?.isRemote ? 2200 : 0,
         }).catch(() => {});
         const res = await plusKernel.execute(domainName, { action: actionName, args: parsedArgs }, execCtx);
         const vmRes = collectImagesFromEnvelope(res);
@@ -265,10 +266,11 @@ export async function runCodeMode(plusKernel, params = {}, ctx = {}) {
           if (method !== "hud") {
             notifyHudStateBestEffort("thinking", dHud.label, {
               isRemote: Boolean(execCtx?.isRemote),
+              source: execCtx?.source || "",
               icon: dHud.icon,
               pillHidden: false,
               stayStandby: Boolean(execCtx?.isRemote),
-              standbyMs: execCtx?.isRemote ? 60000 : 0,
+              standbyMs: execCtx?.isRemote ? 2200 : 0,
             }).catch(() => {});
           }
         }
@@ -376,10 +378,11 @@ export async function runCodeMode(plusKernel, params = {}, ctx = {}) {
         const bHud = detectHudForSubAction({ kind: "browser", domain: "Web", action: method, args: parsedArgs, isRemote: Boolean(execCtx?.isRemote) });
         notifyHudStateBestEffort("thinking", bHud.label, {
           isRemote: Boolean(execCtx?.isRemote),
+          source: execCtx?.source || "",
           icon: bHud.icon,
           pillHidden: false,
           stayStandby: Boolean(execCtx?.isRemote),
-          standbyMs: execCtx?.isRemote ? 60000 : 0,
+          standbyMs: execCtx?.isRemote ? 2200 : 0,
         }).catch(() => {});
         const preCheck = validateActionArgs(plusKernel, "Web", actionName, parsedArgs);
         if (!preCheck.ok) {
@@ -412,10 +415,11 @@ export async function runCodeMode(plusKernel, params = {}, ctx = {}) {
         if (name !== "pulse") {
           notifyHudStateBestEffort("thinking", sHud.label, {
             isRemote: Boolean(execCtx?.isRemote),
+            source: execCtx?.source || "",
             icon: sHud.icon,
             pillHidden: false,
             stayStandby: Boolean(execCtx?.isRemote),
-            standbyMs: execCtx?.isRemote ? 60000 : 0,
+            standbyMs: execCtx?.isRemote ? 2200 : 0,
           }).catch(() => {});
         }
         let res;

@@ -1,7 +1,7 @@
 /**
  * ZALVRYX PLUS — UNIFIED KERNEL
- * Pure Cloudflare Code Mode by default (ZALVRYX_TOOL_MODE=cloudflare: 2 tools `search` + `execute`,
- * >90% smaller tools/list), with opt-in `compact` (4 tools) and `full` (9 Mega-Domains + user plugins).
+ * Compact 4-tool mode by default (ZALVRYX_TOOL_MODE=compact: Search, Code, Terminal, Plus),
+ * with opt-in `cloudflare` (2 tools, >90% smaller tools/list) and `full` (9 Mega-Domains + user plugins).
  */
 
 import fs from "node:fs";

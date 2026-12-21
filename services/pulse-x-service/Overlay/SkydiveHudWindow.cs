@@ -251,7 +251,7 @@ internal sealed partial class SkydiveHudWindow : IDisposable
                         _springImpulse = 0.18f;
                         PlayHudSound("drawer_close", 0.48f);
                     }
-                    else if (dist < 64f || inHeader)
+                    else if (IsPointOverAnySlotIcon(localX, localY, 54f) || inHeader)
                     {
                         _lastIconClickUtc = now;
                         _drawerOpen = !_drawerOpen;
@@ -931,6 +931,7 @@ internal sealed partial class SkydiveHudWindow : IDisposable
             _curAlpha = 0f;
             _pillAlpha = 0f;
             _pillHidden = true;
+            ResetMultiAgentSlots();
             _animTimer?.Stop();
             ClearImmediate();
             _lifecycle = HudLifecycleState.Hidden;
@@ -1024,7 +1025,7 @@ internal sealed partial class SkydiveHudWindow : IDisposable
                 float localX = (curPt.X - _originX) / Math.Max(0.5f, _dpiScale);
                 float localY = (curPt.Y - _originY) / Math.Max(0.5f, _dpiScale);
                 bool inPill = _lastPillBounds.Width > 1f && _lastPillBounds.Contains(localX, localY);
-                bool overInteractive = dist < 48f || inPill;
+                bool overInteractive = IsPointOverAnySlotIcon(localX, localY, 52f) || inPill;
                 SetClickThrough(!overInteractive);
                 const float magRadius = 185f;
                 if (dist < magRadius)
@@ -1231,6 +1232,7 @@ internal sealed partial class SkydiveHudWindow : IDisposable
                     _magX = 0f; _magXV = 0f;
                     _magY = 0f; _magYV = 0f;
                     _lastPillBounds = RectangleF.Empty;
+                    ResetMultiAgentSlots();
                     _lastCursorX = int.MinValue;
                     _lastCursorY = int.MinValue;
                     _animTimer.Stop();
@@ -1929,7 +1931,7 @@ internal sealed partial class SkydiveHudWindow : IDisposable
             float drawerEase = Smooth(0f, 1f, _drawerAnim);
             bool drawerVisible = drawerEase > 0.02f;
             float effPillAlpha = drawerVisible ? Math.Max(alpha * Math.Clamp(_pillAlpha, 0f, 1f), alpha * drawerEase) : alpha * Math.Clamp(_pillAlpha, 0f, 1f);
-            if (effPillAlpha > 0.015f && !drawerVisible && CountLiveSlots() >= 2 && _barSplitAnim > 0.04f)
+            if (effPillAlpha > 0.015f && !drawerVisible && activeSlots.Count >= 2 && _barSplitAnim > 0.04f)
             {
                 float pillSpawnT2 = Smooth(0f, 1f, _enterProgress);
                 float pillDespawnT2 = phase == "fadeout" ? Math.Clamp(1f - alpha, 0f, 1f) : 0f;
@@ -1938,20 +1940,22 @@ internal sealed partial class SkydiveHudWindow : IDisposable
             }
             else if (effPillAlpha > 0.015f)
             {
-            AgentSlot tabSlot = (drawerVisible && activeSlots.Count >= 2 && _selectedTabIdx < activeSlots.Count) ? activeSlots[_selectedTabIdx] : null;
+            AgentSlot tabSlot = drawerVisible ? GetSelectedLiveSlot(activeSlots) : null;
+            bool effRemote = tabSlot != null ? tabSlot.IsRemote : isRemote;
             var effectiveSteps = tabSlot != null
                 ? tabSlot.Log
                 : isRemote
                     ? (drawerVisible ? _remoteActivityLog : null)
                     : (steps != null && steps.Count > 0 ? steps : (drawerVisible ? _localThoughtLog : null));
             string label = phase is "collapse" or "detransform" or "fadeout" ? finishBadge : ActiveLabel(taskLabel, steps);
-            if (string.IsNullOrWhiteSpace(label)) label = isRemote ? "Gemini App" : "Pensando...";
+            if (string.IsNullOrWhiteSpace(label)) label = effRemote ? "Gemini App" : "Pensando...";
             if (_drawerOpen && phase is not ("collapse" or "detransform" or "fadeout"))
             {
-                if (isRemote)
+                if (effRemote)
                 {
-                    label = _remoteActivityLog.Count > 0
-                        ? $"Gemini App · Pensamientos ({_remoteActivityLog.Count})"
+                    int cnt = effectiveSteps?.Count ?? 0;
+                    label = cnt > 0
+                        ? $"Gemini App · Pensamientos ({cnt})"
                         : "Gemini App · Actividad";
                 }
                 else
@@ -1961,8 +1965,8 @@ internal sealed partial class SkydiveHudWindow : IDisposable
                     if (effectiveSteps != null)
                         foreach (var sItem in effectiveSteps) if (sItem.State == "done") doneCnt++;
                     label = totCnt > 0
-                        ? $"Antigravity · Pasos ({doneCnt}/{totCnt})"
-                        : "Antigravity · Pensamiento";
+                        ? $"{(tabSlot?.Title ?? "Antigravity")} · Pasos ({doneCnt}/{totCnt})"
+                        : $"{(tabSlot?.Title ?? "Antigravity")} · Pensamiento";
                 }
             }
             if (!string.Equals(label, _lblCur, StringComparison.Ordinal))
@@ -1974,7 +1978,7 @@ internal sealed partial class SkydiveHudWindow : IDisposable
             double lblAge = (now - _lblUtc).TotalSeconds;
 
             // Clicking the icon smoothly toggles the drawer; bar extends progressively with actual steps/tasks
-            bool showThoughtBanner = drawerVisible && !isRemote && !string.IsNullOrWhiteSpace(_currentThought) && phase is not ("collapse" or "detransform" or "fadeout");
+            bool showThoughtBanner = drawerVisible && !effRemote && !string.IsNullOrWhiteSpace(tabSlot != null ? tabSlot.Thought : _currentThought) && phase is not ("collapse" or "detransform" or "fadeout");
             bool showStepsList = effectiveSteps != null && effectiveSteps.Count > 0 &&
                 (drawerVisible || (!isRemote && phase is "acting" or "thinking" or "hold_expanded"));
             int maxRows = drawerVisible ? 7 : 3;
