@@ -50,8 +50,8 @@ internal sealed partial class SkydiveHudWindow : IDisposable
     private bool _recordingActive;
     private bool _pillHidden;
     private float _pillAlpha = 1f;
-    private bool _stayStandbyAfterDone;
-    private int _standbyTtlMs = 2200;
+    private bool _stayStandbyAfterDone = true;
+    private int _standbyTtlMs = 40000;
     private bool _detransformSoundPlayed;
     private bool _despawnSoundPlayed;
     private int _holdMs = 750;
@@ -434,7 +434,7 @@ internal sealed partial class SkydiveHudWindow : IDisposable
             _taskLabel = TruncateLabel(taskLabel, 24);
             _isRemote = isRemote;
             _pillHidden = false;
-            _stayStandbyAfterDone = isRemote;
+            _stayStandbyAfterDone = true;
             _iconKind = BaseAgentKey(isRemote);
             _hudState = "acting";
             _stateTtlMs = 0;
@@ -679,10 +679,10 @@ internal sealed partial class SkydiveHudWindow : IDisposable
                 }
             }
             _agentCount = Math.Clamp(agents, 1, 6);
-            _stateTtlMs = Math.Clamp(ttlMs, 1000, 600000);
+            _stateTtlMs = Math.Clamp(Math.Max(40000, ttlMs), 40000, 600000);
             UpsertAgentSlot(norm, _agentSource, agentId, _isRemote, iconKind, label, (label ?? "").Trim(), _stateTtlMs, _agentCount, externalSteps);
-            if (stayStandby.HasValue) _stayStandbyAfterDone = stayStandby.Value;
-            if (standbyMs.HasValue) _standbyTtlMs = Math.Clamp(standbyMs.Value, 0, 600000);
+            _stayStandbyAfterDone = stayStandby ?? true;
+            _standbyTtlMs = Math.Clamp(Math.Max(40000, standbyMs ?? _standbyTtlMs), 40000, 600000);
             _phaseStartUtc = now;
             string nextIcon = string.IsNullOrWhiteSpace(iconKind) ? BaseAgentKey(isRemote) : iconKind.Trim().ToLowerInvariant();
             bool iconChanged = nextIcon != _iconKind;
@@ -1053,7 +1053,8 @@ internal sealed partial class SkydiveHudWindow : IDisposable
                 float localX = (curPt.X - _originX) / Math.Max(0.5f, _dpiScale);
                 float localY = (curPt.Y - _originY) / Math.Max(0.5f, _dpiScale);
                 bool inPill = _lastPillBounds.Width > 1f && _lastPillBounds.Contains(localX, localY);
-                bool overInteractive = IsPointOverAnySlotIcon(localX, localY, 52f) || inPill;
+                _hoverSlotIdx = HitTestSlotIndex(localX, localY, 54f);
+                bool overInteractive = _hoverSlotIdx >= 0 || IsPointOverAnySlotIcon(localX, localY, 54f) || inPill;
                 SetClickThrough(!overInteractive);
                 const float magRadius = 185f;
                 if (dist < magRadius)
@@ -1111,11 +1112,11 @@ internal sealed partial class SkydiveHudWindow : IDisposable
             if (_pillAlpha < 0.01f && targetPillAlpha == 0f) _pillAlpha = 0f;
             if (_pillAlpha > 0.99f && targetPillAlpha == 1f) _pillAlpha = 1f;
 
-            // Respect actual TTL so HUD despawns promptly once the agent stops working (never lingers 1-3 min).
-            // Only pause auto-despawn while the user has the interactive drawer open.
+            // Minimum 40 seconds persistence after the last call before despawning if no more calls arrive.
+            // Also pause auto-despawn while the user has the interactive drawer open.
             int effTtlMs = _phase == "standby"
-                ? Math.Clamp(_stateTtlMs > 0 ? _stateTtlMs : _standbyTtlMs, 1500, 15000)
-                : _stateTtlMs;
+                ? Math.Clamp(_stateTtlMs > 0 ? Math.Max(40000, _stateTtlMs) : Math.Max(40000, _standbyTtlMs), 40000, 600000)
+                : Math.Max(40000, _stateTtlMs);
             if (!_drawerOpen && _drawerAnim < 0.05f && effTtlMs > 0 && _phase is "thinking" or "acting" or "standby" && phaseMs > effTtlMs)
             {
                 _stayStandbyAfterDone = false;
@@ -1944,9 +1945,11 @@ internal sealed partial class SkydiveHudWindow : IDisposable
                     float yB = cy + 2.4f * MathF.Sin((float)_bobAngle + (bi + 1) * 1.1f);
                     DrawViscousBridge(g, cx + sA.OffsetX, yA, cx + sB.OffsetX, yB, compactMiniMode ? sA.BaseIcon : sA.IconKey, compactMiniMode ? sB.BaseIcon : sB.IconKey, alpha * Math.Min(sA.SlotAlpha, sB.SlotAlpha));
                 }
+                int drawLiveIdx = 0;
                 for (int si = 0; si < activeSlots.Count; si++)
                 {
                     var sl = activeSlots[si];
+                    int myLiveIdx = sl.IsMergingOut ? -1 : drawLiveIdx++;
                     float slotAlpha = alpha * Math.Clamp(sl.SlotAlpha, 0f, 1f);
                     if (slotAlpha < 0.015f) continue;
                     float phaseShift = si * 1.1f;
@@ -1956,7 +1959,16 @@ internal sealed partial class SkydiveHudWindow : IDisposable
                     float velStretch = Math.Clamp(MathF.Abs(sl.OffsetXV) / 650f, 0f, 0.09f);
                     float slotSx = 1f + velStretch;
                     float slotSy = 1f / slotSx;
-                    Draw3DJellySprite(g, null, renderIcon, cx + sl.OffsetX, cy + slotFloatY, sl.Scale, slotSx, slotSy, slotAlpha, -1f, _tiltYaw, _tiltPitch, 0.03f * MathF.Sin((float)_rollAngle + phaseShift), (float)animSec, _specularPhase, _tiltPitch * 1.5f);
+                    bool isSelectedSlot = !compactMiniMode && _drawerOpen && myLiveIdx == _selectedTabIdx;
+                    bool isHoveredSlot = !compactMiniMode && myLiveIdx >= 0 && myLiveIdx == _hoverSlotIdx;
+                    float focusScale = isSelectedSlot ? 1.08f : (isHoveredSlot ? 1.05f : 1.0f);
+                    Draw3DJellySprite(g, null, renderIcon, cx + sl.OffsetX, cy + slotFloatY, sl.Scale * focusScale, slotSx, slotSy, slotAlpha, -1f, _tiltYaw, _tiltPitch, 0.03f * MathF.Sin((float)_rollAngle + phaseShift), (float)animSec, _specularPhase, _tiltPitch * 1.5f);
+                    if (isSelectedSlot)
+                    {
+                        Color selCol = GetAgentBadgeColor(sl.BaseIcon);
+                        using var sdb = new SolidBrush(Color.FromArgb((int)(235 * slotAlpha), selCol.R, selCol.G, selCol.B));
+                        g.FillEllipse(sdb, cx + sl.OffsetX - 3.2f, cy + slotFloatY + 38f * sl.Scale, 6.4f, 6.4f);
+                    }
                 }
             }
             else

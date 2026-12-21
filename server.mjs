@@ -204,7 +204,7 @@ export function createZalvryxMcpServer(kernel, options = {}) {
           agents: activeToolCalls,
           pillHidden: false,
           stayStandby: isRemote,
-          standbyMs: isRemote ? 2200 : 0,
+          standbyMs: 40000,
         }).catch(() => {});
       }
       envelope = await kernel.execute(name, args || {}, {
@@ -230,7 +230,7 @@ export function createZalvryxMcpServer(kernel, options = {}) {
         agentId,
         icon: getAgentBaseIcon(isRemote),
         stayStandby: isRemote,
-        standbyMs: isRemote ? 2200 : 0,
+        standbyMs: 40000,
       }).catch(() => {});
     }
 

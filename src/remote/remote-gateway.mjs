@@ -15,6 +15,7 @@ import { OAuthStore } from "./oauth-store.mjs";
 import { OAuthBodyError, createOAuthRouter, readBoundedBody } from "./oauth-router.mjs";
 import { getRemotePolicy, isTunneledRequest } from "./remote-policy.mjs";
 import { readRecentAuditEvents, renderLocalDashboardHtml } from "./local-dashboard.mjs";
+import { LiveStreamAuthManager, handleLiveStreamRequest } from "./live-stream-routes.mjs";
 import { applyPulseConfigLive, loadPulseConfig, notifyHudStateBestEffort } from "../plus/pulse-x-domain.mjs";
 import { getDiagnostics } from "../plus/diagnostics.mjs";
 import { VERSION } from "../../host/src/version.mjs";
@@ -53,6 +54,7 @@ export class RemoteGateway {
     this.store = new OAuthStore({ vaultDir: options.vaultDir || null });
     this.sessions = new Map(); // sessionId -> { transport, server, lastUsedAt }
     this.adminToken = crypto.randomBytes(32).toString("hex");
+    this.streamAuth = new LiveStreamAuthManager({ enabled: options.liveStreamEnabled ?? null });
     this.server = null;
     this._sweepTimer = null;
     this.startedAt = Date.now();
@@ -167,6 +169,8 @@ export class RemoteGateway {
       clearInterval(this._sweepTimer);
       this._sweepTimer = null;
     }
+    this.streamAuth?.closeAllStreams();
+    this.streamAuth?.revokeAll();
     for (const [, entry] of this.sessions.entries()) {
       try { await entry.transport.close(); } catch {}
       try { await entry.server.close(); } catch {}
@@ -278,6 +282,7 @@ export class RemoteGateway {
         }
       })(),
       pulseX: { alive: Boolean(this.pulseXAlive), config: loadPulseConfig() },
+      liveStream: this.streamAuth ? this.streamAuth.getStatus() : { enabled: false, active_tokens: 0, active_streams: 0, token_required: true },
       clients: typeof this.store.listClients === "function" ? this.store.listClients() : [],
       pinInfo,
       auditEvents: readRecentAuditEvents(20),
@@ -404,8 +409,41 @@ export class RemoteGateway {
           this.pulseXAlive = Boolean(applied.daemon_running);
           return sendJson(res, 200, applied);
         }
+        if (pathname === "/admin/stream/status" && method === "GET") {
+          return sendJson(res, 200, { ok: true, ...this.streamAuth.getStatus() });
+        }
+        if (pathname === "/admin/stream/token" && method === "POST") {
+          const raw = await readBoundedBody(req, 4 * 1024);
+          let body = {};
+          try { body = raw.trim() ? JSON.parse(raw) : {}; } catch { return sendJson(res, 400, { ok: false, error: "INVALID_JSON" }); }
+          const issued = this.streamAuth.issueToken({ label: body.label || "ui", ttlMs: body.ttl_ms });
+          return sendJson(res, 200, { ok: true, ...issued, mjpeg_url: `/stream/screen.mjpg?token=${issued.token}`, events_url: `/stream/events?token=${issued.token}` });
+        }
+        if (pathname === "/admin/stream/toggle" && method === "POST") {
+          const raw = await readBoundedBody(req, 4 * 1024);
+          let body = {};
+          try { body = raw.trim() ? JSON.parse(raw) : {}; } catch { return sendJson(res, 400, { ok: false, error: "INVALID_JSON" }); }
+          const next = typeof body.enabled === "boolean" ? body.enabled : !this.streamAuth.enabled;
+          this.streamAuth.setEnabled(next);
+          return sendJson(res, 200, { ok: true, ...this.streamAuth.getStatus() });
+        }
       }
     }
+
+    const handledStream = await handleLiveStreamRequest({
+      req,
+      res,
+      url,
+      port: this.port,
+      publicUrl: this.publicUrlOverride,
+      streamAuth: this.streamAuth,
+      sendJson,
+      fetchFrame: async (opts) => {
+        const r = await this.kernel.execute("Workspace", { action: "pulse_see", args: { what: "live_frame", ...opts } }, { isRemote: true });
+        return r?.data || r;
+      },
+    });
+    if (handledStream) return;
 
     const handledOauth = await oauthHandler(req, res, url);
     if (handledOauth !== false) return;
@@ -572,10 +610,10 @@ export class RemoteGateway {
             isRemote: true,
             source: reqSource || "gemini_app",
             icon: "gemini",
-            ttlMs: 3000,
+            ttlMs: 45000,
             pillHidden: true,
             stayStandby: true,
-            standbyMs: 3000,
+            standbyMs: 40000,
             ensureRunning: true,
           }).catch(() => {});
           return;

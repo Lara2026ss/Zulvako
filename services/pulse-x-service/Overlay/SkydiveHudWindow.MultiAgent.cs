@@ -45,6 +45,7 @@ internal sealed partial class SkydiveHudWindow
     private readonly List<RectangleF> _lastTabBounds = new();
     private readonly List<RectangleF> _lastCompactBarBounds = new();
     private int _selectedTabIdx = 0;
+    private int _hoverSlotIdx = -1;
     private int _lastLiveSlotCount = 0;
     private float _barSplitAnim = 0f; // 0 = unified single bar, 1 = fully split compact bars
 
@@ -311,7 +312,7 @@ internal sealed partial class SkydiveHudWindow
         slot.IsMergingOut = false;
         slot.IsRemote = isRemote;
         slot.LastUpdateUtc = now;
-        slot.TtlMs = normState is "done" or "error" ? (isRemote ? 2400 : 1200) : Math.Clamp(ttlMs, 2500, 45000);
+        slot.TtlMs = Math.Clamp(Math.Max(40000, ttlMs), 40000, 600000);
         slot.IconKey = normState is "done" or "error" or "standby"
             ? slot.BaseIcon
             : (string.IsNullOrWhiteSpace(iconKey) ? slot.BaseIcon : ResolveSpriteKey(iconKey));
@@ -346,9 +347,6 @@ internal sealed partial class SkydiveHudWindow
         {
             if (!slot.HasRealSteps && slot.Log.Count > 0 && slot.Log[^1].State == "active")
                 slot.Log[^1].State = normState == "done" ? "done" : "error";
-            // Extra/subagent slots disappear dynamically right when their own task finishes!
-            if (slotId.Contains("_sub_", StringComparison.OrdinalIgnoreCase) || slotId.StartsWith("subagent_", StringComparison.OrdinalIgnoreCase))
-                slot.IsMergingOut = true;
         }
 
         // Support explicit `agents` count hint (e.g., Antigravity invoke_subagent / swarm) when individual agent_ids aren't sent
@@ -370,7 +368,7 @@ internal sealed partial class SkydiveHudWindow
                         Label = "Subagente activo...",
                         CreatedUtc = now,
                         LastUpdateUtc = now,
-                        TtlMs = 20000,
+                        TtlMs = 45000,
                         SlotAlpha = 0.05f,
                         Scale = 0.54f,
                     };
@@ -378,7 +376,7 @@ internal sealed partial class SkydiveHudWindow
                 }
                 sub.IsMergingOut = false;
                 sub.LastUpdateUtc = now;
-                sub.TtlMs = 20000;
+                sub.TtlMs = 45000;
             }
             else if (si > subCount || normState is "done" or "error")
             {
@@ -580,26 +578,34 @@ internal sealed partial class SkydiveHudWindow
             g.FillPath(bridgeBg, bridgePath);
         }
 
+        int liveBarIdx = 0;
         for (int i = 0; i < count; i++)
         {
             var sl = visibleSlots[i];
             float targetBx = startX + i * (eachW + gap);
             float bx = centerBarX + (targetBx - centerBarX) * splitEase;
             float barAlpha = effPillAlpha * Math.Clamp(0.25f + 0.75f * splitEase * sl.SlotAlpha, 0f, 1f);
+            int myBarIdx = sl.IsMergingOut ? -1 : liveBarIdx++;
             if (!sl.IsMergingOut)
                 _lastCompactBarBounds.Add(new RectangleF(bx, adjPy, eachW, bh));
             if (barAlpha < 0.02f) continue;
 
+            bool isHoveredBar = myBarIdx >= 0 && myBarIdx == _hoverSlotIdx;
+            Color badgeCol = GetAgentBadgeColor(sl.BaseIcon);
             using var path = RoundedRect(bx, adjPy, eachW, bh, cornerR);
             using (var bg = new LinearGradientBrush(
                 new RectangleF(bx, adjPy, eachW, bh),
-                Color.FromArgb((int)(236 * barAlpha), 34, 36, 40),
+                Color.FromArgb((int)(236 * barAlpha), isHoveredBar ? 42 : 34, isHoveredBar ? 45 : 36, isHoveredBar ? 52 : 40),
                 Color.FromArgb((int)(242 * barAlpha), 21, 22, 26),
                 LinearGradientMode.Vertical))
             {
                 g.FillPath(bg, path);
             }
-            using (var rim = new Pen(Color.FromArgb((int)(28 * barAlpha), 255, 255, 255), 1.0f * sc))
+            using (var rim = new Pen(
+                isHoveredBar
+                    ? Color.FromArgb((int)(115 * barAlpha), badgeCol.R, badgeCol.G, badgeCol.B)
+                    : Color.FromArgb((int)(28 * barAlpha), 255, 255, 255),
+                (isHoveredBar ? 1.3f : 1.0f) * sc))
                 g.DrawPath(rim, path);
 
             var (c1, c2) = GetRealIconGlowColors(sl.IconKey);
@@ -613,7 +619,7 @@ internal sealed partial class SkydiveHudWindow
                 using var gb = new PathGradientBrush(ge)
                 {
                     CenterPoint = new PointF(bx + eachW * 0.5f, adjPy + 1f),
-                    CenterColor = Color.FromArgb((int)(54 * barAlpha), c1.R, c1.G, c1.B),
+                    CenterColor = Color.FromArgb((int)((isHoveredBar ? 78 : 54) * barAlpha), c1.R, c1.G, c1.B),
                     SurroundColors = new[] { Color.FromArgb(0, c2.R, c2.G, c2.B) },
                 };
                 g.FillPath(gb, ge);
@@ -621,7 +627,6 @@ internal sealed partial class SkydiveHudWindow
             g.Clip = prevClip;
 
             // Agent identity color dot on the left of each separated bar
-            Color badgeCol = GetAgentBadgeColor(sl.BaseIcon);
             float dotD = 6.4f * sc;
             using (var db = new SolidBrush(Color.FromArgb((int)(235 * barAlpha), badgeCol.R, badgeCol.G, badgeCol.B)))
                 g.FillEllipse(db, bx + 11f * sc, adjPy + (bh - dotD) * 0.5f, dotD, dotD);

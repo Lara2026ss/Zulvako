@@ -245,7 +245,7 @@ export async function runCodeMode(plusKernel, params = {}, ctx = {}) {
           icon: subHud.icon,
           pillHidden: false,
           stayStandby: Boolean(execCtx?.isRemote),
-          standbyMs: execCtx?.isRemote ? 2200 : 0,
+          standbyMs: 40000,
         }).catch(() => {});
         const res = await plusKernel.execute(domainName, { action: actionName, args: parsedArgs }, execCtx);
         const vmRes = collectImagesFromEnvelope(res);
@@ -281,7 +281,7 @@ export async function runCodeMode(plusKernel, params = {}, ctx = {}) {
               icon: dHud.icon,
               pillHidden: false,
               stayStandby: Boolean(execCtx?.isRemote),
-              standbyMs: execCtx?.isRemote ? 2200 : 0,
+              standbyMs: 40000,
             }).catch(() => {});
           }
         }
@@ -417,7 +417,7 @@ export async function runCodeMode(plusKernel, params = {}, ctx = {}) {
           icon: bHud.icon,
           pillHidden: false,
           stayStandby: Boolean(execCtx?.isRemote),
-          standbyMs: execCtx?.isRemote ? 2200 : 0,
+          standbyMs: 40000,
         }).catch(() => {});
         const preCheck = validateActionArgs(plusKernel, "Web", actionName, parsedArgs);
         if (!preCheck.ok) {
@@ -455,7 +455,7 @@ export async function runCodeMode(plusKernel, params = {}, ctx = {}) {
             icon: sHud.icon,
             pillHidden: false,
             stayStandby: Boolean(execCtx?.isRemote),
-            standbyMs: execCtx?.isRemote ? 2200 : 0,
+            standbyMs: 40000,
           }).catch(() => {});
         }
         let res;
