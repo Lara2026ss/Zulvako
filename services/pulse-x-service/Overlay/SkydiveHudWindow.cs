@@ -50,13 +50,13 @@ internal sealed partial class SkydiveHudWindow : IDisposable
     private bool _pillHidden;
     private float _pillAlpha = 1f;
     private bool _stayStandbyAfterDone;
-    private int _standbyTtlMs = 6500;
+    private int _standbyTtlMs = 2200;
     private bool _detransformSoundPlayed;
     private bool _despawnSoundPlayed;
-    private int _holdMs = 900;
+    private int _holdMs = 750;
     private int _stateTtlMs = 0;
-    private const double DetransformDurationMs = 540.0;
-    private const double FadeoutDurationMs = 380.0;
+    private const double DetransformDurationMs = 520.0;
+    private const double FadeoutDurationMs = 360.0;
     private List<HudStepEntry> _steps = new();
     private readonly List<HudStepEntry> _remoteActivityLog = new();
     private readonly List<HudStepEntry> _localThoughtLog = new();
@@ -370,7 +370,7 @@ internal sealed partial class SkydiveHudWindow : IDisposable
         if (overrideMs.HasValue) return Math.Clamp(overrideMs.Value, 200, 15000);
         string raw = (Environment.GetEnvironmentVariable("ZALVRYX_PULSE_HUD_HOLD_MS") ?? "").Trim();
         if (int.TryParse(raw, out int envVal)) return Math.Clamp(envVal, 200, 15000);
-        return 850;
+        return 750;
     }
 
     private static string TruncateLabel(string label, int max = 26)
@@ -413,6 +413,7 @@ internal sealed partial class SkydiveHudWindow : IDisposable
             else
             {
                 _phase = "enter";
+                _enterProgress = 0f;
                 _geminiVariant = PickGeminiVariant(isRemote);
                 PlayHudSound("spawn");
                 _animOriginUtc = now;
@@ -640,6 +641,7 @@ internal sealed partial class SkydiveHudWindow : IDisposable
                 else
                 {
                     _phase = "enter";
+                    _enterProgress = 0f;
                     _geminiVariant = PickGeminiVariant(isRemote);
                     PlayHudSound("spawn");
                     _animOriginUtc = now;
@@ -732,6 +734,7 @@ internal sealed partial class SkydiveHudWindow : IDisposable
             else
             {
                 _phase = "enter";
+                _enterProgress = 0f;
                 _geminiVariant = PickGeminiVariant(isRemote);
                 PlayHudSound("spawn");
                 _animOriginUtc = now;
@@ -856,17 +859,36 @@ internal sealed partial class SkydiveHudWindow : IDisposable
             float dt = Math.Clamp((float)(now - _lastTickUtc).TotalSeconds, 0.004f, 0.05f);
             _lastTickUtc = now;
             phaseMs = (now - _phaseStartUtc).TotalMilliseconds;
-            // Wrap elapsed seconds to preserve float32 sine precision over long sessions (no jumps)
-            animSec = (now - _animOriginUtc).TotalSeconds % (Math.PI * 200.0);
+            // Monotonic per-oscillator phase accumulators (wrapped cleanly mod 2*PI -> 100% seamless infinite loops, zero cuts!)
+            const float TwoPi = MathF.PI * 2f;
+            _bobAngle = (_bobAngle + dt * 1.55f) % TwoPi;
+            _rollAngle = (_rollAngle + dt * 1.15f) % TwoPi;
+            _breathAngle = (_breathAngle + dt * 1.85f) % TwoPi;
+            _glowAngle = (_glowAngle + dt * 1.35f) % TwoPi;
+            _rainbowPos = (_rainbowPos + dt * 0.42f) % 5f;
+            animSec = _bobAngle;
             springAge = Math.Max(0.0, (now - _springUtc).TotalSeconds);
             iconFlipAge = Math.Max(0.0, (now - _iconFlipUtc).TotalSeconds);
 
-            // Velocity-damped harmonic oscillator for organic jelly scale (area conserved in DrawJellyIcon)
-            const float omega = 14.5f;
-            const float zeta = 0.40f;
+            // Continuous harmonic vertical bounce spring (never snaps on repeated tool calls!)
+            const float bOmega = 12.5f;
+            const float bZeta = 0.44f;
+            float bAcc = -bOmega * bOmega * _bounceY - 2f * bZeta * bOmega * _bounceYV;
+            _bounceYV += bAcc * dt;
+            _bounceY = Math.Clamp(_bounceY + _bounceYV * dt, -10f, 10f);
+
+            // Continuous smooth enter progress (0 -> 1 over 0.52s, never snaps when _phase changes!)
+            if (_phase == "enter")
+                _enterProgress = Math.Clamp(_enterProgress + dt / 0.52f, 0f, 1f);
+            else if (_phase != "idle")
+                _enterProgress = Math.Clamp(_enterProgress + dt / 0.18f, 0f, 1f);
+
+            // Velocity-damped harmonic oscillator for organic jelly scale
+            const float omega = 13.5f;
+            const float zeta = 0.42f;
             float accel = omega * omega * (_jellyTargetScale - _jellyScale) - 2f * zeta * omega * _jellyScaleV;
             _jellyScaleV += accel * dt;
-            _jellyScale = Math.Clamp(_jellyScale + _jellyScaleV * dt, 0.65f, 1.32f);
+            _jellyScale = Math.Clamp(_jellyScale + _jellyScaleV * dt, 0.72f, 1.24f);
 
             // Interactive cursor proximity tilt + dynamic non-passthrough hit-testing (never steals focus)
             float targetYaw = 0f, targetPitch = 0f, targetMagX = 0f, targetMagY = 0f;
@@ -1077,6 +1099,9 @@ internal sealed partial class SkydiveHudWindow : IDisposable
                     _pillWV = 0f;
                     _jellyScale = 1f;
                     _jellyScaleV = 0f;
+                    _bounceY = 0f;
+                    _bounceYV = 0f;
+                    _enterProgress = 0f;
                     _pendingMorphKey = null;
                     _tiltYaw = 0f; _tiltYawV = 0f;
                     _tiltPitch = 0f; _tiltPitchV = 0f;
@@ -1132,6 +1157,14 @@ internal sealed partial class SkydiveHudWindow : IDisposable
     private float _jellyScale = 1f;
     private float _jellyScaleV = 0f;
     private float _jellyTargetScale = 1f;
+    private float _bounceY = 0f;
+    private float _bounceYV = 0f;
+    private float _enterProgress = 0f;
+    private float _bobAngle = 0f;
+    private float _rollAngle = 0f;
+    private float _breathAngle = 0f;
+    private float _glowAngle = 0f;
+    private float _rainbowPos = 0f;
     private DateTime _lastTickUtc = DateTime.UtcNow;
 
     // Interactive cursor-driven 3D tilt, magnetic pull, and poke spring state (non-activating, 0% CPU when idle)
@@ -1473,12 +1506,10 @@ internal sealed partial class SkydiveHudWindow : IDisposable
             double morphT = (now - _morphUtc).TotalSeconds;
             bool morphing = _morphFrom != null && morphT < MorphDurationSec;
 
-            // 1. Floating icon (or dual blue + purple stars when 2+ agents work in parallel)
-            // Use Sin(omega * t) for spring bounce so it ALWAYS starts at 0 (no frame-0 jump)
-            float floatY = 2.0f * MathF.Sin((float)(animSec * 1.35));
-            float bounce = -4.2f * _springImpulse * MathF.Exp(-4.6f * (float)springAge) * MathF.Sin(11.5f * (float)springAge);
+            // 1. Floating icon with 100% seamless infinite sinusoidal loop + continuous harmonic spring bounce
+            float floatY = 2.6f * MathF.Sin(_bobAngle);
             float cx = BaseCanvasW / 2f + _magX;
-            float cy = 58f + floatY + bounce + _magY;
+            float cy = 58f + floatY + _bounceY + _magY;
             float targetSep = _agentCount >= 2 ? 32f : 0f;
             _agentSep += (targetSep - _agentSep) * 0.22f;
             if (_agentSep > 2f)
@@ -1586,8 +1617,8 @@ internal sealed partial class SkydiveHudWindow : IDisposable
             float drawerRowsH = shownSteps > 0 ? (shownSteps * 26f + 12f) : (showThoughtBanner ? 8f : 0f);
             float drawerExtraH = (drawerThoughtH + drawerRowsH) * drawerEase;
             float extraH = Math.Max(compactRowsH * (1f - drawerEase), drawerExtraH);
-            // Smooth spring spawn (drop-in from top) and elastic upward despawn for the pill
-            float pillSpawnT = phase == "enter" ? Smooth(0f, 0.48f, (float)animSec) : 1f;
+            // Smooth spring spawn (driven by continuous _enterProgress, never snaps!) and upward despawn for the pill
+            float pillSpawnT = Smooth(0f, 1f, _enterProgress);
             float pillDespawnT = phase == "fadeout" ? Math.Clamp(1f - alpha, 0f, 1f) : 0f;
             float pillScaleX = (0.48f + 0.52f * pillSpawnT) * (1f - 0.46f * pillDespawnT * pillDespawnT);
             float pillLiftY = -(1f - pillSpawnT) * 12f - pillDespawnT * 12f;
@@ -1630,11 +1661,11 @@ internal sealed partial class SkydiveHudWindow : IDisposable
                     g.DrawPath(rimPen, path);
                 }
 
-                // Gentle, soft top-edge light reflection directly beneath the floating icon (smooth radial ellipse, zero seam lines)
+                // Gentle, soft top-edge light reflection directly beneath the floating icon (seamless continuous loop)
                 var prevClip = g.Clip;
                 g.SetClip(path, CombineMode.Intersect);
-                float breathe = 0.84f + 0.16f * MathF.Sin((float)(animSec * 2.1));
-                float driftX = _magX * 0.85f + MathF.Sin((float)(animSec * 1.25)) * 12f * sc;
+                float breathe = 0.84f + 0.16f * MathF.Sin(_breathAngle);
+                float driftX = _magX * 0.85f + MathF.Sin(_glowAngle) * 12f * sc;
                 float glowW = Math.Min(pw * 0.76f, 172f * sc);
                 float glowCx = Math.Clamp(px + pw * 0.5f + driftX, px + glowW * 0.35f, px + pw - glowW * 0.35f);
                 float glowX = glowCx - glowW * 0.5f;
@@ -1650,7 +1681,7 @@ internal sealed partial class SkydiveHudWindow : IDisposable
                         Color.FromArgb(251, 188, 4),
                         Color.FromArgb(234, 67, 53),
                     };
-                    double pos = (animSec * 0.45) % pal.Length;
+                    double pos = _rainbowPos;
                     int i0 = (int)Math.Floor(pos) % pal.Length;
                     int i1 = (i0 + 1) % pal.Length;
                     int i2 = (i0 + 2) % pal.Length;
@@ -1904,34 +1935,35 @@ internal sealed partial class SkydiveHudWindow : IDisposable
         _renderKey = nextKey;
         _pendingMorphKey = null;
         _springUtc = now;
-        _springImpulse = 0.30f;
-        _jellyScaleV += 3.2f; // Snappy elastic jelly pop on morph
-        _tiltYawV += 1.9f;    // Subtle 3D turn kick into morph
+        _springImpulse = 0.26f;
+        _jellyScaleV += 2.4f;  // Snappy elastic jelly pop on morph
+        _bounceYV -= 42f;      // Continuous upward spring impulse (zero jump!)
+        _tiltYawV += 1.4f;
         if (playIconSound) PlayHudSoundForIcon(nextKey);
     }
 
     private void DrawJellyIcon(Graphics g, float cx, float cy, float sc, float alpha, double animSec,
         string phase, string hudState, double morphT, float springAge)
     {
-        float enterT = phase == "enter" ? Math.Clamp((float)(animSec / 0.72), 0f, 1f) : 1f;
-        float enterFold = phase == "enter" ? (1f - enterT) : 0f;
-        float enterBack = 1f + 2.4f * MathF.Pow(enterT - 1f, 3f) + 1.4f * MathF.Pow(enterT - 1f, 2f);
-        float enterScale = phase == "enter" ? (0.30f + 0.70f * Math.Clamp(enterBack, 0f, 1.16f)) : 1f;
+        // Continuous _enterProgress (0 -> 1) guarantees zero snap when phase leaves "enter"
+        float enterT = _enterProgress;
+        float enterFold = 1f - enterT;
+        float enterBack = 1f + 2.2f * MathF.Pow(enterT - 1f, 3f) + 1.2f * MathF.Pow(enterT - 1f, 2f);
+        float enterScale = 0.34f + 0.66f * Math.Clamp(enterBack, 0f, 1.12f);
         float exitFold = phase == "fadeout" ? Math.Clamp(1f - alpha, 0f, 1f) : 0f;
         float exitScale = phase == "fadeout"
-            ? (exitFold < 0.24f ? 1f + 0.08f * MathF.Sin(exitFold / 0.24f * MathF.PI) : Math.Max(0.10f, 1f - (exitFold - 0.24f) / 0.76f))
+            ? (exitFold < 0.24f ? 1f + 0.06f * MathF.Sin(exitFold / 0.24f * MathF.PI) : Math.Max(0.12f, 1f - (exitFold - 0.24f) / 0.76f))
             : 1f;
         float sizeScale = sc * enterScale * exitScale;
 
-        // Calm, continuous idle motion with zero discontinuities on long sessions
-        float rollRad = (1.6f * MathF.Sin((float)(animSec * 1.18)) - 18f * enterFold + 16f * exitFold) * (MathF.PI / 180f);
+        // 100% seamless continuous idle oscillators (monotonic angle accumulators -> zero wrap cuts!)
+        float rollRad = (2.1f * MathF.Sin(_rollAngle) - 14f * enterFold + 14f * exitFold) * (MathF.PI / 180f);
         float breath = hudState == "rec"
-            ? 0.045f * MathF.Pow(MathF.Max(0f, MathF.Sin((float)(animSec * 4.0))), 3f)
-            : 0.017f * MathF.Sin((float)(animSec * 1.85));
-        // Gentle breathing & spring (uniform isotropic scale so Gemini star never stretches horizontally)
+            ? 0.040f * MathF.Pow(MathF.Max(0f, MathF.Sin(_breathAngle * 2f)), 3f)
+            : 0.022f * MathF.Sin(_breathAngle);
+        // Gentle uniform breathing & spring (zero horizontal stretching!)
         float springOffset = (_jellyScale - 1f) * 0.16f;
-        float wob = springAge < 1.0f ? Math.Clamp(_springImpulse * 0.14f * MathF.Exp(-5.2f * springAge) * MathF.Sin(12.0f * springAge), -0.04f, 0.04f) : 0f;
-        float uniScale = Math.Clamp(1f + breath + wob + springOffset, 0.93f, 1.08f);
+        float uniScale = Math.Clamp(1f + breath + springOffset, 0.92f, 1.09f);
         float sx = uniScale;
         float sy = uniScale;
 
@@ -1972,11 +2004,11 @@ internal sealed partial class SkydiveHudWindow : IDisposable
             return;
         }
 
-        // Soft radial colored glow directly behind the icon (smooth halo like Google Gemini Agent, zero seams)
+        // Soft radial colored glow directly behind the icon (smooth seamless breathing)
         {
             Color glowCol = HudLayoutEngine.GetAccentColor(toKey);
             float gs = IconSize * sizeScale * 1.32f;
-            float ga = Math.Clamp(alpha * (0.28f + 0.05f * MathF.Sin(animSec * 1.8f)), 0f, 1f);
+            float ga = Math.Clamp(alpha * (0.28f + 0.05f * MathF.Sin(_breathAngle)), 0f, 1f);
             using var gp = new GraphicsPath();
             gp.AddEllipse(cx - gs * 0.5f, cy - gs * 0.5f, gs, gs);
             using var gb = new PathGradientBrush(gp)
@@ -1990,9 +2022,35 @@ internal sealed partial class SkydiveHudWindow : IDisposable
 
         Bitmap fromSprite = null;
         bool isMorphing = morphNorm >= 0f && morphNorm < 1f && fromKey != null && EmbeddedIcons.TryGetValue(fromKey, out fromSprite);
-        if (!isMorphing)
+        // Smooth crossfade in final 18% of morph so handoff to crisp HD sprite has ZERO pop!
+        float settledBlend = !isMorphing ? 1f : Smooth(0.82f, 1.0f, morphNorm);
+
+        if (isMorphing && settledBlend < 0.99f)
         {
-            // Render original HD icon crisply without any artificial overlay, cross, or white lines
+            if (_jellyOutBmp == null)
+            {
+                _jellyOutBmp = new Bitmap(JellyOutSize, JellyOutSize, PixelFormat.Format32bppPArgb);
+                _jellyPixelScratch = new byte[JellyOutSize * JellyOutSize * 4];
+            }
+            Jelly3DRenderer.Render(
+                _jellyOutBmp, _jellyPixelScratch,
+                fromKey, fromSprite,
+                toKey, toSprite,
+                morphNorm,
+                yawRad, pitchRad, rollRad,
+                1f, sx, sy,
+                alpha * (1f - settledBlend), animSec,
+                lightOffX, lightOffY);
+
+            // Exact 1:1 scale & center match with settled HD sprite (IconSize / 0.84f, centered at 0.50)
+            float morphDrawSz = (IconSize / 0.84f) * Math.Clamp(sizeScale, 0.25f, 1.35f);
+            g.InterpolationMode = InterpolationMode.HighQualityBicubic;
+            g.PixelOffsetMode = PixelOffsetMode.HighQuality;
+            g.DrawImage(_jellyOutBmp, new RectangleF(cx - morphDrawSz * 0.5f, cy - morphDrawSz * 0.5f, morphDrawSz, morphDrawSz));
+        }
+
+        if (settledBlend > 0.01f)
+        {
             float drawSz = IconSize * Math.Clamp(sizeScale, 0.25f, 1.35f);
             var saved = g.Save();
             g.TranslateTransform(cx, cy);
@@ -2005,33 +2063,12 @@ internal sealed partial class SkydiveHudWindow : IDisposable
             var dst = new RectangleF(-drawSz * 0.5f, -drawSz * 0.5f, drawSz, drawSz);
             using var ia = new ImageAttributes();
             ia.SetWrapMode(WrapMode.TileFlipXY);
-            if (alpha < 0.99f)
-                ia.SetColorMatrix(new ColorMatrix { Matrix33 = Math.Clamp(alpha, 0f, 1f) }, ColorMatrixFlag.Default, ColorAdjustType.Bitmap);
+            float drawAlpha = Math.Clamp(alpha * settledBlend, 0f, 1f);
+            if (drawAlpha < 0.99f)
+                ia.SetColorMatrix(new ColorMatrix { Matrix33 = drawAlpha }, ColorMatrixFlag.Default, ColorAdjustType.Bitmap);
             g.DrawImage(toSprite, Rectangle.Round(dst), 0, 0, toSprite.Width, toSprite.Height, GraphicsUnit.Pixel, ia);
             g.Restore(saved);
-            return;
         }
-
-        if (_jellyOutBmp == null)
-        {
-            _jellyOutBmp = new Bitmap(JellyOutSize, JellyOutSize, PixelFormat.Format32bppPArgb);
-            _jellyPixelScratch = new byte[JellyOutSize * JellyOutSize * 4];
-        }
-
-        Jelly3DRenderer.Render(
-            _jellyOutBmp, _jellyPixelScratch,
-            fromKey, fromSprite,
-            toKey, toSprite,
-            morphNorm,
-            yawRad, pitchRad, rollRad,
-            sizeScale, sx, sy,
-            alpha, animSec,
-            lightOffX, lightOffY);
-
-        float morphDrawSz = (IconSize * 1.14f) * Math.Clamp(sizeScale, 0.25f, 1.35f);
-        g.InterpolationMode = InterpolationMode.HighQualityBicubic;
-        g.PixelOffsetMode = PixelOffsetMode.HighQuality;
-        g.DrawImage(_jellyOutBmp, new RectangleF(cx - morphDrawSz * 0.5f, cy - morphDrawSz * 0.47f, morphDrawSz, morphDrawSz));
     }
 
     private void DrawSpriteWithGlow(Graphics g, string key, float cx, float cy, float size, float alpha,

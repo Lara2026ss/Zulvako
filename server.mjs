@@ -171,7 +171,7 @@ export function createZalvryxMcpServer(kernel, options = {}) {
         agents: activeToolCalls,
         pillHidden: false,
         stayStandby: isRemote,
-        standbyMs: isRemote ? 6500 : 0,
+        standbyMs: isRemote ? 2200 : 0,
       }).catch(() => {});
     }
     let envelope;
@@ -197,7 +197,7 @@ export function createZalvryxMcpServer(kernel, options = {}) {
         source: clientSource,
         icon: getAgentBaseIcon(isRemote),
         stayStandby: isRemote,
-        standbyMs: isRemote ? 6500 : 0,
+        standbyMs: isRemote ? 2200 : 0,
       }).catch(() => {});
     }
 

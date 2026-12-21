@@ -103,12 +103,12 @@ internal static class Jelly3DRenderer
         float hx1 = lx1, hy1 = ly1, hz1 = lz1 + 1f; Normalize3(ref hx1, ref hy1, ref hz1);
         float hx2 = lx2, hy2 = ly2, hz2 = lz2 + 1f; Normalize3(ref hx2, ref hy2, ref hz2);
 
-        // Scale icon inside output canvas (leaves generous room for 3D tilt, bevel & contact shadow)
-        float iconRadius = Math.Min(outW, outH) * 0.38f * Math.Clamp(scaleFactor, 0.08f, 1.35f);
+        // Exact 1:1 geometry match with settled DrawImage(toSprite): centered at 0.50 with 0.42 radius
+        float iconRadius = Math.Min(outW, outH) * 0.42f * Math.Clamp(scaleFactor, 0.08f, 1.35f);
         float invRadiusX = 1f / Math.Max(1f, iconRadius * squashX);
         float invRadiusY = 1f / Math.Max(1f, iconRadius * squashY);
         float cx = outW * 0.5f;
-        float cy = outH * 0.47f;
+        float cy = outH * 0.5f;
 
         // Perspective strength for genuine 3D foreshortening
         const float perspStrength = 0.28f;

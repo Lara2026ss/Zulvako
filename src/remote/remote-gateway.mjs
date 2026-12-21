@@ -572,10 +572,10 @@ export class RemoteGateway {
             isRemote: true,
             source: reqSource || "gemini_app",
             icon: "gemini",
-            ttlMs: 8000,
+            ttlMs: 3000,
             pillHidden: true,
             stayStandby: true,
-            standbyMs: 8000,
+            standbyMs: 3000,
             ensureRunning: true,
           }).catch(() => {});
           return;
