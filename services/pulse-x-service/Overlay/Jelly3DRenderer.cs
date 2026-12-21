@@ -166,24 +166,13 @@ internal static class Jelly3DRenderer
                     float fx = (lx * 0.5f + 0.5f) * (FieldSz - 1);
                     float fy = (ly * 0.5f + 0.5f) * (FieldSz - 1);
 
-                    // Evaluate continuous SDF distance + organic viscous liquid flow wave during morph
+                    // Evaluate clean, continuous SDF silhouette morph (zero grid/cross/slice artifacts)
                     float d;
-                    float localGeoT = geoBaseT;
                     if (isMorphing)
                     {
-                        // Spatially-warped morph factor makes corners/lobes melt and flow sequentially like viscous liquid
-                        float wave = 0.14f * MathF.Sin((lx * 3.1f - ly * 2.4f) + animSec * 5.2f)
-                                   + 0.08f * MathF.Cos((lx * 4.7f + ly * 3.8f) - animSec * 4.1f);
-                        localGeoT = Math.Clamp(geoBaseT + wave * midEnv, 0f, 1f);
-
                         float dA = SampleBilinear(fieldFrom.Sdf, fx, fy);
                         float dB = SampleBilinear(fieldTo.Sdf, fx, fy);
-                        // Smooth viscous morph: preserve A & B silhouettes with subtle liquid tension
-                        float blobBridge = -0.35f * (MathF.Sqrt(lx * lx + ly * ly) - 0.62f) * (FieldSz * 0.14f);
-                        float dMix = dA + (dB - dA) * localGeoT;
-                        d = dMix * (1f - 0.18f * midEnvSq) + blobBridge * (0.18f * midEnvSq) - bulge;
-                        // Subtle organic edge ripple
-                        d -= midEnv * 0.65f * MathF.Sin(lx * 6.0f + animSec * 7.5f) * MathF.Cos(ly * 5.6f - animSec * 6.2f);
+                        d = dA + (dB - dA) * geoBaseT - bulge * 0.45f;
                     }
                     else
                     {
@@ -194,47 +183,11 @@ internal static class Jelly3DRenderer
                     float edgeAA = Math.Clamp(0.5f - d * 0.92f, 0f, 1f);
                     if (edgeAA > 0.005f)
                     {
-                        // Compute exact 3D pillow heightfield normal from finite differences of SDF
-                        float eps = 1.15f;
-                        float dx, dy;
-                        if (isMorphing)
-                        {
-                            float dX1 = EvalMorphSdf(fieldFrom.Sdf, fieldTo.Sdf, fx + eps, fy, localGeoT, midEnv, midEnvSq, lx, ly, animSec, bulge);
-                            float dX0 = EvalMorphSdf(fieldFrom.Sdf, fieldTo.Sdf, fx - eps, fy, localGeoT, midEnv, midEnvSq, lx, ly, animSec, bulge);
-                            float dY1 = EvalMorphSdf(fieldFrom.Sdf, fieldTo.Sdf, fx, fy + eps, localGeoT, midEnv, midEnvSq, lx, ly, animSec, bulge);
-                            float dY0 = EvalMorphSdf(fieldFrom.Sdf, fieldTo.Sdf, fx, fy - eps, localGeoT, midEnv, midEnvSq, lx, ly, animSec, bulge);
-                            dx = dX1 - dX0;
-                            dy = dY1 - dY0;
-                        }
-                        else
-                        {
-                            dx = SampleBilinear(fieldTo.Sdf, fx + eps, fy) - SampleBilinear(fieldTo.Sdf, fx - eps, fy);
-                            dy = SampleBilinear(fieldTo.Sdf, fx, fy + eps) - SampleBilinear(fieldTo.Sdf, fx, fy - eps);
-                        }
-
-                        // Depth inside the icon in [0, 1], giving a pillowy inflated glass bevel profile
-                        float depthNorm = Math.Clamp(-d / (FieldSz * 0.145f), 0f, 1f);
-                        float bevelSlope = (1f - depthNorm * depthNorm) * 0.95f + 0.12f;
-                        float nxLocal = dx * bevelSlope * 0.24f;
-                        float nyLocal = dy * bevelSlope * 0.24f;
-                        float nzLocal = 1.0f;
-                        Normalize3(ref nxLocal, ref nyLocal, ref nzLocal);
-
-                        // Rotate normal into view space using active 3D tilt (yaw + pitch + roll)
-                        float nX1 = nxLocal * cosY + nzLocal * sinY;
-                        float nZ1 = -nxLocal * sinY + nzLocal * cosY;
-                        float nY2 = nyLocal * cosP - nZ1 * sinP;
-                        float nZ2 = nyLocal * sinP + nZ1 * cosP;
-                        float nx = nX1 * cosR - nY2 * sinR;
-                        float ny = nX1 * sinR + nY2 * cosR;
-                        float nz = Math.Max(0.05f, nZ2);
-                        Normalize3(ref nx, ref ny, ref nz);
-
                         // Sample original icon artwork cleanly (no artificial glass refraction or crystal coat)
                         float baseR, baseG, baseB;
                         if (isMorphing)
                         {
-                            float wCol = Math.Clamp(colBaseT + 0.08f * (lx - ly) * midEnv, 0f, 1f);
+                            float wCol = colBaseT;
                             float rA = SampleBilinear(fieldFrom.DetailR, fx, fy);
                             float gA = SampleBilinear(fieldFrom.DetailG, fx, fy);
                             float bA = SampleBilinear(fieldFrom.DetailB, fx, fy);
@@ -242,21 +195,22 @@ internal static class Jelly3DRenderer
                             float gB = SampleBilinear(fieldTo.DetailG, fx, fy);
                             float bB = SampleBilinear(fieldTo.DetailB, fx, fy);
 
-                            // Smooth bleed fallback where morphing silhouette bridges between A and B
-                            float fillMix = midEnvSq * 0.45f;
-                            float brA = SampleBilinear(fieldFrom.R, fx, fy);
-                            float bgA = SampleBilinear(fieldFrom.G, fx, fy);
-                            float bbA = SampleBilinear(fieldFrom.B, fx, fy);
-                            float brB = SampleBilinear(fieldTo.R, fx, fy);
-                            float bgB = SampleBilinear(fieldTo.G, fx, fy);
-                            float bbB = SampleBilinear(fieldTo.B, fx, fy);
-
-                            rA = rA + (brA - rA) * fillMix;
-                            gA = gA + (bgA - gA) * fillMix;
-                            bA = bA + (bbA - bA) * fillMix;
-                            rB = rB + (brB - rB) * fillMix;
-                            gB = gB + (bgB - gB) * fillMix;
-                            bB = bB + (bbB - bB) * fillMix;
+                            float aA = SampleBilinear(fieldFrom.A, fx, fy);
+                            float aB = SampleBilinear(fieldTo.A, fx, fy);
+                            if (aA < 0.85f)
+                            {
+                                float bl = 1f - aA;
+                                rA = rA * aA + SampleBilinear(fieldFrom.R, fx, fy) * bl;
+                                gA = gA * aA + SampleBilinear(fieldFrom.G, fx, fy) * bl;
+                                bA = bA * aA + SampleBilinear(fieldFrom.B, fx, fy) * bl;
+                            }
+                            if (aB < 0.85f)
+                            {
+                                float bl = 1f - aB;
+                                rB = rB * aB + SampleBilinear(fieldTo.R, fx, fy) * bl;
+                                gB = gB * aB + SampleBilinear(fieldTo.G, fx, fy) * bl;
+                                bB = bB * aB + SampleBilinear(fieldTo.B, fx, fy) * bl;
+                            }
 
                             baseR = rA + (rB - rA) * wCol;
                             baseG = gA + (gB - gA) * wCol;

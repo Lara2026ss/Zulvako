@@ -21,7 +21,7 @@ internal sealed partial class SkydiveHudWindow : IDisposable
     private const int BaseCanvasH = 360;
     private const float BaseCompactW = 252f;
     private const float BaseCompactH = 40f;
-    private const float BarTopY = 104f;
+    private const float BarTopY = 108f;
     private const uint WM_RUN_UI = Win32.WM_APP + 1;
 
     private IntPtr _hwnd = IntPtr.Zero;
@@ -1106,7 +1106,7 @@ internal sealed partial class SkydiveHudWindow : IDisposable
 
     // ───────────── Gemini-agent style HUD: floating 3D jelly icon + frosted label pill ─────────────
     private const float PillH = 44f;
-    private const float IconSize = 84f;
+    private const float IconSize = 96f;
     private const float MorphDurationSec = 0.78f;
     private const float MinMorphDwellSec = 0.24f;
 
@@ -1478,7 +1478,7 @@ internal sealed partial class SkydiveHudWindow : IDisposable
             float floatY = 2.0f * MathF.Sin((float)(animSec * 1.35));
             float bounce = -4.2f * _springImpulse * MathF.Exp(-4.6f * (float)springAge) * MathF.Sin(11.5f * (float)springAge);
             float cx = BaseCanvasW / 2f + _magX;
-            float cy = 54f + floatY + bounce + _magY;
+            float cy = 58f + floatY + bounce + _magY;
             float targetSep = _agentCount >= 2 ? 32f : 0f;
             _agentSep += (targetSep - _agentSep) * 0.22f;
             if (_agentSep > 2f)
@@ -1624,25 +1624,24 @@ internal sealed partial class SkydiveHudWindow : IDisposable
                     g.FillPath(bg, path);
                 }
 
-                // Subtle 1px translucent glass rim around the pill
-                using (var rimPen = new Pen(Color.FromArgb((int)(38 * effPillAlpha), 255, 255, 255), 1.1f * sc))
+                // Subtle 1px translucent rim around the pill (matches Google Gemini Agent reference)
+                using (var rimPen = new Pen(Color.FromArgb((int)(28 * effPillAlpha), 255, 255, 255), 1.0f * sc))
                 {
                     g.DrawPath(rimPen, path);
                 }
 
-                // Dynamic Google Gemini top-edge light reflection directly beneath the floating icon
+                // Gentle, soft top-edge light reflection directly beneath the floating icon (smooth radial ellipse, zero seam lines)
                 var prevClip = g.Clip;
                 g.SetClip(path, CombineMode.Intersect);
-                float breathe = 0.78f + 0.22f * MathF.Sin((float)(animSec * 2.4));
-                float driftX = _magX * 0.95f + MathF.Sin((float)(animSec * 1.45)) * 18f * sc;
-                float glowW = Math.Min(pw * 0.86f, 200f * sc);
+                float breathe = 0.84f + 0.16f * MathF.Sin((float)(animSec * 2.1));
+                float driftX = _magX * 0.85f + MathF.Sin((float)(animSec * 1.25)) * 12f * sc;
+                float glowW = Math.Min(pw * 0.76f, 172f * sc);
                 float glowCx = Math.Clamp(px + pw * 0.5f + driftX, px + glowW * 0.35f, px + pw - glowW * 0.35f);
                 float glowX = glowCx - glowW * 0.5f;
 
                 Color c1, c2;
                 if (string.Equals(_renderKey, "gemini", StringComparison.OrdinalIgnoreCase))
                 {
-                    // Flowing 4-color Google spectrum for rainbow Gemini
                     var pal = new[]
                     {
                         Color.FromArgb(66, 133, 244),
@@ -1651,7 +1650,7 @@ internal sealed partial class SkydiveHudWindow : IDisposable
                         Color.FromArgb(251, 188, 4),
                         Color.FromArgb(234, 67, 53),
                     };
-                    double pos = (animSec * 0.55) % pal.Length;
+                    double pos = (animSec * 0.45) % pal.Length;
                     int i0 = (int)Math.Floor(pos) % pal.Length;
                     int i1 = (i0 + 1) % pal.Length;
                     int i2 = (i0 + 2) % pal.Length;
@@ -1671,28 +1670,20 @@ internal sealed partial class SkydiveHudWindow : IDisposable
                     c2 = HudLayoutEngine.GetSecondaryAccent(_renderKey);
                 }
 
-                float glowH = 26f * sc;
-                using (var topGlow = new PathGradientBrush(new[]
+                float glowH = 22f * sc;
+                using (var glowEllipse = new GraphicsPath())
                 {
-                    new PointF(glowX, py - 2f),
-                    new PointF(glowX + glowW, py - 2f),
-                    new PointF(glowX + glowW * 0.86f, py + glowH),
-                    new PointF(glowX + glowW * 0.14f, py + glowH),
-                }))
-                {
-                    topGlow.CenterPoint = new PointF(glowCx, py);
-                    topGlow.CenterColor = Color.FromArgb((int)(118 * breathe * effPillAlpha), c1.R, c1.G, c1.B);
-                    topGlow.SurroundColors = new[]
+                    glowEllipse.AddEllipse(glowX, py - glowH * 0.65f, Math.Max(8f, glowW), glowH * 1.65f);
+                    using var topGlow = new PathGradientBrush(glowEllipse)
                     {
-                        Color.FromArgb(0, c2.R, c2.G, c2.B),
-                        Color.FromArgb(0, c1.R, c1.G, c1.B),
-                        Color.FromArgb(0, c2.R, c2.G, c2.B),
-                        Color.FromArgb(0, c1.R, c1.G, c1.B),
+                        CenterPoint = new PointF(glowCx, py + 1f),
+                        CenterColor = Color.FromArgb((int)(52 * breathe * effPillAlpha), c1.R, c1.G, c1.B),
+                        SurroundColors = new[] { Color.FromArgb(0, c2.R, c2.G, c2.B) },
                     };
-                    g.FillRectangle(topGlow, glowX, py, glowW, glowH);
+                    g.FillPath(topGlow, glowEllipse);
                 }
                 using (var edgeSpec = new LinearGradientBrush(
-                    new RectangleF(glowX, py, Math.Max(4f, glowW), 2.5f * sc),
+                    new RectangleF(glowX, py, Math.Max(4f, glowW), 2.0f * sc),
                     Color.Transparent, Color.Transparent, LinearGradientMode.Horizontal))
                 {
                     edgeSpec.InterpolationColors = new ColorBlend
@@ -1701,14 +1692,14 @@ internal sealed partial class SkydiveHudWindow : IDisposable
                         Colors = new[]
                         {
                             Color.FromArgb(0, c2.R, c2.G, c2.B),
-                            Color.FromArgb((int)(155 * breathe * effPillAlpha), c1.R, c1.G, c1.B),
-                            Color.FromArgb((int)(215 * breathe * effPillAlpha), 255, 255, 255),
-                            Color.FromArgb((int)(155 * breathe * effPillAlpha), c2.R, c2.G, c2.B),
+                            Color.FromArgb((int)(56 * breathe * effPillAlpha), c1.R, c1.G, c1.B),
+                            Color.FromArgb((int)(92 * breathe * effPillAlpha), 240, 246, 255),
+                            Color.FromArgb((int)(56 * breathe * effPillAlpha), c2.R, c2.G, c2.B),
                             Color.FromArgb(0, c1.R, c1.G, c1.B),
                         }
                     };
-                    using var specPen = new Pen(edgeSpec, 1.55f * sc);
-                    g.DrawLine(specPen, glowX, py + 0.7f * sc, glowX + glowW, py + 0.7f * sc);
+                    using var specPen = new Pen(edgeSpec, 1.05f * sc);
+                    g.DrawLine(specPen, glowX, py + 0.6f * sc, glowX + glowW, py + 0.6f * sc);
                 }
                 g.Clip = prevClip;
             }
@@ -1981,42 +1972,42 @@ internal sealed partial class SkydiveHudWindow : IDisposable
             return;
         }
 
-        // Soft shape-following colored glow directly behind the icon (matches Google Gemini Agent reference)
-        if (IconGlows.TryGetValue(toKey, out var glow))
+        // Soft radial colored glow directly behind the icon (smooth halo like Google Gemini Agent, zero seams)
         {
-            float gs = IconSize * sizeScale * 1.24f;
-            float ga = Math.Clamp(alpha * (0.24f + 0.06f * MathF.Sin(animSec * 1.8f)), 0f, 1f);
-            using var ia = new ImageAttributes();
-            ia.SetColorMatrix(new ColorMatrix { Matrix33 = ga }, ColorMatrixFlag.Default, ColorAdjustType.Bitmap);
-            g.DrawImage(glow, new Rectangle((int)MathF.Round(cx - gs / 2f), (int)MathF.Round(cy - gs / 2f), (int)MathF.Round(gs), (int)MathF.Round(gs)),
-                0, 0, glow.Width, glow.Height, GraphicsUnit.Pixel, ia);
+            Color glowCol = HudLayoutEngine.GetAccentColor(toKey);
+            float gs = IconSize * sizeScale * 1.32f;
+            float ga = Math.Clamp(alpha * (0.28f + 0.05f * MathF.Sin(animSec * 1.8f)), 0f, 1f);
+            using var gp = new GraphicsPath();
+            gp.AddEllipse(cx - gs * 0.5f, cy - gs * 0.5f, gs, gs);
+            using var gb = new PathGradientBrush(gp)
+            {
+                CenterPoint = new PointF(cx, cy),
+                CenterColor = Color.FromArgb((int)(145 * ga), glowCol.R, glowCol.G, glowCol.B),
+                SurroundColors = new[] { Color.FromArgb(0, glowCol.R, glowCol.G, glowCol.B) },
+            };
+            g.FillPath(gb, gp);
         }
 
         Bitmap fromSprite = null;
         bool isMorphing = morphNorm >= 0f && morphNorm < 1f && fromKey != null && EmbeddedIcons.TryGetValue(fromKey, out fromSprite);
         if (!isMorphing)
         {
-            // Render original HD icon crisply without any artificial glass/crystal overlay
+            // Render original HD icon crisply without any artificial overlay, cross, or white lines
             float drawSz = IconSize * Math.Clamp(sizeScale, 0.25f, 1.35f);
             var saved = g.Save();
             g.TranslateTransform(cx, cy);
             g.RotateTransform(rollRad * (180f / MathF.PI));
-            float cosYaw = Math.Clamp(MathF.Cos(yawRad), 0.72f, 1f);
-            float cosPitch = Math.Clamp(MathF.Cos(pitchRad), 0.76f, 1f);
+            float cosYaw = Math.Clamp(MathF.Cos(yawRad), 0.78f, 1f);
+            float cosPitch = Math.Clamp(MathF.Cos(pitchRad), 0.80f, 1f);
             g.ScaleTransform(sx * cosYaw, sy * cosPitch);
             g.InterpolationMode = InterpolationMode.HighQualityBicubic;
             g.PixelOffsetMode = PixelOffsetMode.HighQuality;
             var dst = new RectangleF(-drawSz * 0.5f, -drawSz * 0.5f, drawSz, drawSz);
+            using var ia = new ImageAttributes();
+            ia.SetWrapMode(WrapMode.TileFlipXY);
             if (alpha < 0.99f)
-            {
-                using var ia = new ImageAttributes();
                 ia.SetColorMatrix(new ColorMatrix { Matrix33 = Math.Clamp(alpha, 0f, 1f) }, ColorMatrixFlag.Default, ColorAdjustType.Bitmap);
-                g.DrawImage(toSprite, Rectangle.Round(dst), 0, 0, toSprite.Width, toSprite.Height, GraphicsUnit.Pixel, ia);
-            }
-            else
-            {
-                g.DrawImage(toSprite, dst);
-            }
+            g.DrawImage(toSprite, Rectangle.Round(dst), 0, 0, toSprite.Width, toSprite.Height, GraphicsUnit.Pixel, ia);
             g.Restore(saved);
             return;
         }
@@ -2037,7 +2028,7 @@ internal sealed partial class SkydiveHudWindow : IDisposable
             alpha, animSec,
             lightOffX, lightOffY);
 
-        float morphDrawSz = 96f * Math.Clamp(sizeScale, 0.25f, 1.35f);
+        float morphDrawSz = (IconSize * 1.14f) * Math.Clamp(sizeScale, 0.25f, 1.35f);
         g.InterpolationMode = InterpolationMode.HighQualityBicubic;
         g.PixelOffsetMode = PixelOffsetMode.HighQuality;
         g.DrawImage(_jellyOutBmp, new RectangleF(cx - morphDrawSz * 0.5f, cy - morphDrawSz * 0.47f, morphDrawSz, morphDrawSz));
