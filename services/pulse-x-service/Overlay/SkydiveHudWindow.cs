@@ -1883,26 +1883,32 @@ internal sealed partial class SkydiveHudWindow : IDisposable
             double morphT = (now - _morphUtc).TotalSeconds;
             bool morphing = _morphFrom != null && morphT < MorphDurationSec;
 
-            // 1. Floating icon(s): smoothly separates into 2 or 3 icons when Antigravity + Gemini App or subagents work concurrently!
+            // 1. Floating icon(s): silky gelatinous split & merge with viscous liquid bridge when 2-3 agents/subagents work concurrently!
             float floatY = 2.8f * MathF.Sin(_bobAngle);
             float floatX = 1.2f * MathF.Sin(_bobHalfAngle);
             float cx = BaseCanvasW / 2f + _magX + floatX;
             float cy = 58f + floatY + _bounceY + _magY;
             var activeSlots = GetOrderedActiveSlots(now);
+            StepMultiAgentPhysics(activeSlots, _lastFrameDt);
             if (activeSlots.Count >= 2)
             {
-                float sepRate = 1f - MathF.Exp(-12f * _lastFrameDt);
-                float spacing = activeSlots.Count == 2 ? 54f : 74f;
-                float startOff = -spacing * (activeSlots.Count - 1) * 0.5f;
+                // Draw subtle viscous slime/glucose bridges between adjacent separating/merging icons
+                for (int bi = 0; bi < activeSlots.Count - 1; bi++)
+                {
+                    var sA = activeSlots[bi];
+                    var sB = activeSlots[bi + 1];
+                    float yA = cy + 2.4f * MathF.Sin(_bobAngle + bi * 1.1f);
+                    float yB = cy + 2.4f * MathF.Sin(_bobAngle + (bi + 1) * 1.1f);
+                    DrawViscousBridge(g, cx + sA.OffsetX, yA, cx + sB.OffsetX, yB, sA.IconKey, sB.IconKey, alpha * Math.Min(sA.SlotAlpha, sB.SlotAlpha));
+                }
                 for (int si = 0; si < activeSlots.Count; si++)
                 {
                     var sl = activeSlots[si];
-                    float targetOff = startOff + si * spacing;
-                    sl.OffsetX += (targetOff - sl.OffsetX) * sepRate;
-                    float slotScale = activeSlots.Count == 2 ? 0.86f : 0.78f;
+                    float slotAlpha = alpha * Math.Clamp(sl.SlotAlpha, 0f, 1f);
+                    if (slotAlpha < 0.015f) continue;
                     float phaseShift = si * 1.1f;
                     float slotFloatY = 2.4f * MathF.Sin(_bobAngle + phaseShift);
-                    Draw3DJellySprite(g, null, sl.IconKey, cx + sl.OffsetX, cy + slotFloatY, slotScale, 1f, 1f, alpha, -1f, _tiltYaw, _tiltPitch, 0.03f * MathF.Sin(_rollAngle + phaseShift), (float)animSec, _specularPhase, _tiltPitch * 1.5f);
+                    Draw3DJellySprite(g, null, sl.IconKey, cx + sl.OffsetX, cy + slotFloatY, sl.Scale, 1f, 1f, slotAlpha, -1f, _tiltYaw, _tiltPitch, 0.03f * MathF.Sin(_rollAngle + phaseShift), (float)animSec, _specularPhase, _tiltPitch * 1.5f);
                 }
             }
             else
@@ -1923,7 +1929,7 @@ internal sealed partial class SkydiveHudWindow : IDisposable
             float drawerEase = Smooth(0f, 1f, _drawerAnim);
             bool drawerVisible = drawerEase > 0.02f;
             float effPillAlpha = drawerVisible ? Math.Max(alpha * Math.Clamp(_pillAlpha, 0f, 1f), alpha * drawerEase) : alpha * Math.Clamp(_pillAlpha, 0f, 1f);
-            if (effPillAlpha > 0.015f && !drawerVisible && activeSlots.Count >= 2)
+            if (effPillAlpha > 0.015f && !drawerVisible && CountLiveSlots() >= 2 && _barSplitAnim > 0.04f)
             {
                 float pillSpawnT2 = Smooth(0f, 1f, _enterProgress);
                 float pillDespawnT2 = phase == "fadeout" ? Math.Clamp(1f - alpha, 0f, 1f) : 0f;
