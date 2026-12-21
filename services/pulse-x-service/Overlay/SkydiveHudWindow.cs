@@ -1402,7 +1402,7 @@ internal sealed partial class SkydiveHudWindow : IDisposable
         _activeLoopKey = loopKey;
         try
         {
-            HudAudioMixer.SetLoop(loopKey, 0.09f);
+            HudAudioMixer.SetLoop(loopKey, 0.065f);
         }
         catch { }
     }

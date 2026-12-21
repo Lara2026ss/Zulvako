@@ -305,7 +305,7 @@ internal static class AntigravityActivityWatcher
             string p = GetArgString(args, "Path");
             if (IsImagePath(p)) return ("photos", "Viendo imagen...");
             if (IsDocPath(p)) return ("docs", "Leyendo documento...");
-            if (IsCodePath(p)) return ("pencil", "Revisando código...");
+            if (IsCodePath(p)) return ("antigravity", "Leyendo código...");
             return ("vision", "Inspeccionando archivo...");
         }
 
