@@ -13,7 +13,7 @@ import path from "node:path";
 import { validateSafePath } from "../../../host/src/security/guards.mjs";
 import { applyAndCheckFilesImpl, findAndReplaceBatchFilesImpl } from "./batch-ops.mjs";
 
-import { UTF8_BOM, saveUndoSnapshot, resolveCheckedPath, sha256Short, readFileMeta, encodeFileMeta, buildCompactDiff, findClosestRegions } from "./undo-and-meta.mjs";
+import { UTF8_BOM, undoLastEdit, saveUndoSnapshot, resolveCheckedPath, sha256Short, readFileMeta, encodeFileMeta, buildCompactDiff, findClosestRegions } from "./undo-and-meta.mjs";
 
 export function checkFilesSyntax(params = {}) {
   const rawPaths = Array.isArray(params.paths) ? params.paths : (params.path ? [params.path] : []);

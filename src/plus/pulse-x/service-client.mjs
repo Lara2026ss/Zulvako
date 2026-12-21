@@ -354,7 +354,7 @@ export function findVddControlPath() {
 }
 
 export const LAST_UNDERSTAND_SNAPSHOTS = new Map();
-const MAX_UNDERSTAND_SNAPSHOTS = 20;
+export const MAX_UNDERSTAND_SNAPSHOTS = 20;
 
 export function computeUnderstandSemanticDiff(prevSnap, currRes) {
   const prevTitle = String(prevSnap?.windowTitle || "");

@@ -3,6 +3,7 @@ import { redactData } from "../../../host/src/security/index.mjs";
 import { SIMPLE_ACTIONS } from "../simple-actions.mjs";
 import { runCodeMode, runBatchMode, runCodeSearch, runCodeDescribe, runCodeSnippet } from "../code-mode.mjs";
 import { PULSE_X_ACTIONS, PULSE_X_LEGACY_ALIASES } from "../pulse-x-domain.mjs";
+import { buildStructuredError, recordFlightEntry } from "../diagnostics.mjs";
 
 export async function executeKernelTool(kernel, toolName, rawArgs = {}, ctx = {}) {
     // Top-level compact & cloudflare shortcuts: `Search`/`search`, `execute`, and `Plus`

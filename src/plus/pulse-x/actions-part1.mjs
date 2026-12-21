@@ -24,7 +24,7 @@ import {
 } from "../semantic-perception.mjs";
 import { validateSafePath } from "../../../host/src/security/guards.mjs";
 
-import { PULSE_X_PORT, PULSE_X_EXE, pingPulseX, readPulseToken, PULSE_X_URL, getPulseConfigPath, loadPulseConfig, savePulseConfig, applyPulseConfigLive, ensurePulseXService, notifyHudStateBestEffort, callPulseXService, ok, err, runPs, findVddControlPath, computeUnderstandSemanticDiff, LAST_UNDERSTAND_SNAPSHOTS } from "./service-client.mjs";
+import { PULSE_X_PORT, PULSE_X_EXE, pingPulseX, readPulseToken, PULSE_X_URL, getPulseConfigPath, loadPulseConfig, savePulseConfig, applyPulseConfigLive, ensurePulseXService, notifyHudStateBestEffort, callPulseXService, ok, err, runPs, findVddControlPath, computeUnderstandSemanticDiff, LAST_UNDERSTAND_SNAPSHOTS, MAX_UNDERSTAND_SNAPSHOTS } from "./service-client.mjs";
 
 export const PULSE_X_ACTIONS_PART1 = {
   pulse_run: {
