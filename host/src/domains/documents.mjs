@@ -235,7 +235,15 @@ export function createDocumentsDomain() {
       if (args.rows !== undefined) {
         fs.mkdirSync(path.dirname(p), { recursive: true });
         const csvText = args.rows
-          .map((r) => r.map((cell) => `"${String(cell).replace(/"/g, '""')}"`).join(","))
+          .map((r) =>
+            r
+              .map((cell) => {
+                let s = String(cell ?? "");
+                if (/^[=+\-@\t\r]/.test(s)) s = `'${s}`;
+                return `"${s.replace(/"/g, '""')}"`;
+              })
+              .join(",")
+          )
           .join("\n") + "\n";
         fs.writeFileSync(p, csvText, "utf8");
         return { path: p, written_rows: args.rows.length };

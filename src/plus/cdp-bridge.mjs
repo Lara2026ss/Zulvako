@@ -426,11 +426,63 @@ export async function cdpOpen(params = {}, ctx = {}) {
       const nav = await send("Page.navigate", { url });
       await loadPromise;
       lastActiveCdpPort = port;
-      if (target.id) lastActiveTargetId = target.id;
-      return { ok: true, target_id: target.id, url, port, frame_id: nav?.frameId || null };
+      if (target.id) {
+        lastActiveTargetId = target.id;
+        bumpDomGeneration(target.id);
+      }
+      return { ok: true, target_id: target.id, url: redactSensitiveUrlParams(url), port, frame_id: nav?.frameId || null };
     },
     { signal: ctx?.signal }
   );
+}
+
+const SENSITIVE_URL_PARAMS = new Set([
+  "access_token", "refresh_token", "id_token", "token", "code", "api_key", "apikey", "secret", "password", "auth",
+]);
+
+export function redactSensitiveUrlParams(rawUrl) {
+  const s = String(rawUrl || "");
+  if (!s || !s.includes("?")) return s;
+  try {
+    const u = new URL(s);
+    let changed = false;
+    for (const k of [...u.searchParams.keys()]) {
+      if (SENSITIVE_URL_PARAMS.has(k.toLowerCase())) {
+        u.searchParams.set(k, "[REDACTED]");
+        changed = true;
+      }
+    }
+    return changed ? u.toString() : s;
+  } catch {
+    return s;
+  }
+}
+
+const domGenerationByTarget = new Map();
+
+export function bumpDomGeneration(targetId) {
+  const id = String(targetId || "default");
+  const next = (domGenerationByTarget.get(id) || 0) + 1;
+  domGenerationByTarget.set(id, next);
+  return next;
+}
+
+export function validateSnapshotRef(targetId, snapshotRef) {
+  if (!snapshotRef) return { ok: true };
+  const id = String(targetId || "default");
+  const curGen = domGenerationByTarget.get(id) || 0;
+  const m = String(snapshotRef).match(/^dom_(\d+)_/);
+  if (!m) return { ok: true };
+  const refGen = Number(m[1]);
+  if (refGen < curGen) {
+    return {
+      ok: false,
+      error_code: "STALE_SNAPSHOT_REF",
+      error: `Referencia de snapshot obsoleta (${snapshotRef}; generación ${refGen} < actual ${curGen}) tras navegación.`,
+      hint: "Vuelve a llamar browser.dom() para obtener referencias frescas.",
+    };
+  }
+  return { ok: true };
 }
 
 export async function cdpDom(params = {}, ctx = {}) {
@@ -439,6 +491,10 @@ export async function cdpDom(params = {}, ctx = {}) {
   const maxChars = Math.min(Math.max(Number(params.max_chars || 8000), 400), 32_000);
   const selector = params.selector ? String(params.selector) : "";
   const target = await resolveTarget({ host, port, target_id: params.target_id, signal: ctx?.signal });
+  if (params.snapshot_ref) {
+    const chk = validateSnapshotRef(target.id, params.snapshot_ref);
+    if (!chk.ok) return chk;
+  }
 
   const expr = `(() => {
     ${SHADOW_DOM_HELPER}
@@ -466,7 +522,12 @@ export async function cdpDom(params = {}, ctx = {}) {
     target.webSocketDebuggerUrl,
     async ({ send }) => {
       const res = await send("Runtime.evaluate", { expression: expr, returnByValue: true, awaitPromise: false });
-      return { ok: true, target_id: target.id, ...redactData(res?.result?.value || {}) };
+      const val = redactData(res?.result?.value || {});
+      if (val && typeof val === "object" && typeof val.url === "string") {
+        val.url = redactSensitiveUrlParams(val.url);
+      }
+      const gen = domGenerationByTarget.get(String(target.id || "default")) || 0;
+      return { ok: true, target_id: target.id, snapshot_ref: `dom_${gen}_${Date.now().toString(36)}`, ...val };
     },
     { signal: ctx?.signal }
   );

@@ -22,6 +22,29 @@ function resolveBinary(name) {
   return null;
 }
 
+export function assertSafeMediaArgPath(rawPath, label = "mediaPath") {
+  const s = String(rawPath ?? "").trim();
+  if (!s || s.includes("\0")) {
+    throw new Error(`Ruta inválida en ${label}: vacía o con byte nulo.`);
+  }
+  if (s.startsWith("-")) {
+    throw new Error(`[CWE-88] Ruta rechazada en ${label} por iniciar con '-' (posible inyección de flag FFmpeg): '${s}'.`);
+  }
+  return s;
+}
+
+export function checkFfmpegHealth() {
+  const bins = findFfmpegBinaries();
+  const res = { ok: false, ffmpeg: bins.ffmpeg, ffprobe: bins.ffprobe, version: null };
+  if (!bins.ffmpeg) return res;
+  try {
+    const out = spawnSync(bins.ffmpeg, ["-version"], { encoding: "utf8", windowsHide: true, timeout: 4000 });
+    res.ok = out.status === 0;
+    res.version = String(out.stdout || "").split(/\r?\n/)[0]?.trim() || null;
+  } catch {}
+  return res;
+}
+
 export function findFfmpegBinaries() {
   return {
     ffmpeg: process.env.FFMPEG_PATH || resolveBinary("ffmpeg"),
