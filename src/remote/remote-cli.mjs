@@ -311,6 +311,13 @@ async function main() {
     });
   }
 
+  const stripAnsi = (s) => String(s || "").replace(/\x1b\[[0-9;]*m/g, "");
+  const clipText = (s, maxLen) => {
+    const str = String(s || "");
+    if (str.length <= maxLen) return str;
+    return maxLen > 3 ? `${str.slice(0, maxLen - 1)}…` : str.slice(0, maxLen);
+  };
+
   const printBanner = (clearScreen = false) => {
     if (clearScreen && process.stdout.isTTY && !opts.plain) {
       process.stdout.write("\x1b[2J\x1b[H");
@@ -320,31 +327,50 @@ async function main() {
     const liveSessions = gw.sessions.size;
     const effMode = opts.toolMode || process.env.ZALVRYX_REMOTE_TOOL_MODE || process.env.ZALVRYX_TOOL_MODE || "compact";
     const toolCountLabel = effMode === "cloudflare" ? "2 tools" : effMode === "full" ? "9 tools" : "4 tools";
-    const statusPill = gw.paused ? ui.badge("PAUSADO") : ui.badge("ACTIVO");
-    const boxW = 72;
-    const topBar = ui.color ? `╭${"─".repeat(boxW)}╮` : `+${"-".repeat(boxW)}+`;
-    const midBar = ui.color ? `├${"─".repeat(boxW)}┤` : `+${"-".repeat(boxW)}+`;
-    const botBar = ui.color ? `╰${"─".repeat(boxW)}╯` : `+${"-".repeat(boxW)}+`;
-    const vBar = ui.color ? "│" : "|";
+    const cBorder = (t) => (ui.color ? `\x1b[38;5;240m${t}\x1b[0m` : t);
+    const cKey = (k) => (ui.color ? `\x1b[1;38;5;117m${k}\x1b[0m` : `[${k}]`);
+    const cDotOk = (t) => (ui.color ? `\x1b[1;38;5;78m● ${t}\x1b[0m` : `[${t}]`);
+    const cDotWarn = (t) => (ui.color ? `\x1b[1;38;5;214m● ${t}\x1b[0m` : `[${t}]`);
+    const cLabel = (t) => (ui.color ? `\x1b[38;5;245m${t}\x1b[0m` : t);
 
-    console.log(`\n${ui.accent(topBar)}`);
-    console.log(`${ui.accent(vBar)}  ${ui.bold(`ZALVRYX PLUS v${VERSION}`)} ${ui.muted("· Remote MCP Gateway (Gemini App & Multi-Agente)")}`);
-    console.log(`${ui.accent(midBar)}`);
-    console.log(`${ui.accent(vBar)}  ${ui.muted("Estado       :")} ${statusPill}  ${ui.muted("Política:")} ${info.remotePolicy}  ${ui.muted("Modo:")} ${effMode} (${toolCountLabel})`);
-    console.log(`${ui.accent(vBar)}  ${ui.muted("Conexiones   :")} ${ui.bold(String(liveSessions))} sesión(es) en vivo  ${ui.muted("·")}  ${ui.ok(`${realDevices} dispositivo(s) real(es)`)}`);
-    console.log(`${ui.accent(vBar)}  ${ui.muted("Túnel HTTPS  :")} ${tunnelRes.provider} ${ui.badge(gw.tunnelState)}${tunnelRes.fallbackLocal ? " (fallback local)" : ""}`);
-    console.log(`${ui.accent(vBar)}  ${ui.muted("MCP Endpoint :")} ${ui.accent(getMcpUrl())}`);
+    const cols = Number(process.stdout.columns || 84);
+    const innerW = Math.max(66, Math.min(78, cols - 4));
+    const topBar = cBorder(ui.color ? `╭${"─".repeat(innerW)}╮` : `+${"-".repeat(innerW)}+`);
+    const midBar = cBorder(ui.color ? `├${"─".repeat(innerW)}┤` : `+${"-".repeat(innerW)}+`);
+    const botBar = cBorder(ui.color ? `╰${"─".repeat(innerW)}╯` : `+${"-".repeat(innerW)}+`);
+    const vBar = cBorder(ui.color ? "│" : "|");
+
+    const row = (content = "") => {
+      const vis = stripAnsi(content).length;
+      const pad = Math.max(0, innerW - 2 - vis);
+      console.log(`  ${vBar}  ${content}${" ".repeat(pad)}${vBar}`);
+    };
+
+    const statusPill = gw.paused ? cDotWarn("PAUSADO") : cDotOk("ACTIVO");
+    const tunnelPill = gw.tunnelState === "connected" ? cDotOk("ONLINE") : cDotWarn(String(gw.tunnelState || "LOCAL").toUpperCase());
+    const pulsePill = gw.pulseXAlive ? cDotOk("120 FPS") : cDotWarn("OFFLINE");
+    const shortLogPath = clipText(LOG_FILE, innerW - 18);
+    const shortEndpoint = clipText(getMcpUrl(), innerW - 18);
+
+    console.log("");
+    console.log(`  ${topBar}`);
+    row(`${ui.bold(`ZALVRYX PLUS`)} ${ui.accent(`v${VERSION}`)}  ${ui.muted("·  Remote MCP Gateway")}`);
+    console.log(`  ${midBar}`);
+    row(`${cLabel("Estado      ")} ${statusPill}   ${cLabel("Política")} ${info.remotePolicy}   ${cLabel("Modo")} ${effMode} (${toolCountLabel})`);
+    row(`${cLabel("Conexiones  ")} ${ui.bold(String(liveSessions))} sesión(es) en vivo  ${ui.muted("·")}  ${ui.ok(`${realDevices} dispositivo(s) real(es)`)}`);
+    row(`${cLabel("Túnel HTTPS ")} ${tunnelRes.provider}  ${tunnelPill}${tunnelRes.fallbackLocal ? " (local)" : ""}`);
+    row(`${cLabel("Endpoint    ")} ${ui.accent(shortEndpoint)}`);
     if (info.pin) {
-      console.log(`${ui.accent(vBar)}  ${ui.muted("Pairing PIN  :")} ${ui.bold(info.pin)} ${ui.muted(`(expira en ${info.pinExpiresInSec}s)`)}`);
+      row(`${cLabel("Pairing PIN ")} ${ui.bold(info.pin)}  ${ui.muted(`(expira en ${info.pinExpiresInSec}s)`)}`);
     } else {
-      console.log(`${ui.accent(vBar)}  ${ui.muted("Emparejado   :")} ${ui.ok("OAuth 2.1 + DPAPI listo")} ${ui.muted("(pulsa [n] para nuevo PIN)")}`);
+      row(`${cLabel("Seguridad   ")} ${ui.ok("OAuth 2.1 + DPAPI")}  ${ui.muted("·  pulsa N para nuevo PIN")}`);
     }
-    console.log(`${ui.accent(vBar)}  ${ui.muted("Pulse X HUD  :")} ${gw.pulseXAlive ? ui.ok("activo (120 FPS)") : ui.warn("offline")}  ${ui.muted("·  Dashboard:")} ${info.localUiUrl}`);
-    console.log(`${ui.accent(vBar)}  ${ui.muted("Logs Archivo :")} ${ui.muted(LOG_FILE)}`);
-    console.log(`${ui.accent(midBar)}`);
-    console.log(`${ui.accent(vBar)}  ${ui.muted("[p] pausa  [h] HUD on/off  [s] sesiones  [n] PIN  [c] copiar URL")}`);
-    console.log(`${ui.accent(vBar)}  ${ui.muted("[u] /ui    [l] logs.txt    [r] reconectar [d] debug [x] limpiar [q] salir")}`);
-    console.log(`${ui.accent(botBar)}\n`);
+    row(`${cLabel("Pulse X HUD ")} ${pulsePill}   ${cLabel("Dashboard")} ${info.localUiUrl}`);
+    row(`${cLabel("Archivo Log ")} ${ui.muted(shortLogPath)}`);
+    console.log(`  ${midBar}`);
+    row(`${cKey("P")} pausa   ${cKey("H")} HUD   ${cKey("S")} sesiones   ${cKey("N")} PIN   ${cKey("C")} copiar URL`);
+    row(`${cKey("U")} /ui     ${cKey("L")} log   ${cKey("R")} reconectar ${cKey("D")} debug ${cKey("X")} limpiar  ${cKey("Q")} salir`);
+    console.log(`  ${botBar}\n`);
     if (tunnelRes.warning) console.log(`  ${ui.warn("[AVISO]")} ${tunnelRes.warning}`);
     if (!tunnelRes.ok && tunnelRes.installCmd) console.log(`  Instala con : ${tunnelRes.installCmd}`);
   };
