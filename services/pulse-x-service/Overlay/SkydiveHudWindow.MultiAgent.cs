@@ -160,21 +160,29 @@ internal sealed partial class SkydiveHudWindow
             : (string.IsNullOrWhiteSpace(iconKey) ? slot.BaseIcon : ResolveSpriteKey(iconKey));
         slot.Label = normState is "done" ? "Listo" : (normState is "error" ? "Error" : TruncateLabel(label, 28));
 
-        // Real Antigravity update_steps checklist takes strict priority over generic thoughts!
+        // Real Antigravity update_steps checklist takes strict priority when present; otherwise fall back cleanly to past-tense steps!
         if (externalSteps != null && externalSteps.Count > 0)
         {
             slot.Log = new List<HudStepEntry>(externalSteps);
             slot.HasRealSteps = true;
         }
-        else if (!slot.HasRealSteps && !string.IsNullOrWhiteSpace(fullThought) && fullThought != "Listo" && fullThought != "Pulse X")
+        else
         {
-            slot.Thought = fullThought;
-            if (slot.Log.Count == 0 || !string.Equals(slot.Log[^1].Label, fullThought, StringComparison.Ordinal))
+            if (externalSteps == null && normState is "thinking" or "acting" && label.Contains("iniciando", StringComparison.OrdinalIgnoreCase))
             {
-                if (slot.Log.Count > 0 && slot.Log[^1].State == "active")
-                    slot.Log[^1].State = "done";
-                slot.Log.Add(new HudStepEntry { Label = fullThought, State = "active", ElapsedMs = 0 });
-                while (slot.Log.Count > 8) slot.Log.RemoveAt(0);
+                slot.HasRealSteps = false;
+                slot.Log.Clear();
+            }
+            if (!slot.HasRealSteps && !string.IsNullOrWhiteSpace(fullThought) && fullThought != "Listo" && fullThought != "Pulse X")
+            {
+                slot.Thought = fullThought;
+                if (slot.Log.Count == 0 || !string.Equals(slot.Log[^1].Label, fullThought, StringComparison.Ordinal))
+                {
+                    if (slot.Log.Count > 0 && slot.Log[^1].State == "active")
+                        slot.Log[^1].State = "done";
+                    slot.Log.Add(new HudStepEntry { Label = fullThought, State = "active", ElapsedMs = 0 });
+                    while (slot.Log.Count > 8) slot.Log.RemoveAt(0);
+                }
             }
         }
         if (normState is "done" or "error")

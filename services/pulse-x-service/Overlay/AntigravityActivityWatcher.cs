@@ -147,7 +147,8 @@ internal static class AntigravityActivityWatcher
                 || string.Equals(type, "USER_INPUT", StringComparison.OrdinalIgnoreCase))
             {
                 _activeSubagents = 0;
-                Emit(onState, "antigravity", "Antigravity pensando...", idleSec: 25.0);
+                _latestRealSteps = null; // Reset previous checklist cleanly for each new user task
+                Emit(onState, "antigravity", "Antigravity iniciando...", idleSec: 25.0);
                 continue;
             }
 
@@ -187,8 +188,13 @@ internal static class AntigravityActivityWatcher
 
             if (string.Equals(type, "PLANNER_RESPONSE", StringComparison.OrdinalIgnoreCase))
             {
+                // Do not show "Escribiendo respuesta..." or message icon; let HUD despawn cleanly when finished
                 _activeSubagents = 0;
-                Emit(onState, "message", "Escribiendo respuesta...", idleSec: 8.0);
+                if (_isShowing)
+                {
+                    _isShowing = false;
+                    onState?.Invoke("idle", "antigravity", "", 1, _latestRealSteps);
+                }
             }
         }
         MaybeClearIdle(onState);
