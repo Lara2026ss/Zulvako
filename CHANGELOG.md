@@ -2,6 +2,18 @@
 
 All notable changes to **Zulvako** (by **Saniko**) are documented in this file.
 
+## [Unreleased]
+
+### Documentation & Brand Identity
+- **Official Sakura Brand Assets:** Added 3 generated `Z` + sakura petal brand assets in `assets/branding/generated/` (`zulvako-logo-z-dark.png`, `zulvako-logo-z-light.png`, `saniko-zulvako-banner.png`), updated `assets/branding/sakura-theme.json`, and published `docs/BRAND_GUIDELINES.md`.
+- **Comprehensive Documentation Overhaul:** Expanded `README.md`, `ARCHITECTURE.md`, `SECURITY.md`, `CONTRIBUTING.md`, `THIRD_PARTY_NOTICES.md`, `docs/REMOTE_SETUP.md`, and `docs/TOOLS_REFERENCE.md` with verified `v1.1.0` metrics (9 Mega-Domains, 617 audited actions, 25 `ZULVAKO_*` env vars, full CLI flags).
+
+### Fixed
+- **`Guide.doctor` Default Tool Mode:** Aligned `tool_mode_default` in `src/plus/guide-handler.mjs` to report `"cloudflare"` (matching runtime default) instead of `"compact"`, with automated regression test coverage.
+
+### Metadata
+- Added `keywords` and polished repository metadata in `package.json` and GitHub repository settings.
+
 ## [1.1.0] - 2026-12-21
 
 ### Highlights
