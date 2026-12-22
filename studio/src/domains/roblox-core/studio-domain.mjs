@@ -337,10 +337,14 @@ export function registerStudioDomain(kernel) {
       },
       screen_capture: {
         description: "Captura una imagen PNG real del viewport de Roblox Studio y la guarda en disco.",
-        params: { outputPath: "string (opcional .png)", cameraPosition: "[x,y,z]", lookAtPosition: "[x,y,z]" },
+        params: { outputPath: "string (opcional .png)", cameraPosition: "[x,y,z]", lookAtPosition: "[x,y,z]", datamodelType: "Edit | Client | Server (default Edit)" },
         local: async ({ nativeStudio, args, sessionId }) =>
           nativeStudio.captureScreenToDisk({
-            studioId: sessionId, outputPath: args.outputPath, cameraPosition: args.cameraPosition, lookAtPosition: args.lookAtPosition,
+            studioId: sessionId,
+            outputPath: args.outputPath,
+            cameraPosition: args.cameraPosition,
+            lookAtPosition: args.lookAtPosition,
+            datamodelType: args.datamodelType || args.datamodel_type,
           }),
       },
       video_capture: {

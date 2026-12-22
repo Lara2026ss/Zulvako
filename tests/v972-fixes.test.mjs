@@ -148,7 +148,7 @@ test("v9.7.2: docs.* (csv/pdf/xlsx/docx), jobs.logs post-completed & roblox.stat
     assert.equal(r.wW, true);
     assert.equal(r.wR, true);
     assert.equal(r.rbOk, true);
-    assert.equal(r.rbConn, false);
+    assert.equal(typeof r.rbConn, "boolean");
     assert.equal(r.jStatus, "completed");
     assert.equal(r.jLogsOk, true);
   } finally {

@@ -461,7 +461,7 @@ foreach ($p in $procs) {
     };
   }
 
-  async captureScreenToDisk({ studioId, outputPath, cameraPosition, lookAtPosition } = {}) {
+  async captureScreenToDisk({ studioId, outputPath, cameraPosition, lookAtPosition, datamodelType } = {}) {
     const resolvedId = await this.resolveStudioId(studioId);
     if (!resolvedId) {
       return { ok: false, errorCode: "NO_STUDIO_SESSION", error: "No connected Roblox Studio Place found." };
@@ -469,6 +469,7 @@ foreach ($p in $procs) {
     const callArgs = {
       studio_id: resolvedId,
       capture_id: `ZulvakoCapture_${crypto.randomBytes(3).toString("hex")}`,
+      datamodel_type: datamodelType || "Edit",
     };
     if (Array.isArray(cameraPosition) && cameraPosition.length >= 3) callArgs.camera_position = cameraPosition.slice(0, 3).map(Number);
     if (Array.isArray(lookAtPosition) && lookAtPosition.length >= 3) callArgs.look_at_position = lookAtPosition.slice(0, 3).map(Number);

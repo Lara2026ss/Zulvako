@@ -266,21 +266,36 @@ export const VM_PREFIX_PART2 = `
     };
     const roblox = {
       status: async () => {
-        const res = await invoke("zulvako", "RobloxStudio", "Studio.get_studio_status", {});
-        if (res && res.ok) return res;
+        const [sessionsRes, stateRes, bridgeRes] = await Promise.all([
+          invoke("zulvako", "RobloxStudio", "Studio.list_sessions", {}).catch((e) => ({ ok: false, error: e?.message || String(e) })),
+          invoke("zulvako", "RobloxStudio", "Studio.get_studio_state", {}).catch((e) => ({ ok: false, error: e?.message || String(e) })),
+          invoke("zulvako", "RobloxStudio", "Studio.get_bridge_status", {}).catch((e) => ({ ok: false, error: e?.message || String(e) })),
+        ]);
+        const sessions = Array.isArray(sessionsRes?.sessions)
+          ? sessionsRes.sessions
+          : Array.isArray(sessionsRes?.data?.sessions)
+          ? sessionsRes.data.sessions
+          : [];
+        const connected = Boolean((sessionsRes?.ok && sessions.length > 0) || stateRes?.ok || bridgeRes?.connected);
+        const activeSession = sessions.find((s) => s.active) || sessions[0] || null;
         return {
           ok: true,
-          connected: false,
-          running: false,
-          hint: "Roblox Studio no está abierto o el plugin bridge no está conectado.",
-          detail: (res && res.error) || null,
+          connected,
+          running: connected,
+          transport: activeSession?.transport || stateRes?.transport || bridgeRes?.transport || (connected ? "native_studiomcp" : null),
+          activeSessionId: activeSession?.sessionId || activeSession?.studioId || sessionsRes?.activeSessionId || null,
+          placeName: activeSession?.placeName || stateRes?.placeName || null,
+          mode: stateRes?.mode || stateRes?.state || null,
+          sessionsCount: sessions.length,
+          sessions,
+          bridge: bridgeRes?.ok ? bridgeRes : undefined,
         };
       },
-      execute: (code, opts = {}) => invoke("zulvako", "RobloxStudio", "Luau.execute_luau", { code: String(code || ""), ...(opts || {}) }),
-      listInstances: (opts = {}) => invoke("zulvako", "RobloxStudio", "Instances.list_children", opts || {}),
-      getScript: (opts = {}) => invoke("zulvako", "RobloxStudio", "Scripts.read_script", opts || {}),
-      setScript: (opts = {}) => invoke("zulvako", "RobloxStudio", "Scripts.update_script", opts || {}),
-      playtest: (opts = {}) => invoke("zulvako", "RobloxStudio", "Playtest.run_playtest", opts || {}),
+      execute: (code, opts = {}) => invoke("zulvako", "RobloxStudio", "Luau.execute", { code: String(code || ""), ...(opts || {}) }),
+      listInstances: (opts = {}) => invoke("zulvako", "RobloxStudio", "Instances.get_tree", opts || {}),
+      getScript: (opts = {}) => invoke("zulvako", "RobloxStudio", "Scripts.read", opts || {}),
+      setScript: (opts = {}) => invoke("zulvako", "RobloxStudio", "Scripts.write", opts || {}),
+      playtest: (opts = {}) => invoke("zulvako", "RobloxStudio", "Playtest.start_stop_play", opts || {}),
     };
     const audio = {
       sfx: (opts = {}) => invoke("zulvako", "Video", "MusicStudio.generate_sfx", opts || {}),
