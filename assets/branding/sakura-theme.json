@@ -41,5 +41,19 @@
     "standard": "WCAG AA",
     "darkTextOnBg": "15.8:1",
     "lightTextOnBg": "14.2:1"
+  },
+  "assets": {
+    "generated": {
+      "logoDark": "assets/branding/generated/zulvako-logo-z-dark.png",
+      "logoLight": "assets/branding/generated/zulvako-logo-z-light.png",
+      "banner": "assets/branding/generated/saniko-zulvako-banner.png"
+    },
+    "svg": [
+      "assets/branding/saniko-mark.svg",
+      "assets/branding/zulvako-banner-dark.svg",
+      "assets/branding/zulvako-banner-light.svg",
+      "assets/branding/zulvako-logo-dark.svg",
+      "assets/branding/zulvako-logo-light.svg"
+    ]
   }
 }
