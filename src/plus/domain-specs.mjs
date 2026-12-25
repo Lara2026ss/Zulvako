@@ -103,6 +103,7 @@ export const PLUS_DOMAIN_SPECS = [
       "Blender",
       "BlenderStudio",
       "BlenderHD",
+      "BlenderEngine",
       "Animation",
       "Facial",
       "Characters",

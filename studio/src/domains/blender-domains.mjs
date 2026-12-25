@@ -6,10 +6,19 @@ import { registerBlenderCoreDomain } from "./blender/blender-core-domain.mjs";
 import { registerBlenderStudioDomain } from "./blender/blender-studio-domain.mjs";
 import { registerPipelineDomain } from "./blender/pipeline-domain.mjs";
 import { registerBlenderHdDomain } from "./blender/blender-hd-domain.mjs";
+import { registerBlenderEngineDomain } from "./blender/blender-engine-domain.mjs";
 
-export function registerBlenderDomains(kernel) {
+import { registerBlenderNextDomain } from './blender/blender-next-domain.mjs';
+
+function registerLegacy(kernel) {
   registerBlenderCoreDomain(kernel);
   registerBlenderStudioDomain(kernel);
   registerPipelineDomain(kernel);
   registerBlenderHdDomain(kernel);
+  registerBlenderEngineDomain(kernel);
+}
+
+export function registerBlenderDomains(kernel) {
+  if (process.env.ZULVAKO_BLENDER_NEXT === '1') return registerBlenderNextDomain(kernel, registerLegacy);
+  return registerLegacy(kernel);
 }
