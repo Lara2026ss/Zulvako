@@ -3,12 +3,12 @@
 Cópialo en AGY y en GPT/Codex.
 
 ```text
-Vas a mejorar tus propias reglas para trabajar con Blender mediante el MCP Zulvako.
-Repositorio: C:\Users\mauri\OneDrive\Documentos\Saniko\MCP\Zulvako
+Vas a mejorar tus propias reglas para trabajar con Blender mediante el MCP Sakiro.
+Repositorio: <MCP_REPO>
 
 1. Lee AGENTS.md, skills/blender-hd-mastery/SKILL.md y tus reglas globales actuales.
 2. Comprueba en vivo el nombre del servidor MCP y sus acciones. No uses nombres de memoria.
-   Mis reglas de AGY aún dicen Zalvryx_Plus; señala cada nombre que ya no exista.
+   Verifica cualquier referencia legacy que ya no exista.
 3. Propón cambios en un diff, sin aplicarlos:
    - elegir ruta antes de modelar (medible: código; orgánico: malla base con licencia);
    - revisor independiente, máximo 5 defectos y 3 rondas;

@@ -56,4 +56,4 @@ Para una referencia sin piezas, `hd_build` devuelve `REFERENCE_REQUIRES_SPEC` co
 
 Desde la raíz del repositorio ejecuta `node --test tests/blender-reference-quality.test.mjs`. Las pruebas de integración necesitan Blender instalado. Si no se detecta, configura `BLENDER_PATH`.
 
-Para poses suspendidas, pasa xpected_min_z en metros a uditQuality, measureAssembly o hdBuild. La auditoría compara la altura mínima con ese valor y conserva el criterio de suelo por defecto si se omite.
+Para poses suspendidas, pasa `expected_min_z` en metros a `auditQuality`, `measureAssembly` o `hdBuild`. La auditoría compara la altura mínima con ese valor y conserva el criterio de suelo por defecto si se omite.

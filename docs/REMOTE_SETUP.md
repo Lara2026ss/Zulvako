@@ -67,11 +67,11 @@ npm run remote
 ## 5. Pairing with Gemini App (iPhone & Web)
 
 1. Start the gateway with `npm run remote`.
-2. Open the local Sakura dashboard at `http://127.0.0.1:8765/ui` on your Windows PC.
+2. Open the local Sakiro dashboard at `http://127.0.0.1:8765/ui` on your Windows PC.
 3. Copy the public HTTPS `/mcp` URL displayed in the terminal or dashboard.
 4. In **Gemini App**, add a **Custom MCP Server** using that `/mcp` URL. OAuth 2.1 metadata and PKCE `S256` are discovered automatically.
 5. When prompted during the browser `/authorize` step, enter the **6-digit PIN** shown in `http://127.0.0.1:8765/ui` to approve pairing.
-6. Optionally attach the companion skill from [`skills/zulvako-gemini-app/SKILL.md`](../skills/zulvako-gemini-app/SKILL.md) so the model uses Sakiro's 2-tool Code Mode (`cloudflare`) idiomatically.
+6. Optionally attach the companion skill from [`skills/sakiro-gemini-app/SKILL.md`](../skills/sakiro-gemini-app/SKILL.md) so the model uses Sakiro's 2-tool Code Mode (`cloudflare`) idiomatically.
 
 ---
 

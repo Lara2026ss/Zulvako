@@ -17,7 +17,8 @@ import traceback
 from contextlib import redirect_stdout, redirect_stderr
 from mathutils import Vector, Euler
 
-HOST = os.environ.get("BLENDER_MCP_HOST", "127.0.0.1")
+_raw_host = os.environ.get("BLENDER_MCP_HOST", "127.0.0.1").strip()
+HOST = _raw_host if _raw_host in ("127.0.0.1", "localhost", "::1") else "127.0.0.1"
 PORT = int(os.environ.get("BLENDER_MCP_PORT", "9876"))
 IS_BACKGROUND = bpy.app.background
 

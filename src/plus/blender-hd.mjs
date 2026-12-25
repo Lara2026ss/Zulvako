@@ -804,7 +804,7 @@ center = (mins + maxs) * 0.5
 radius = max(0.35, (maxs - mins).length * 0.5)
 srig.setup_world(bpy.context.scene)
 srig.setup_three_point_lighting(target=center, radius=radius, preset='studio')
-srig.setup_eevee_lightweight(res_x=512, res_y=512)
+srig.setup_eevee_lightweight(bpy.context.scene, width=512, height=512)
 comp = srig.render_side_by_side_comparison(ref_objs, recon_objs, PAYLOAD['comp_path'], width=1024, height=512)
 for ro in ref_objs:
     ro.hide_render = True

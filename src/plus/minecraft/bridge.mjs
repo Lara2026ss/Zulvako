@@ -20,21 +20,21 @@ const sleep = (ms) => new Promise((r) => { const t = setTimeout(r, ms); t.unref?
 export function createMinecraftBridge({ plusKernel, execCtx }) {
   const invoke = async (_kind, method, _sub, payload = {}) => {
     const p = payload && typeof payload === "object" ? payload : {};
-    if (method === "findHotbar") return (await plusKernel.execute("Workspace", { action: "pulse_see", args: { what: "find_hotbar", ...p } }, execCtx))?.data;
-    if (method === "scanRegions") return (await plusKernel.execute("Workspace", { action: "pulse_see", args: { what: "scan_regions", ...p } }, execCtx))?.data;
-    if (method === "captureScreen") return (await plusKernel.execute("Workspace", { action: "pulse_see", args: { what: "capture", ...p } }, execCtx))?.data;
-    if (method === "captureDiff") return (await plusKernel.execute("Workspace", { action: "pulse_see", args: { what: "capture_diff", ...p } }, execCtx))?.data;
-    if (method === "ocr") return (await plusKernel.execute("Workspace", { action: "pulse_see", args: { what: "ocr", compact: true, include_text: true, ...p } }, execCtx))?.data;
-    if (method === "watch") return (await plusKernel.execute("Workspace", { action: "pulse_see", args: { what: "burst", ...p } }, execCtx))?.data;
-    if (method === "windows") return (await plusKernel.execute("Workspace", { action: "pulse_see", args: { what: "windows", ...p } }, execCtx))?.data;
+    if (method === "findHotbar") return (await plusKernel.execute("Workspace", { action: "pulse_see", args: { ...p, what: "find_hotbar" } }, execCtx))?.data;
+    if (method === "scanRegions") return (await plusKernel.execute("Workspace", { action: "pulse_see", args: { ...p, what: "scan_regions" } }, execCtx))?.data;
+    if (method === "captureScreen") return (await plusKernel.execute("Workspace", { action: "pulse_see", args: { ...p, what: "capture" } }, execCtx))?.data;
+    if (method === "captureDiff") return (await plusKernel.execute("Workspace", { action: "pulse_see", args: { ...p, what: "capture_diff" } }, execCtx))?.data;
+    if (method === "ocr") return (await plusKernel.execute("Workspace", { action: "pulse_see", args: { ...p, what: "ocr", compact: true, include_text: true } }, execCtx))?.data;
+    if (method === "watch") return (await plusKernel.execute("Workspace", { action: "pulse_see", args: { ...p, what: "burst" } }, execCtx))?.data;
+    if (method === "windows") return (await plusKernel.execute("Workspace", { action: "pulse_see", args: { ...p, what: "windows" } }, execCtx))?.data;
     if (method === "live") {
       const op = String(p.op || "status").toLowerCase();
-      return (await plusKernel.execute("Workspace", { action: "pulse_see", args: { what: `live_${op}`, ...p } }, execCtx))?.data;
+      return (await plusKernel.execute("Workspace", { action: "pulse_see", args: { ...p, what: `live_${op}` } }, execCtx))?.data;
     }
-    if (method === "mouse") return (await plusKernel.execute("Workspace", { action: "pulse_act", args: { do: p.op || "click", ...p } }, execCtx))?.data;
-    if (method === "keys") return (await plusKernel.execute("Workspace", { action: "pulse_act", args: { do: p.op || "key_hold", ...p } }, execCtx))?.data;
-    if (method === "sendKeys") return (await plusKernel.execute("Workspace", { action: "pulse_act", args: { do: "hotkey", ...p } }, execCtx))?.data;
-    if (method === "typeInstant") return (await plusKernel.execute("Workspace", { action: "pulse_act", args: { do: "type_instant", ...p } }, execCtx))?.data;
+    if (method === "mouse") return (await plusKernel.execute("Workspace", { action: "pulse_act", args: { ...p, do: p.op || "click" } }, execCtx))?.data;
+    if (method === "keys") return (await plusKernel.execute("Workspace", { action: "pulse_act", args: { ...p, do: p.op || "key_hold" } }, execCtx))?.data;
+    if (method === "sendKeys") return (await plusKernel.execute("Workspace", { action: "pulse_act", args: { ...p, do: "hotkey" } }, execCtx))?.data;
+    if (method === "typeInstant") return (await plusKernel.execute("Workspace", { action: "pulse_act", args: { ...p, do: "type_instant" } }, execCtx))?.data;
     if (_kind === "shortcut" && method === "pulse") {
       return (await plusKernel.execute("Workspace", { action: "pulse_run", args: p }, execCtx))?.data;
     }
