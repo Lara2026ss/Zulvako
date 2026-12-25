@@ -1,12 +1,16 @@
 #!/usr/bin/env node
 /**
- * ZULVAKO v9.9.2 — SKILL CATALOG VALIDATOR
- * Validates repository skills (skills/* /SKILL.md) and optionally checks global Antigravity skills read-only.
- * Rules:
- * - Valid YAML frontmatter with `name` (^[a-z0-9-]+$, <= 64 chars) and `description` (<= 900 chars)
+ * SAKIRO v2.0.0 - SKILL CATALOG VALIDATOR (ratchet-style)
+ * Validates repository skills (skills/<name>/SKILL.md) and optionally checks global Antigravity skills read-only.
+ * Rules for repo skills:
+ * - Valid YAML frontmatter with `name` (^[a-z0-9][a-z0-9-]*$, <= 64 chars, matches folder name)
+ * - `description` present and <= 900 chars
  * - Body <= 300 lines, non-empty, no duplicate names
- * - No em/en dashes (U+2014 / U+2013) in repo SKILL.md files
- * - No local user paths (C:\Users\... / C:/Users/...) in repo SKILL.md files
+ * - No em/en dashes (U+2014 / U+2013)
+ * - No local user paths (C:\Users\... / C:/Users/...)
+ * - No UTF-8 mojibake sequences
+ * - No legacy `Zalvryx` brand string
+ * - No duplicate legacy `host/skills/` directory
  */
 import fs from "node:fs";
 import os from "node:os";
@@ -19,6 +23,9 @@ const GLOBAL_SKILLS_DIR = path.join(os.homedir(), ".gemini", "config", "skills")
 
 const NAME_RE = /^[a-z0-9][a-z0-9-]*$/;
 const USER_PATH_RE = /C:[\\/]+Users[\\/]+/i;
+const LONG_DASH_RE = /[\u2014\u2013]/;
+const MOJIBAKE_RE = /\ufffd|Ã¡|Ã©|Ã­|Ã³|Ãº|Ã±|â€”|â€“|ï¿½/;
+const LEGACY_BRAND_RE = /\bzalvryx\b/i;
 
 function parseFrontmatter(content) {
   const m = content.match(/^---\r?\n([\s\S]*?)\r?\n---\r?\n?([\s\S]*)$/);
@@ -90,6 +97,9 @@ function validateRepoSkills(skills) {
     if (!name || name.length > 64 || !NAME_RE.test(name)) {
       issues.push({ scope: sk.scope, dir: sk.dir, code: "invalid_name", value: name });
     }
+    if (name && name !== sk.dir) {
+      issues.push({ scope: sk.scope, dir: sk.dir, code: "name_dir_mismatch", name, dir_name: sk.dir });
+    }
     if (names.has(name)) {
       issues.push({ scope: sk.scope, dir: sk.dir, code: "duplicate_name", value: name });
     }
@@ -100,14 +110,51 @@ function validateRepoSkills(skills) {
     if (sk.lines > 300) {
       issues.push({ scope: sk.scope, dir: sk.dir, code: "exceeds_max_lines", lines: sk.lines });
     }
-    if (/[\u2014\u2013]/.test(sk.content)) {
+    if (LONG_DASH_RE.test(sk.content)) {
       issues.push({ scope: sk.scope, dir: sk.dir, code: "contains_long_dash" });
     }
     if (USER_PATH_RE.test(sk.content)) {
       issues.push({ scope: sk.scope, dir: sk.dir, code: "contains_local_user_path" });
     }
+    const mojibakeMatch = sk.content.match(MOJIBAKE_RE);
+    if (mojibakeMatch) {
+      issues.push({ scope: sk.scope, dir: sk.dir, code: "contains_mojibake", sample: mojibakeMatch[0] });
+    }
+    if (LEGACY_BRAND_RE.test(sk.content)) {
+      issues.push({ scope: sk.scope, dir: sk.dir, code: "contains_legacy_zalvryx" });
+    }
   }
   return issues;
+}
+
+function validateGlobalReadOnly(globalDir) {
+  const globalSkills = scanSkillsDir(globalDir, "global");
+  const globalIssues = [];
+  const seen = new Set();
+  for (const sk of globalSkills) {
+    const nm = String(sk.frontmatter?.data?.name || "").trim();
+    if (!sk.frontmatter || !nm) {
+      globalIssues.push({ dir: sk.dir, code: "missing_frontmatter_or_name" });
+    } else {
+      if (nm !== sk.dir) {
+        globalIssues.push({ dir: sk.dir, code: "name_dir_mismatch", name: nm, dir_name: sk.dir });
+      }
+      if (seen.has(nm)) {
+        globalIssues.push({ dir: sk.dir, code: "duplicate_global_name", value: nm });
+      }
+      seen.add(nm);
+    }
+    const mojibakeMatch = sk.content.match(MOJIBAKE_RE);
+    if (mojibakeMatch) {
+      globalIssues.push({ dir: sk.dir, code: "contains_mojibake", sample: mojibakeMatch[0] });
+    }
+  }
+  return {
+    count: globalSkills.length,
+    total_chars: globalSkills.reduce((a, s) => a + s.chars, 0),
+    meta_chars: globalSkills.reduce((a, s) => a + s.metaChars, 0),
+    issues: globalIssues,
+  };
 }
 
 function main() {
@@ -128,21 +175,7 @@ function main() {
 
   let globalSummary = null;
   if (checkGlobal && fs.existsSync(GLOBAL_SKILLS_DIR)) {
-    const globalSkills = scanSkillsDir(GLOBAL_SKILLS_DIR, "global");
-    const globalIssues = [];
-    const seen = new Set();
-    for (const sk of globalSkills) {
-      const nm = String(sk.frontmatter?.data?.name || "").trim();
-      if (!sk.frontmatter || !nm) globalIssues.push({ dir: sk.dir, code: "missing_frontmatter_or_name" });
-      if (seen.has(nm)) globalIssues.push({ dir: sk.dir, code: "duplicate_global_name", value: nm });
-      seen.add(nm);
-    }
-    globalSummary = {
-      count: globalSkills.length,
-      total_chars: globalSkills.reduce((a, s) => a + s.chars, 0),
-      meta_chars: globalSkills.reduce((a, s) => a + s.metaChars, 0),
-      issues: globalIssues,
-    };
+    globalSummary = validateGlobalReadOnly(GLOBAL_SKILLS_DIR);
   }
 
   const report = {
@@ -170,6 +203,9 @@ function main() {
     console.log(`[validate-skills] repo=${report.repo.count} skills (${report.repo.total_lines} lines, ${report.repo.meta_chars} meta chars), issues=${report.issues_count}`);
     if (globalSummary) {
       console.log(`[validate-skills] global=${globalSummary.count} skills (${globalSummary.meta_chars} meta chars), issues=${globalSummary.issues.length}`);
+      for (const gi of globalSummary.issues) {
+        console.log(`  [global] ${JSON.stringify(gi)}`);
+      }
     }
     for (const iss of issues) {
       console.error(`  - ${JSON.stringify(iss)}`);
