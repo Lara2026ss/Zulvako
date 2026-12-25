@@ -27,7 +27,15 @@ import { validateSafePath } from "../../../host/src/security/guards.mjs";
 const execFileAsync = promisify(execFile);
 const __dirname = path.dirname(fileURLToPath(import.meta.url));
 const PLUS_ROOT = path.resolve(__dirname, "..", "..", "..");
-export const PULSE_X_EXE = path.join(
+export const SHUNX_EXE = path.join(
+  PLUS_ROOT,
+  "services",
+  "shunx-service",
+  "bin",
+  "publish",
+  "SakiroShunX.exe"
+);
+const LEGACY_PULSE_X_EXE = path.join(
   PLUS_ROOT,
   "services",
   "pulse-x-service",
@@ -35,20 +43,48 @@ export const PULSE_X_EXE = path.join(
   "publish",
   "ZulvakoPulseX.exe"
 );
-export const PULSE_X_PORT = Number(process.env.ZULVAKO_PULSE_X_PORT || process.env.ZULVAKO_BG_SERVICE_PORT || 44767);
+export function resolveServiceExe() {
+  return fs.existsSync(SHUNX_EXE) ? SHUNX_EXE : LEGACY_PULSE_X_EXE;
+}
+export const PULSE_X_EXE = resolveServiceExe();
+export const PULSE_X_PORT = Number(
+  process.env.SAKIRO_SHUNX_PORT ||
+  process.env.ZULVAKO_PULSE_X_PORT ||
+  process.env.ZULVAKO_BG_SERVICE_PORT ||
+  44767
+);
+export const SHUNX_PORT = PULSE_X_PORT;
 export const PULSE_X_URL = `http://127.0.0.1:${PULSE_X_PORT}`;
+export const SHUNX_URL = PULSE_X_URL;
 
-function getTokenPath() {
+function getTokenPaths() {
   const localApp = process.env.LOCALAPPDATA || path.join(os.homedir(), "AppData", "Local");
-  return path.join(localApp, "ZulvakoHost", "security", `pulsex_${PULSE_X_PORT}.token`);
+  return [
+    path.join(localApp, "SakiroHost", "security", `shunx_${PULSE_X_PORT}.token`),
+    path.join(localApp, "ZulvakoHost", "security", `pulsex_${PULSE_X_PORT}.token`),
+  ];
+}
+
+function buildAuthHeaders(token, extra = {}) {
+  return {
+    ...extra,
+    "X-ShunX-Token": token,
+    "X-Pulse-Token": token,
+  };
+}
+
+function getLegacyPulseConfigPath() {
+  const localApp = process.env.LOCALAPPDATA || path.join(os.homedir(), "AppData", "Local");
+  return path.join(localApp, "ZulvakoHost", "pulse-config.json");
 }
 
 export function getPulseConfigPath() {
-  if (process.env.ZULVAKO_PULSE_CONFIG_PATH && process.env.ZULVAKO_PULSE_CONFIG_PATH.trim()) {
-    return path.resolve(process.env.ZULVAKO_PULSE_CONFIG_PATH.trim());
+  const envPath = process.env.SAKIRO_SHUNX_CONFIG_PATH || process.env.ZULVAKO_PULSE_CONFIG_PATH;
+  if (envPath && envPath.trim()) {
+    return path.resolve(envPath.trim());
   }
   const localApp = process.env.LOCALAPPDATA || path.join(os.homedir(), "AppData", "Local");
-  return path.join(localApp, "ZulvakoHost", "pulse-config.json");
+  return path.join(localApp, "SakiroHost", "shunx-config.json");
 }
 
 export function loadPulseConfig() {
@@ -60,14 +96,15 @@ export function loadPulseConfig() {
     hud_hotkey: "Ctrl+Alt+Shift+P",
     updated_at: null,
   };
-  const hudEnv = String(process.env.ZULVAKO_PULSE_HUD || "").trim().toLowerCase();
+  const hudEnv = String(process.env.SAKIRO_SHUNX_HUD || process.env.ZULVAKO_PULSE_HUD || "").trim().toLowerCase();
   if (hudEnv === "off" || hudEnv === "0" || hudEnv === "false") defaults.hud_enabled = false;
   if (String(process.env.ZULVAKO_PULSE_HUD_MUTE || "").trim() === "1") defaults.hud_sound_enabled = false;
 
   const p = getPulseConfigPath();
+  const readPath = fs.existsSync(p) ? p : getLegacyPulseConfigPath();
   try {
-    if (fs.existsSync(p)) {
-      const raw = JSON.parse(fs.readFileSync(p, "utf8"));
+    if (fs.existsSync(readPath)) {
+      const raw = JSON.parse(fs.readFileSync(readPath, "utf8"));
       return {
         pulse_x_enabled: typeof raw.pulse_x_enabled === "boolean" ? raw.pulse_x_enabled : defaults.pulse_x_enabled,
         hud_enabled: typeof raw.hud_enabled === "boolean" ? raw.hud_enabled : defaults.hud_enabled,
@@ -136,7 +173,7 @@ export async function applyPulseConfigLive(patch = {}, { stopDaemonWhenDisabled 
     if (alive) {
       await fetch(`${PULSE_X_URL}/shutdown`, {
         method: "POST",
-        headers: { "X-Pulse-Token": readPulseToken() },
+        headers: buildAuthHeaders(readPulseToken()),
       }).catch(() => {});
     }
     return { ok: true, daemon_running: false, config: saved };
@@ -149,7 +186,7 @@ export async function applyPulseConfigLive(patch = {}, { stopDaemonWhenDisabled 
     const token = readPulseToken();
     await fetch(`${PULSE_X_URL}/config`, {
       method: "POST",
-      headers: { "Content-Type": "application/json", "X-Pulse-Token": token },
+      headers: buildAuthHeaders(token, { "Content-Type": "application/json" }),
       body: JSON.stringify({
         pulse_x_enabled: saved.pulse_x_enabled,
         hud_enabled: saved.hud_enabled,
@@ -165,8 +202,13 @@ export async function applyPulseConfigLive(patch = {}, { stopDaemonWhenDisabled 
 
 export function readPulseToken() {
   try {
-    const p = getTokenPath();
-    return fs.existsSync(p) ? fs.readFileSync(p, "utf8").trim() : "";
+    for (const p of getTokenPaths()) {
+      if (fs.existsSync(p)) {
+        const val = fs.readFileSync(p, "utf8").trim();
+        if (val) return val;
+      }
+    }
+    return "";
   } catch {
     return "";
   }
@@ -200,7 +242,7 @@ export async function pingPulseX(timeoutMs = 450) {
   try {
     const res = await fetch(`${PULSE_X_URL}/health`, {
       method: "GET",
-      headers: { "X-Pulse-Token": token },
+      headers: buildAuthHeaders(token),
       signal: ctrl.signal,
     });
     if (!res.ok) return null;
@@ -216,11 +258,12 @@ export async function ensurePulseXService() {
   const alive = await pingPulseX(400);
   if (alive) return alive;
 
-  if (!fs.existsSync(PULSE_X_EXE)) {
-    throw new Error(`ZulvakoPulseX no encontrado en ${PULSE_X_EXE}`);
+  const exePath = resolveServiceExe();
+  if (!fs.existsSync(exePath)) {
+    throw new Error(`SakiroShunX/ZulvakoPulseX no encontrado en ${SHUNX_EXE} ni en ${LEGACY_PULSE_X_EXE}`);
   }
 
-  const child = spawn(PULSE_X_EXE, ["--port", String(PULSE_X_PORT), "--parent-pid", String(process.pid)], {
+  const child = spawn(exePath, ["--port", String(PULSE_X_PORT), "--parent-pid", String(process.pid)], {
     detached: true,
     stdio: "ignore",
     windowsHide: true,
@@ -232,11 +275,33 @@ export async function ensurePulseXService() {
     const st = await pingPulseX(400);
     if (st) return st;
   }
-  throw new Error("Timeout iniciando ZulvakoPulseX en 127.0.0.1:" + PULSE_X_PORT);
+  throw new Error("Timeout iniciando ShunX/Pulse X en 127.0.0.1:" + PULSE_X_PORT);
 }
 
-export async function notifyHudStateBestEffort(state, label, { isRemote = false, source = "", agentId = "", hwnd = 0, ttlMs = 15000, icon = "", agents = 1, pillHidden = null, stayStandby = null, standbyMs = null, ensureRunning = false, steps = null, thoughts = null } = {}) {
-  const hudEnv = String(process.env.ZULVAKO_PULSE_HUD || "auto").trim().toLowerCase();
+export async function notifyHudStateBestEffort(
+  state,
+  label,
+  {
+    isRemote = false,
+    source = "",
+    sourceClient = "",
+    agentId = "",
+    role = "",
+    parentSessionId = "",
+    burstHint = null,
+    hwnd = 0,
+    ttlMs = 15000,
+    icon = "",
+    agents = 1,
+    pillHidden = null,
+    stayStandby = null,
+    standbyMs = null,
+    ensureRunning = false,
+    steps = null,
+    thoughts = null,
+  } = {}
+) {
+  const hudEnv = String(process.env.SAKIRO_SHUNX_HUD || process.env.ZULVAKO_PULSE_HUD || "auto").trim().toLowerCase();
   if (hudEnv === "off" || hudEnv === "0" || hudEnv === "false") return;
   const cfg = loadPulseConfig();
   if (!cfg.pulse_x_enabled || !cfg.hud_enabled) return;
@@ -252,19 +317,21 @@ export async function notifyHudStateBestEffort(state, label, { isRemote = false,
     const timer = setTimeout(() => ctrl.abort(), 600);
     timer.unref?.();
     const effSource = source || (isRemote ? "gemini_app" : "antigravity");
+    const effSourceClient = sourceClient || effSource;
     try {
       await fetch(`${PULSE_X_URL}/hud/state`, {
         method: "POST",
-        headers: {
-          "Content-Type": "application/json",
-          "X-Pulse-Token": token,
-        },
+        headers: buildAuthHeaders(token, { "Content-Type": "application/json" }),
         body: JSON.stringify({
           state,
           label,
           is_remote: Boolean(isRemote),
           source: effSource,
+          source_client: effSourceClient,
           ...(agentId ? { agent_id: String(agentId) } : {}),
+          ...(role ? { role: String(role) } : {}),
+          ...(parentSessionId ? { parent_session_id: String(parentSessionId) } : {}),
+          ...(burstHint != null ? { burst_hint: burstHint } : {}),
           hwnd: Number(hwnd) || 0,
           ttl_ms: ttlMs,
           icon: String(icon || ""),
@@ -300,10 +367,7 @@ export async function callPulseXService(endpoint, payload = {}, timeoutMs = 20_0
     try {
       return await fetch(`${PULSE_X_URL}${endpoint}`, {
         method: "POST",
-        headers: {
-          "Content-Type": "application/json",
-          "X-Pulse-Token": token,
-        },
+        headers: buildAuthHeaders(token, { "Content-Type": "application/json" }),
         body: JSON.stringify(payload),
         signal: ctrl.signal,
       });

@@ -29,17 +29,20 @@ import { PULSE_X_PORT, PULSE_X_EXE, pingPulseX, readPulseToken, PULSE_X_URL, get
 export const PULSE_X_ACTIONS_PART1 = {
   pulse_run: {
     description:
-      "Motor Pulse X (Skydive + Barra Dinámica): ejecuta ráfagas en 1 llamada MCP con 'steps' ([{op, label?, ...}]) con task_label, hud (true por defecto), short-circuit, snapshot_diff, screenshot_on_fail y live_summary; o JS async 'code'.",
+      "Motor ShunX (75 FPS) / Pulse X (Skydive + Barra Dinámica): ejecuta ráfagas en 1 llamada MCP con 'steps' ([{op, label?, ...}]) con task_label, hud (true por defecto), short-circuit, snapshot_diff, screenshot_on_fail y live_summary; o JS async 'code'.",
     handler: async (params = {}, ctx = {}) => runPulseXScript(callPulseXService, params, ctx),
   },
 
   pulse_see: {
     description:
-      "Percepción ultrarrápida Pulse X (<45ms): what='windows' | 'snapshot' (árbol compacto @N + diff) | 'text' | 'ocr' (líneas livianas {text,cx,cy,x,y,width,height} en coords de pantalla; include_words/include_text/compact opcionales) | 'capture' (incluye scale_x/scale_y/source_width/source_height) | 'cursor' | 'find_target' | 'all'. Default: 'snapshot' si pasas window_title/hwnd, o 'windows' si no.",
+      "Percepción ultrarrápida ShunX (75 FPS) / Pulse X (<45ms): what='windows' | 'snapshot' (árbol compacto @N + diff, soporta interactive_only) | 'text' | 'ocr' (líneas livianas {text,cx,cy,x,y,width,height} en coords de pantalla; include_words/include_text/compact opcionales) | 'capture' (incluye scale_x/scale_y/source_width/source_height) | 'cursor' | 'find_target' | 'all'. Default: 'snapshot' si pasas window_title/hwnd, o 'windows' si no.",
     handler: async (params = {}, ctx = {}) => {
       const hasTarget = params.hwnd != null || Boolean(params.window_title) || Boolean(params.window);
       const what = String(params.what || params.mode || (hasTarget ? "snapshot" : "windows")).toLowerCase();
       const snapParams = { compact: params.compact !== false, ...params };
+      if (params.interactive_only !== undefined) {
+        snapParams.interactive_only = Boolean(params.interactive_only);
+      }
       const capParams = ctx?.isRemote
         ? { format: "jpeg", max_width: 1280, quality: 75, ...params }
         : params;

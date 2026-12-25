@@ -144,7 +144,7 @@ export function createDesktopSdk(callPulseX) {
 export async function runPulseXScript(callPulseX, params = {}, ctx = {}) {
   // Support native C# Burst Pipeline when `steps` is provided
   if (Array.isArray(params.steps) && params.steps.length > 0 && !params.code && !params.script) {
-    const hudEnv = String(process.env.ZULVAKO_PULSE_HUD || "auto").trim().toLowerCase();
+    const hudEnv = String(process.env.SAKIRO_SHUNX_HUD || process.env.ZULVAKO_PULSE_HUD || "auto").trim().toLowerCase();
     const hudEnabled = params.hud !== undefined ? Boolean(params.hud) : hudEnv !== "off";
     const total = params.steps.length;
     if (typeof ctx?.onProgress === "function") {

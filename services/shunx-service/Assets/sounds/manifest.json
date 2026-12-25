@@ -1,0 +1,81 @@
+{
+  "schema": "zulvako-sfx-manifest/1",
+  "license": "CC0-1.0 (original procedural synthesis, no external copyrighted assets)",
+  "sample_rate_hz": 22050,
+  "channels": 1,
+  "bit_depth": 16,
+  "target_peak_dbfs": -16,
+  "updated_at": "2026-12-20T12:05:47.004Z",
+  "events": {
+    "spawn": "spawn.wav",
+    "morph_in": [
+      "morph_1.wav",
+      "morph_2.wav",
+      "morph_3.wav",
+      "morph_4.wav"
+    ],
+    "morph_out": "sfx_detransform.wav",
+    "detransform": "sfx_detransform.wav",
+    "despawn": "sfx_despawn.wav",
+    "click": "sfx_click.wav",
+    "done": "done.wav"
+  },
+  "generated": [
+    {
+      "file": "spawn.wav",
+      "bytes": 11510,
+      "dur_ms": 260,
+      "peak_db": -16.1,
+      "rms_db": -27.6
+    },
+    {
+      "file": "sfx_despawn.wav",
+      "bytes": 10628,
+      "dur_ms": 240,
+      "peak_db": -16.1,
+      "rms_db": -25.1
+    },
+    {
+      "file": "sfx_detransform.wav",
+      "bytes": 15920,
+      "dur_ms": 360,
+      "peak_db": -16.1,
+      "rms_db": -26.7
+    },
+    {
+      "file": "sfx_click.wav",
+      "bytes": 3792,
+      "dur_ms": 85,
+      "peak_db": -16.1,
+      "rms_db": -28.1
+    },
+    {
+      "file": "morph_1.wav",
+      "bytes": 8864,
+      "dur_ms": 200,
+      "peak_db": -16.1,
+      "rms_db": -27.2
+    },
+    {
+      "file": "morph_2.wav",
+      "bytes": 8864,
+      "dur_ms": 200,
+      "peak_db": -16.1,
+      "rms_db": -27.2
+    },
+    {
+      "file": "morph_3.wav",
+      "bytes": 8864,
+      "dur_ms": 200,
+      "peak_db": -16.1,
+      "rms_db": -27.2
+    },
+    {
+      "file": "morph_4.wav",
+      "bytes": 8864,
+      "dur_ms": 200,
+      "peak_db": -16.1,
+      "rms_db": -27.2
+    }
+  ]
+}

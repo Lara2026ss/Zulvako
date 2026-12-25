@@ -25,13 +25,13 @@ import {
 } from "../semantic-perception.mjs";
 import { validateSafePath } from "../../../host/src/security/guards.mjs";
 
-import { PULSE_X_PORT, PULSE_X_EXE, pingPulseX, readPulseToken, PULSE_X_URL, getPulseConfigPath, loadPulseConfig, savePulseConfig, applyPulseConfigLive, ensurePulseXService, notifyHudStateBestEffort, callPulseXService, ok, err, runPs, findVddControlPath, computeUnderstandSemanticDiff, LAST_UNDERSTAND_SNAPSHOTS, MAX_UNDERSTAND_SNAPSHOTS } from "./service-client.mjs";
+import { SHUNX_EXE, PULSE_X_PORT, PULSE_X_EXE, pingPulseX, readPulseToken, PULSE_X_URL, getPulseConfigPath, loadPulseConfig, savePulseConfig, applyPulseConfigLive, ensurePulseXService, notifyHudStateBestEffort, callPulseXService, ok, err, runPs, findVddControlPath, computeUnderstandSemanticDiff, LAST_UNDERSTAND_SNAPSHOTS, MAX_UNDERSTAND_SNAPSHOTS } from "./service-client.mjs";
 
 export const PULSE_X_ACTIONS_PART2 = {
 
   pulse_act: {
     description:
-      "Acción puntual Pulse X en segundo plano o físico (ui/game): do='click'|'double_click'|'right_click'|'middle_click'|'click_text'|'find_target'|'cursor_position'|'mouse_move'|'mouse_move_relative'|'camera_rotate'|'mouse_down'|'mouse_up'|'mouse_drag'|'mouse_hold'|'mouse_wheel'|'key_hold'|'hold_cancel'|'hold_status'|'fill'|'type'|'type_instant'|'paste_prompt'|'hotkey'|'send_keys'|'scroll'|'wait'|'find'|'attach'|'focus'|'launch'|'close'.",
+      "Acción puntual ShunX (75 FPS) / Pulse X en segundo plano o físico (ui/game): do='click'|'double_click'|'right_click'|'middle_click'|'click_text'|'find_target'|'cursor_position'|'mouse_move'|'mouse_move_relative'|'camera_rotate'|'mouse_down'|'mouse_up'|'mouse_drag'|'mouse_hold'|'mouse_wheel'|'key_hold'|'hold_cancel'|'hold_status'|'fill'|'type'|'type_instant'|'paste_prompt'|'hotkey'|'send_keys'|'scroll'|'wait'|'find'|'attach'|'focus'|'launch'|'close'.",
     handler: async (params = {}, ctx = {}) => {
       const act = String(params.do || params.act || "click").toLowerCase();
 
@@ -182,7 +182,7 @@ export const PULSE_X_ACTIONS_PART2 = {
 
   pulse_record: {
     description:
-      "Grabador de acciones Pulse X (`op`: 'start' | 'stop' | 'status'): captura clics (target UIA + fallback_xy) y teclas (con redacción automática de campos IsPassword) y compila una ráfaga lista para `pulse_run` / `snippets.save`.",
+      "Grabador de acciones ShunX (75 FPS) / Pulse X (`op`: 'start' | 'stop' | 'status'): captura clics (target UIA + fallback_xy) y teclas (con redacción automática de campos IsPassword) y compila una ráfaga lista para `pulse_run` / `snippets.save`.",
     handler: async (params = {}) => {
       const op = String(params.op || params.mode || "status").trim().toLowerCase();
       if (op === "start") {
@@ -202,7 +202,7 @@ export const PULSE_X_ACTIONS_PART2 = {
 
   pulse_service: {
     description:
-      "Gestiona el daemon Pulse X, su configuración/toggle de HUD 3D y Virtual Display (VDD): mode='status' | 'hud_config' | 'toggle' | 'on' | 'off' | 'displays' | 'launch_vdd' | 'stop'.",
+      "Gestiona el daemon ShunX (75 FPS) / Pulse X, su configuración/toggle de HUD 3D y Virtual Display (VDD): mode='status' | 'hud_config' | 'toggle' | 'on' | 'off' | 'displays' | 'launch_vdd' | 'stop'.",
     handler: async (params = {}) => {
       const mode = String(params.mode || "status").toLowerCase();
       if (mode === "hud_config" || mode === "config" || mode === "toggle" || mode === "on" || mode === "off") {
@@ -226,7 +226,10 @@ export const PULSE_X_ACTIONS_PART2 = {
         if (!alive) return ok("pulse_service", { stopped: true, was_running: false, config: loadPulseConfig() });
         await fetch(`${PULSE_X_URL}/shutdown`, {
           method: "POST",
-          headers: { "X-Pulse-Token": readPulseToken() },
+          headers: {
+            "X-ShunX-Token": readPulseToken(),
+            "X-Pulse-Token": readPulseToken(),
+          },
         }).catch(() => {});
         return ok("pulse_service", { stopped: true, was_running: true, config: loadPulseConfig() });
       }
@@ -258,7 +261,8 @@ export const PULSE_X_ACTIONS_PART2 = {
       return ok("pulse_service", {
         engine: "pulse-x",
         service_running: Boolean(st),
-        service_exe_exists: fs.existsSync(PULSE_X_EXE),
+        shunx_exe_exists: fs.existsSync(SHUNX_EXE),
+        service_exe_exists: fs.existsSync(SHUNX_EXE) || fs.existsSync(PULSE_X_EXE),
         config: loadPulseConfig(),
         service: st,
         vdd_virtual_display: { installed: Boolean(vddExe), vdd_control_exe: vddExe },

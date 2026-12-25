@@ -1,0 +1,172 @@
+{
+  "version": "9.9.3",
+  "count": 16,
+  "hero_resolution": 256,
+  "strip_frames": 12,
+  "strip_tile": 144,
+  "hero_bytes": 664880,
+  "strip_bytes": 2656096,
+  "total_bytes": 3320976,
+  "icons": [
+    {
+      "name": "gemini_star",
+      "hero_resolution": 256,
+      "hero_bytes": 46770,
+      "bytes": 46770,
+      "strip_file": "gemini_star_strip.png",
+      "strip_frames": 12,
+      "strip_tile": 144,
+      "strip_bytes": 177730
+    },
+    {
+      "name": "antigravity",
+      "hero_resolution": 256,
+      "hero_bytes": 51025,
+      "bytes": 51025,
+      "strip_file": "antigravity_strip.png",
+      "strip_frames": 12,
+      "strip_tile": 144,
+      "strip_bytes": 208211
+    },
+    {
+      "name": "terminal",
+      "hero_resolution": 256,
+      "hero_bytes": 36754,
+      "bytes": 36754,
+      "strip_file": "terminal_strip.png",
+      "strip_frames": 12,
+      "strip_tile": 144,
+      "strip_bytes": 147207
+    },
+    {
+      "name": "code",
+      "hero_resolution": 256,
+      "hero_bytes": 33716,
+      "bytes": 33716,
+      "strip_file": "code_strip.png",
+      "strip_frames": 12,
+      "strip_tile": 144,
+      "strip_bytes": 138669
+    },
+    {
+      "name": "browser",
+      "hero_resolution": 256,
+      "hero_bytes": 48338,
+      "bytes": 48338,
+      "strip_file": "browser_strip.png",
+      "strip_frames": 12,
+      "strip_tile": 144,
+      "strip_bytes": 190056
+    },
+    {
+      "name": "files",
+      "hero_resolution": 256,
+      "hero_bytes": 37970,
+      "bytes": 37970,
+      "strip_file": "files_strip.png",
+      "strip_frames": 12,
+      "strip_tile": 144,
+      "strip_bytes": 146827
+    },
+    {
+      "name": "video",
+      "hero_resolution": 256,
+      "hero_bytes": 40794,
+      "bytes": 40794,
+      "strip_file": "video_strip.png",
+      "strip_frames": 12,
+      "strip_tile": 144,
+      "strip_bytes": 158892
+    },
+    {
+      "name": "blender_3d",
+      "hero_resolution": 256,
+      "hero_bytes": 56017,
+      "bytes": 56017,
+      "strip_file": "blender_3d_strip.png",
+      "strip_frames": 12,
+      "strip_tile": 144,
+      "strip_bytes": 230267
+    },
+    {
+      "name": "vision_camera",
+      "hero_resolution": 256,
+      "hero_bytes": 37616,
+      "bytes": 37616,
+      "strip_file": "vision_camera_strip.png",
+      "strip_frames": 12,
+      "strip_tile": 144,
+      "strip_bytes": 150025
+    },
+    {
+      "name": "search",
+      "hero_resolution": 256,
+      "hero_bytes": 39963,
+      "bytes": 39963,
+      "strip_file": "search_strip.png",
+      "strip_frames": 12,
+      "strip_tile": 144,
+      "strip_bytes": 157926
+    },
+    {
+      "name": "security_shield",
+      "hero_resolution": 256,
+      "hero_bytes": 34858,
+      "bytes": 34858,
+      "strip_file": "security_shield_strip.png",
+      "strip_frames": 12,
+      "strip_tile": 144,
+      "strip_bytes": 140635
+    },
+    {
+      "name": "audio_music",
+      "hero_resolution": 256,
+      "hero_bytes": 37211,
+      "bytes": 37211,
+      "strip_file": "audio_music_strip.png",
+      "strip_frames": 12,
+      "strip_tile": 144,
+      "strip_bytes": 151834
+    },
+    {
+      "name": "docs",
+      "hero_resolution": 256,
+      "hero_bytes": 40624,
+      "bytes": 40624,
+      "strip_file": "docs_strip.png",
+      "strip_frames": 12,
+      "strip_tile": 144,
+      "strip_bytes": 157293
+    },
+    {
+      "name": "roblox",
+      "hero_resolution": 256,
+      "hero_bytes": 37047,
+      "bytes": 37047,
+      "strip_file": "roblox_strip.png",
+      "strip_frames": 12,
+      "strip_tile": 144,
+      "strip_bytes": 148961
+    },
+    {
+      "name": "settings",
+      "hero_resolution": 256,
+      "hero_bytes": 47036,
+      "bytes": 47036,
+      "strip_file": "settings_strip.png",
+      "strip_frames": 12,
+      "strip_tile": 144,
+      "strip_bytes": 197898
+    },
+    {
+      "name": "system",
+      "hero_resolution": 256,
+      "hero_bytes": 39141,
+      "bytes": 39141,
+      "strip_file": "system_strip.png",
+      "strip_frames": 12,
+      "strip_tile": 144,
+      "strip_bytes": 153665
+    }
+  ]
+}
