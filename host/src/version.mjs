@@ -1,4 +1,4 @@
-/** Official version & identity constants for Zulvako (dynamically synced with package.json). */
+/** Official version & identity constants for Sakiro by Saniko (dynamically synced with package.json). */
 
 import fs from "node:fs";
 import path from "node:path";
@@ -16,12 +16,12 @@ function readPackageVersion() {
   } catch {
     // fallback below
   }
-  return "10.0.2";
+  return "2.0.0";
 }
 
 export const VERSION = readPackageVersion();
-export const PRODUCT_NAME = "Zulvako";
+export const PRODUCT_NAME = "Sakiro";
 export const PRODUCT_VERSION = `v${VERSION}`;
 export const PRODUCT_LABEL = `${PRODUCT_NAME} ${VERSION}`;
-export const SERVER_IDENTIFIER = "zulvako";
-export const RESOURCE_SCHEME = "zulvako://";
+export const SERVER_IDENTIFIER = "sakiro";
+export const RESOURCE_SCHEME = "sakiro://";

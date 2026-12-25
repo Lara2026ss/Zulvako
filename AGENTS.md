@@ -1,4 +1,4 @@
-# Reglas de modelado 3D (Blender vía Zulvako)
+# Reglas de modelado 3D (Blender vía Sakiro)
 
 Antes de cualquier tarea 3D lee `skills/blender-hd-mastery/SKILL.md`.
 

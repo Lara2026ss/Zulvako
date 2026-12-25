@@ -1,10 +1,10 @@
-# Zulvako Tools, CLI & Environment Reference
+# Sakiro Tools, CLI & Environment Reference
 
-This reference is grounded directly in Zulvako `v1.1.0` (`bin/zulvako.mjs`, `src/plus/domain-specs.mjs`, and `scripts/audit-actions.mjs`).
+This reference is grounded directly in **Sakiro** (by Saniko) `v2.0.0` (`bin/sakiro.mjs`, `src/plus/domain-specs.mjs`, and `scripts/audit-actions.mjs`). The legacy `bin/zulvako.mjs` entrypoint remains as a thin deprecation forwarder to `bin/sakiro.mjs`.
 
 ---
 
-## 1. Tool Modes (`ZULVAKO_TOOL_MODE`)
+## 1. Tool Modes (`SAKIRO_TOOL_MODE` / legacy `ZULVAKO_TOOL_MODE`)
 
 | Mode | Exposed MCP Tools | Token Footprint | When to Use |
 |---|---|---|---|
@@ -18,7 +18,7 @@ This reference is grounded directly in Zulvako `v1.1.0` (`bin/zulvako.mjs`, `src
 
 Verified via `node scripts/audit-actions.mjs --json` (`0` issues, `100%` `.d.ts` parity):
 
-1. **Workspace (59 actions):** Pulse X (.NET 10) UIA + `Windows.Media.Ocr` semantic perception (`desktop.understand`, `desktop.see`, `desktop.hud`, `desktop.pastePrompt`), `pulse(steps)`, file read/write/patch/search, Office/PDF/CSV processing.
+1. **Workspace (59 actions):** ShunX (`SakiroShunX.exe`, 75 FPS .NET 10) UIA + `Windows.Media.Ocr` semantic perception (`desktop.understand`, `desktop.see`, `desktop.hud`, `desktop.pastePrompt`), `pulse(steps)`, file read/write/patch/search, Office/PDF/CSV processing.
 2. **Terminal (28 actions):** Pre-warmed persistent PowerShell session (~25–80 ms, UTF-8), cold shell option, shell-less `sh.exec(bin, args)`, and `JobManager` async jobs with 200-line ring buffer and Windows process-tree teardown.
 3. **System (27 actions):** Hardware/OS telemetry (CPU, RAM, disks, processes, services), clipboard, environment inspection, DPAPI vault, and active security policy queries.
 4. **Web (21 actions):** Chrome/Edge DevTools Protocol (`browser.*` / `cdp_*`) in isolated profiles with `STALE_SNAPSHOT_REF` protection, SSRF-guarded HTTP fetch, and network diagnostics.
@@ -37,7 +37,7 @@ Inside `execute({ code, timeout_ms, max_calls, max_output_chars, compact, sessio
 | Namespace / Helper | Role |
 |---|---|
 | `workspace`, `files`, `docs` | Filesystem read/write/patch/glob/grep and Office/PDF/CSV document tools |
-| `desktop`, `pulse` | Pulse X (.NET 10) UIA+OCR perception, HUD notifications, and batched UI steps |
+| `desktop`, `pulse` | ShunX (`SakiroShunX.exe`, 75 FPS .NET 10) UIA+OCR perception, HUD notifications, and batched UI steps |
 | `sh`, `jobs` | Pre-warmed PowerShell (`sh`), shell-less `sh.exec`, and async `JobManager` |
 | `browser`, `web` | Isolated Chrome/Edge CDP automation and SSRF-protected HTTP fetch |
 | `blender`, `video`, `audio`, `roblox` | Studio pipelines for Blender 5.x, Remotion/FFmpeg/yt-dlp, audio DSP, and Roblox Studio |
@@ -47,25 +47,27 @@ Inside `execute({ code, timeout_ms, max_calls, max_output_chars, compact, sessio
 
 ---
 
-## 4. CLI Subcommands (`bin/zulvako.mjs`)
+## 4. CLI Subcommands (`bin/sakiro.mjs`)
 
 | Command | Flags & Usage |
 |---|---|
-| `zulvako help` | Show CLI usage (`--help`, `-h`) |
-| `zulvako init` | `--clients antigravity,claude,cursor,windsurf,vscode --mode cloudflare --profile personal [--dry-run]` |
-| `zulvako remote` | `[--check-only] [--local-only] [--tunnel auto\|tailscale\|cloudflared\|ngrok\|none] [--port <N\|auto>] [--public-url <url>] [--policy readonly\|balanced\|full] [--tool-mode cloudflare\|compact\|full] [--tray] [--new-pin] [--json]` |
-| `zulvako status` | `[--json]` — Inspect active server, remote gateway, and Pulse X state |
-| `zulvako doctor` | `[--fix]` — Run runtime, bridge, and configuration diagnostics |
-| `zulvako pulse` | `<on\|off\|toggle\|hud on\|off\|toggle\|sound on\|off\|start\|stop\|restart\|status>` |
-| `zulvako bench` | Execute Code Mode & payload benchmarks |
-| `zulvako audit` | Run programmatic action & contract audit |
-| `zulvako release-manifest` | Generate deterministic release verification manifest |
+| `sakiro help` | Show CLI usage (`--help`, `-h`) |
+| `sakiro init` | `--clients antigravity,claude,cursor,windsurf,vscode --mode cloudflare --profile personal [--dry-run]` |
+| `sakiro remote` | `[--check-only] [--local-only] [--tunnel auto\|tailscale\|cloudflared\|ngrok\|none] [--port <N\|auto>] [--public-url <url>] [--policy readonly\|balanced\|full] [--tool-mode cloudflare\|compact\|full] [--tray] [--new-pin] [--no-interactive] [--plain] [--json]` |
+| `sakiro status` | `[--json]` — Inspect active server, remote gateway, and ShunX state |
+| `sakiro doctor` | `[--fix]` — Run runtime, bridge, and configuration diagnostics |
+| `sakiro logs` | `[--lines <N>\|-n <N>] [--json]` — Tail rotating `%LOCALAPPDATA%\SakiroHost\logs\remote.log` |
+| `sakiro pin` | `[--json]` — Helper for emitting or viewing the 6-digit OAuth pairing PIN |
+| `sakiro hud` / `shunx` / `pulse` | `<on\|off\|toggle\|hud on\|off\|toggle\|sound on\|off\|start\|stop\|restart\|status>` |
+| `sakiro bench` | Execute Code Mode & payload benchmarks |
+| `sakiro audit` | Run programmatic action & contract audit |
+| `sakiro release-manifest` | Generate deterministic release verification manifest |
 
 ---
 
 ## 5. Environment Variables
 
-All 25 `ZULVAKO_*` environment variables recognized across `bin/`, `src/`, and `host/`:
+`SAKIRO_*` is the primary prefix; legacy `ZULVAKO_*` variables are accepted as backward-compatible fallbacks across `bin/`, `src/`, and `host/`:
 
 | Variable | Category | Purpose |
 |---|---|---|

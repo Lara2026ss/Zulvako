@@ -1,74 +1,83 @@
-# Saniko & Zulvako — Brand Guidelines
+# Sakiro & ShunX — Brand Guidelines
 
 **Organization:** Saniko  
-**Flagship MCP Server:** Zulvako  
-**Design Direction:** Japanese Minimalist Technical (**Sakura / Sumi / Washi**)
+**Platform / MCP Server:** Sakiro (v2.0.0)  
+**Desktop HUD Companion:** ShunX (`SakiroShunX.exe`, 75 FPS compact HUD)  
+**Design Direction:** Minimalist Corporate Technical — **Obsidian / Pure White / Sky Accent**
 
 ---
 
 ## 1. Visual Philosophy
 
-Saniko's visual identity pairs the precision of modern developer-tool engineering with Japanese graphic restraint: crisp architectural geometry, generous negative space, and a disciplined **Sakura** color system anchored on dark **Sumi** ink and light **Washi** paper.
+Sakiro's visual identity reflects calm, engineered precision: a clean, symmetric geometric mark, generous negative space, crisp structural borders, and a disciplined high-contrast palette anchored on deep **Obsidian** (`#0B0D12`), **Pure White** (`#F8FAFC`), and a restrained **Sky Blue** technical accent (`#38BDF8`).
 
-### Strict Do's & Don'ts
+### Zero-Metro Corporate Identity
 
-- **DO:** Combine the geometric letter **`Z`** (Zulvako) with subtle, minimal sakura petals (`3–4` clean petals max).
-- **DO:** Maintain high WCAG AAA text contrast (`15.8:1` in Dark Sumi, `14.2:1` in Light Washi).
-- **DO:** Use crisp `1px` structural borders, monospace technical typography for metrics/code, and calm motion respecting `prefers-reduced-motion`.
-- **DON'T:** Never use cosmic, space, galaxy, starfield, sci-fi HUD clutter, or generic cyberpunk neon gradients.
-- **DON'T:** Never distort logo aspect ratios, add drop-shadow halos behind icons, or place low-contrast sakura pink text directly on white backgrounds without darkening to `#E06D88` / `#B92D53`.
-
----
-
-## 2. Official Color Tokens (`assets/branding/sakura-theme.json`)
-
-### Dark Sumi Theme (Default)
-
-| Token | Hex | Usage |
-|---|---|---|
-| `bgPrimary` | `#16131A` | Primary Sumi canvas background |
-| `bgSurface` | `#201B26` | Cards, panels, code blocks |
-| `bgElevated` | `#2A2333` | Modals, elevated controls, hover surfaces |
-| `border` | `#3B3147` | Subtle `1px` architectural dividers |
-| `sakuraPrimary` | `#F7A8B8` | Primary brand accent & active highlights |
-| `sakuraHover` | `#F48FB1` | Interactive hover accent |
-| `petalSoft` | `#FFD1DC` | Soft petal tint & subtle badges |
-| `accentTsubaki` | `#D8436A` | High-emphasis CTA & Tsubaki crimson accent |
-| `textPrimary` | `#FDF6F8` | Primary copy (**15.8:1** contrast on `#16131A`) |
-| `textSecondary` | `#CBBBC2` | Secondary captions & technical metadata |
-| `success` / `warning` / `danger` | `#7EE0B8` / `#F7C873` / `#F06277` | Semantic status indicators |
-
-### Light Washi Theme
-
-| Token | Hex | Usage |
-|---|---|---|
-| `bgPrimary` | `#FFF7F9` | Primary Washi paper canvas |
-| `bgSurface` | `#FFEBF0` | Soft tinted cards & surfaces |
-| `bgElevated` | `#FFFFFF` | Crisp elevated cards & inputs |
-| `border` | `#F3D1DA` | Subtle sakura hairline dividers |
-| `sakuraPrimary` | `#E06D88` | Accessible brand accent on light backgrounds |
-| `sakuraHover` | `#D8436A` | Interactive hover state |
-| `petalSoft` | `#FFD1DC` | Soft decorative tint |
-| `accentTsubaki` | `#B92D53` | High-contrast crimson CTA |
-| `textPrimary` | `#231920` | Sumi ink primary text (**14.2:1** contrast on `#FFF7F9`) |
-| `textSecondary` | `#614C56` | Secondary labels & descriptions |
-| `success` / `warning` / `danger` | `#1F7A5A` / `#9A6700` / `#B92D53` | Semantic status indicators |
+- **DO:** Use the interwoven geometric loop emblem in pure white on `#0B0D12` (dark) or obsidian `#0B0D12` on `#F8FAFC` (light).
+- **DO:** Favor sharp, balanced spacing, `1px` structural borders, subtle surface elevation, and monospace typography for telemetry, ports, tokens, and versions.
+- **DO:** Keep motion crisp and purposeful inside the ShunX 75 FPS compact HUD, respecting `prefers-reduced-motion` on web surfaces.
+- **DON'T:** Never use Windows Metro/tile block layouts, neon cyberpunk glows, heavy drop shadows, space/galaxy backgrounds, or decorative clutter.
+- **DON'T:** Never distort the emblem's 1:1 aspect ratio, invert the stroke geometry arbitrarily, or add busy gradients behind status icons.
 
 ---
 
-## 3. Official Generated Brand Assets
+## 2. Official Color Palette
 
-All three official PNG assets are stored in `assets/branding/generated/` (and mirrored as PNG + WebP + `favicon.png` in `saniko-web`):
+### Dark Obsidian Theme (Default)
 
-| Asset | Dimensions | Purpose |
+| Token | Hex | Usage |
 |---|---|---|
-| `assets/branding/generated/zulvako-logo-z-dark.png` | `1024×1024` (1:1) | Primary dark-mode app icon, GitHub avatar, favicon source (Sumi `#16131A` + Sakura/Tsubaki geometric `Z` + 3 petals) |
-| `assets/branding/generated/zulvako-logo-z-light.png` | `1024×1024` (1:1) | Light-mode / print emblem (Washi `#FFF7F9` + Sumi ink `Z` inside a modern *hanko*-inspired frame + 3 petals) |
-| `assets/branding/generated/saniko-zulvako-banner.png` | `1344×756` (16:9) | GitHub README hero, OpenGraph social preview, and Saniko web hero backdrop (Sumi `#16131A` + subtle grid + left-aligned `Z` with negative space for typography) |
+| `bgPrimary` | `#0B0D12` | Primary obsidian canvas background |
+| `bgSurface` | `#12161F` | Cards, panels, control surfaces |
+| `bgElevated` | `#1A202C` | Inputs, secondary buttons, hover states |
+| `border` | `#242C3D` | Crisp `1px` structural dividers |
+| `accent` | `#38BDF8` | Primary Sakiro accent, active focus, primary actions |
+| `accentHover` | `#0EA5E9` | Interactive hover state |
+| `textPrimary` | `#F8FAFC` | Primary copy & headings |
+| `textSecondary` | `#94A3B8` | Metadata, labels, captions |
+| `success` | `#10B981` | Active / connected / healthy states |
+| `warning` | `#F59E0B` | Pending / degraded states |
+| `danger` | `#EF4444` | Paused / revoked / kill-switch states |
 
-Complementary vector SVGs (`saniko-mark.svg`, `zulvako-logo-dark.svg`, `zulvako-logo-light.svg`, `zulvako-banner-dark.svg`, `zulvako-banner-light.svg`) remain available in `assets/branding/` for lightweight inline UI rendering.
+### Light Paper Theme
+
+| Token | Hex | Usage |
+|---|---|---|
+| `bgPrimary` | `#F8FAFC` | Primary pure white canvas |
+| `bgSurface` | `#FFFFFF` | Cards and elevated containers |
+| `border` | `#E2E8F0` | Subtle hairline dividers |
+| `textPrimary` | `#0B0D12` | Obsidian primary text |
+| `textSecondary` | `#475569` | Secondary captions & labels |
+| `accent` | `#0284C7` | Accessible sky blue accent on light surfaces |
+
+---
+
+## 3. Official Brand Assets
+
+All raster and icon assets are stored under `assets/branding/`, with the Windows application icon mirrored for the ShunX desktop service:
+
+| Asset | Dimensions / Format | Purpose |
+|---|---|---|
+| `assets/branding/sakiro-logo-dark.png` | `512×512` PNG | Primary dark-mode emblem (`#F8FAFC` mark on `#0B0D12`) |
+| `assets/branding/sakiro-logo-light.png` | `512×512` PNG | Light-mode & print emblem (`#0B0D12` mark on `#F8FAFC`) |
+| `assets/branding/sakiro-icon-128.png` | `128×128` PNG | App badges, dashboard headers, and documentation cards |
+| `assets/branding/sakiro-icon-32.png` | `32×32` PNG | Favicons and compact UI marks |
+| `assets/branding/sakiro.ico` | Multi-size ICO (`16`, `32`, `48`, `64`, `128`, `256`) | Master Windows executable & shortcut icon |
+| `services/shunx-service/Assets/sakiro.ico` | Multi-size ICO (`16`, `32`, `48`, `64`, `128`, `256`) | Embedded `<ApplicationIcon>` and tray icon for `SakiroShunX.exe` |
 
 ### Minimum Sizing & Clearspace
 
-- **Clearspace:** Maintain at least `20%` of the mark's width as unobstructed padding on all sides.
-- **Minimum digital size:** `24×24 px` for favicons and `32×32 px` for navbar icons (the geometric `Z` silhouette remains legible down to `16×16 px`).
+- **Clearspace:** Keep at least `20%` of the emblem width clear on all four sides.
+- **Minimum digital size:** `16×16 px` for tray/taskbar icons, `32×32 px` for navbar/dashboard headers.
+
+---
+
+## 4. Product Naming & UI Copy
+
+- **Sakiro:** Main MCP platform and remote control plane (`Sakiro Remote v2.0.0`).
+- **Saniko:** Organization / publisher name.
+- **ShunX:** Lightweight native HUD companion (`SakiroShunX.exe`, target `75 FPS` compact overlay).
+- **Tray Status Strings:**
+  - Active: `Sakiro Remote: ACTIVO`
+  - Paused: `Sakiro Remote: PAUSADO`
+  - HUD Menu: `ShunX HUD`

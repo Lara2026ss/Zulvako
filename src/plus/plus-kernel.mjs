@@ -1,9 +1,9 @@
 import { collectActionsForSpec, buildToolsList } from "./kernel/tool-schemas.mjs";
 import { executeKernelTool } from "./kernel/executor.mjs";
 /**
- * ZULVAKO — UNIFIED KERNEL
- * Compact 4-tool mode by default (ZULVAKO_TOOL_MODE=compact: Search, Code, Terminal, Plus),
- * with opt-in `cloudflare` (2 tools, >90% smaller tools/list) and `full` (9 Mega-Domains + user plugins).
+ * SAKIRO (by Saniko) — UNIFIED KERNEL
+ * Cloudflare Code Mode 2-tool default (SAKIRO_TOOL_MODE || ZULVAKO_TOOL_MODE = "cloudflare"),
+ * with opt-in `compact` (4 tools: Search, Code, Terminal, Plus) and `full` (9 Mega-Domains + user plugins).
  */
 
 import fs from "node:fs";
@@ -35,15 +35,15 @@ const __plusDir = path.dirname(fileURLToPath(import.meta.url));
 const PKG_VERSION = (() => {
   try {
     const pkg = JSON.parse(fs.readFileSync(path.resolve(__plusDir, "..", "..", "package.json"), "utf8"));
-    return String(pkg.version || "9.5.0");
+    return String(pkg.version || "2.0.0");
   } catch {
-    return "9.5.0";
+    return "2.0.0";
   }
 })();
 
 export const PLUS_VERSION = PKG_VERSION;
-export const PLUS_PRODUCT_NAME = "Zulvako";
-export const PLUS_SERVER_ID = "zulvako";
+export const PLUS_PRODUCT_NAME = "Sakiro";
+export const PLUS_SERVER_ID = "sakiro";
 export { CLOUDFLARE_TOOL_NAMES, COMPACT_TOOL_NAMES };
 
 export class PlusKernel {

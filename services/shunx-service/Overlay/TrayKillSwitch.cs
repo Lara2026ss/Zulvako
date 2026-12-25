@@ -3,6 +3,7 @@ using System.Diagnostics;
 using System.Drawing;
 using System.Drawing.Drawing2D;
 using System.Drawing.Imaging;
+using System.IO;
 using System.Net.Http;
 using System.Runtime.InteropServices;
 using System.Text;
@@ -91,7 +92,7 @@ internal static class TrayKillSwitch
             _marshalControl = new SWF.Control();
             _ = _marshalControl.Handle;
 
-            _activeIcon = CreateCircleIcon(Color.FromArgb(247, 168, 184));
+            _activeIcon = LoadBrandIconOrFallback(Color.FromArgb(56, 189, 248));
             _pausedIcon = CreateCircleIcon(Color.FromArgb(239, 68, 68));
 
             var menu = new SWF.ContextMenuStrip();
@@ -121,7 +122,7 @@ internal static class TrayKillSwitch
             menu.Items.Add(new SWF.ToolStripSeparator());
             menu.Items.Add(hideItem);
 
-            _notifyIcon = new SWF.NotifyIcon { Icon = _activeIcon, Text = "Sakiro ShunX: ACTIVO", ContextMenuStrip = menu, Visible = false };
+            _notifyIcon = new SWF.NotifyIcon { Icon = _activeIcon, Text = "Sakiro Remote: ACTIVO", ContextMenuStrip = menu, Visible = false };
             Ready.Set();
             SWF.Application.Run();
         }
@@ -136,7 +137,7 @@ internal static class TrayKillSwitch
         lock (Sync) { enabled = _enabled; paused = _paused; }
         _notifyIcon.Visible = enabled;
         _notifyIcon.Icon = paused ? _pausedIcon : _activeIcon;
-        _notifyIcon.Text = paused ? "Sakiro ShunX: PAUSADO" : "Sakiro ShunX: ACTIVO";
+        _notifyIcon.Text = paused ? "Sakiro Remote: PAUSADO" : "Sakiro Remote: ACTIVO";
         if (_toggleItem != null) _toggleItem.Text = paused ? "Reanudar Acceso Remoto" : "Pausar Acceso Remoto";
 
         var cfg = PulseConfigManager.Load();
@@ -219,6 +220,34 @@ internal static class TrayKillSwitch
         catch { }
     }
 
+    private static Icon LoadBrandIconOrFallback(Color fallbackFill)
+    {
+        try
+        {
+            string baseDir = AppContext.BaseDirectory;
+            string[] candidates =
+            {
+                Path.Combine(baseDir, "sakiro.ico"),
+                Path.Combine(baseDir, "Assets", "sakiro.ico"),
+            };
+            foreach (string path in candidates)
+            {
+                if (File.Exists(path))
+                {
+                    using var raw = new Icon(path, 32, 32);
+                    return (Icon)raw.Clone();
+                }
+            }
+            if (!string.IsNullOrEmpty(Environment.ProcessPath) && File.Exists(Environment.ProcessPath))
+            {
+                using var extracted = Icon.ExtractAssociatedIcon(Environment.ProcessPath);
+                if (extracted != null) return (Icon)extracted.Clone();
+            }
+        }
+        catch { }
+        return CreateCircleIcon(fallbackFill);
+    }
+
     private static Icon CreateCircleIcon(Color fill)
     {
         using var bmp = new Bitmap(16, 16, PixelFormat.Format32bppArgb);
@@ -226,7 +255,7 @@ internal static class TrayKillSwitch
         {
             g.Clear(Color.Transparent);
             g.SmoothingMode = SmoothingMode.AntiAlias;
-            using var bg = new SolidBrush(Color.FromArgb(15, 23, 42));
+            using var bg = new SolidBrush(Color.FromArgb(11, 13, 18));
             g.FillEllipse(bg, 1, 1, 14, 14);
             using var dot = new SolidBrush(fill);
             g.FillEllipse(dot, 3, 3, 10, 10);

@@ -35,7 +35,7 @@ export function mergeMcpConfig(
     serverPath = path.join(ROOT_DIR, "server.mjs"),
     profile = "personal",
     mode = "cloudflare",
-    serverName = "Zulvako_Plus",
+    serverName = "Sakiro",
   } = {}
 ) {
   const base = existingObj && typeof existingObj === "object" && !Array.isArray(existingObj) ? { ...existingObj } : {};
@@ -48,9 +48,9 @@ export function mergeMcpConfig(
     command: "node",
     args: [serverPath],
     env: {
-      ZULVAKO_TOOL_MODE: mode,
-      ZULVAKO_SECURITY_PROFILE: profile,
-      ZULVAKO_PULSE_HUD: "auto",
+      SAKIRO_TOOL_MODE: mode,
+      SAKIRO_SECURITY_PROFILE: profile,
+      SAKIRO_PULSE_HUD: "auto",
     },
   };
 
@@ -157,20 +157,23 @@ export function runStatus({ clientPaths = null } = {}) {
     if (exists) {
       try {
         const parsed = JSON.parse(fs.readFileSync(cfgPath, "utf8"));
-        configured = Boolean(parsed?.mcpServers?.Zulvako_Plus);
+        configured = Boolean(parsed?.mcpServers?.Sakiro || parsed?.mcpServers?.Zulvako_Plus);
       } catch {}
     }
     clients[name] = { path: cfgPath, exists, configured };
   }
 
-  const pulseExe = path.join(ROOT_DIR, "services", "pulse-x-service", "bin", "publish", "ZulvakoPulseX.exe");
+  const shunxExe = path.join(ROOT_DIR, "services", "shunx-service", "bin", "publish", "SakiroShunX.exe");
+  const legacyPulseExe = path.join(ROOT_DIR, "services", "pulse-x-service", "bin", "publish", "ZulvakoPulseX.exe");
+  const resolvedExe = fs.existsSync(shunxExe) ? shunxExe : legacyPulseExe;
   const motionModules = path.join(ROOT_DIR, "studio", "scripts", "motionweb", "node_modules");
 
   return {
     ok: true,
     root_dir: ROOT_DIR,
     clients,
-    pulse_x_exe: { path: pulseExe, exists: fs.existsSync(pulseExe) },
+    shunx_exe: { path: resolvedExe, exists: fs.existsSync(resolvedExe) },
+    pulse_x_exe: { path: resolvedExe, exists: fs.existsSync(resolvedExe) },
     motionweb_deps: { path: motionModules, installed: fs.existsSync(motionModules) },
     tunnels: {
       tailscale: isBinaryAvailable("tailscale"),
@@ -216,12 +219,12 @@ export async function runCli(argv = process.argv.slice(2)) {
   const opts = parseCliArgs(argv);
   if (opts.help) {
     console.log(`
-Zulvako CLI
+Sakiro CLI (by Saniko)
 
 Uso:
-  zulvako init [--clients antigravity,claude,cursor,windsurf] [--profile personal|strict] [--mode cloudflare|compact|full] [--dry-run] [--json]
-  zulvako status [--json]
-  zulvako release-manifest [--publish-dir <dir>] [--out <dir>] [--json]
+  sakiro init [--clients antigravity,claude,cursor,windsurf] [--profile personal|strict] [--mode cloudflare|compact|full] [--dry-run] [--json]
+  sakiro status [--json]
+  sakiro release-manifest [--publish-dir <dir>] [--out <dir>] [--json]
 `);
     return { ok: true };
   }
@@ -252,7 +255,7 @@ if (process.argv[1] && path.resolve(process.argv[1]) === path.resolve(fileURLToP
       if (!res?.ok) process.exit(1);
     })
     .catch((err) => {
-      console.error(`[zulvako] Fatal: ${err?.message || err}`);
+      console.error(`[sakiro] Fatal: ${err?.message || err}`);
       process.exit(1);
     });
 }

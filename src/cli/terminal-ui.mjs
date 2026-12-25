@@ -1,7 +1,7 @@
 /**
- * ZULVAKO — ZERO-DEPENDENCY TERMINAL UX HELPER (v9.5.1)
- * Supports NO_COLOR, FORCE_COLOR, non-TTY fallback, --plain, --json,
- * responsive box width, key/value alignment, status badges, and secret redaction.
+ * SAKIRO (by Saniko) — ZERO-DEPENDENCY TERMINAL UX HELPER (v2.0.0)
+ * Clack-inspired minimalist terminal output supporting NO_COLOR, FORCE_COLOR,
+ * non-TTY fallback, --plain, --json, status badges, and secret redaction.
  */
 
 const ANSI = {
@@ -41,8 +41,12 @@ export function createUi({ plain = false, json = false, env = process.env, strea
     muted: (s) => c(ANSI.gray, s),
     badge(status) {
       const up = String(status || "").toUpperCase();
-      if (up === "ACTIVO" || up === "ACTIVE" || up === "OK" || up === "CONNECTED") return c(ANSI.green + ANSI.bold, `[${up}]`);
-      if (up === "PAUSADO" || up === "PAUSED" || up === "WARN" || up === "RECONECTANDO" || up === "RECONNECTING") return c(ANSI.yellow + ANSI.bold, `[${up}]`);
+      if (up === "ACTIVO" || up === "ACTIVE" || up === "OK" || up === "CONNECTED" || up === "ON" || up === "HUD ON" || up === "SOUND ON") {
+        return c(ANSI.green + ANSI.bold, `[${up}]`);
+      }
+      if (up === "PAUSADO" || up === "PAUSED" || up === "WARN" || up === "RECONECTANDO" || up === "RECONNECTING" || up === "HUD OFF" || up === "MUTE" || up === "OFF") {
+        return c(ANSI.yellow + ANSI.bold, `[${up}]`);
+      }
       if (up === "FAIL" || up === "ERROR" || up === "OFFLINE") return c(ANSI.red + ANSI.bold, `[${up}]`);
       return c(ANSI.gray + ANSI.bold, `[${up}]`);
     },
@@ -60,6 +64,20 @@ export function createUi({ plain = false, json = false, env = process.env, strea
     kv(key, value, pad = 18) {
       const k = String(key ?? "").padEnd(pad);
       return `  ${this.muted(k)}: ${value ?? ""}`;
+    },
+    clack({ title, subtitle = "", rows = [], footer = "" } = {}) {
+      const rail = c(ANSI.gray, "│");
+      const diamond = c(ANSI.cyan + ANSI.bold, "◆");
+      const corner = c(ANSI.gray, "└");
+      const maxKey = rows.reduce((m, r) => Math.max(m, String(r[0] || "").length), 9);
+      const lines = [
+        `  ${diamond} ${this.bold(title)}${subtitle ? ` ${this.muted("· " + subtitle)}` : ""}`,
+        `  ${rail}`,
+        ...rows.map(([k, v]) => `  ${rail}  ${this.muted(String(k ?? "").padEnd(maxKey))}  ${v ?? ""}`),
+        `  ${rail}`,
+        `  ${corner}  ${this.muted(footer)}`,
+      ];
+      return lines.join("\n");
     },
   };
 }
@@ -84,5 +102,5 @@ export function formatBytes(bytes = 0) {
 export function redactTerminalText(raw) {
   return String(raw ?? "")
     .replace(/(bearer\s+)[a-zA-Z0-9._-]+/gi, "$1[REDACTED]")
-    .replace(/((?:x-zulvako-admin-token|x-pulse-token|token|secret|password|authorization)\s*[:=]\s*)\S+/gi, "$1[REDACTED]");
+    .replace(/((?:x-sakiro-admin-token|x-zulvako-admin-token|x-pulse-token|token|secret|password|authorization)\s*[:=]\s*)\S+/gi, "$1[REDACTED]");
 }

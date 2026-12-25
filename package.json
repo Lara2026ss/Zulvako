@@ -1,10 +1,11 @@
 {
-  "name": "zulvako",
-  "version": "1.1.0",
-  "description": "Zulvako by Saniko — Unified Windows MCP Server with Cloudflare Code Mode (2-tool default), Streamable HTTP + OAuth 2.1, Pulse X (.NET 10), and 9 Mega-Domains.",
+  "name": "sakiro",
+  "version": "2.0.0",
+  "description": "Sakiro by Saniko — Unified Windows MCP Server with Cloudflare Code Mode (2-tool default), Streamable HTTP + OAuth 2.1, ShunX (75 FPS .NET 10 HUD), and 9 Mega-Domains.",
   "type": "module",
   "main": "server.mjs",
   "bin": {
+    "sakiro": "./bin/sakiro.mjs",
     "zulvako": "./bin/zulvako.mjs"
   },
   "engines": {
@@ -26,8 +27,8 @@
     "package:pulse": "node scripts/package-pulse-x.mjs",
     "remote": "node src/remote/remote-cli.mjs",
     "remote:check": "node src/remote/remote-cli.mjs --check-only",
-    "doctor": "node bin/zulvako.mjs doctor",
-    "status": "node bin/zulvako.mjs status",
+    "doctor": "node bin/sakiro.mjs doctor",
+    "status": "node bin/sakiro.mjs status",
     "smoke": "node server.mjs --smoke-check",
     "bench": "node scripts/benchmark.mjs",
     "test": "node --test tests/*.test.mjs",
@@ -46,6 +47,8 @@
   "keywords": [
     "mcp",
     "model-context-protocol",
+    "sakiro",
+    "shunx",
     "zulvako",
     "saniko",
     "windows-automation",

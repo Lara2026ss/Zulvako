@@ -63,7 +63,7 @@ export function renderLocalDashboardHtml({
   activeSessions = 0,
   pinInfo = { active: false, pin: "", expiresAt: 0 },
   auditEvents = [],
-  version = "1.0.0",
+  version = "2.0.0",
   toolMode = "cloudflare",
   tunnelProvider = "none",
   tunnelState = "local",
@@ -102,27 +102,26 @@ export function renderLocalDashboardHtml({
 <head>
   <meta charset="utf-8" />
   <meta name="viewport" content="width=device-width, initial-scale=1" />
-  <title>Zulvako Remote — Saniko Sakura Control</title>
+  <title>Sakiro Remote — Saniko Control</title>
   <style>
     :root {
-      --bg: #16131a;
-      --card: #201b26;
-      --border: #3b3147;
-      --text: #fdf6f8;
-      --muted: #cbbbc2;
-      --green: #7ee0b8;
-      --red: #f06277;
-      --blue: #f7a8b8;
-      --amber: #f7c873;
-      --sakura: #f7a8b8;
-      --sakura-soft: #ffd1dc;
-      --tsubaki: #d8436a;
+      --bg: #0b0d12;
+      --card: #12161f;
+      --surface: #1a202c;
+      --border: #242c3d;
+      --text: #f8fafc;
+      --muted: #94a3b8;
+      --green: #10b981;
+      --red: #ef4444;
+      --accent: #38bdf8;
+      --accent-hover: #0ea5e9;
+      --amber: #f59e0b;
     }
     * { box-sizing: border-box; }
     body {
       margin: 0;
       font-family: system-ui, -apple-system, Segoe UI, Roboto, sans-serif;
-      background: radial-gradient(circle at 88% 8%, rgba(247, 168, 184, 0.14), transparent 36%), radial-gradient(circle at 12% 92%, rgba(216, 67, 106, 0.10), transparent 38%), var(--bg);
+      background: var(--bg);
       color: var(--text);
       padding: 24px;
       line-height: 1.45;
@@ -131,39 +130,45 @@ export function renderLocalDashboardHtml({
     .header {
       display: flex; justify-content: space-between; align-items: center;
       flex-wrap: wrap; gap: 12px; padding: 16px 20px;
-      background: var(--card); border: 1px solid var(--border); border-radius: 12px;
+      background: var(--card); border: 1px solid var(--border); border-radius: 10px;
     }
-    .title { font-size: 1.2rem; font-weight: 700; margin: 0; }
-    .sub { font-size: 0.85rem; color: var(--muted); margin-top: 2px; }
+    .brand { display: flex; align-items: center; gap: 12px; }
+    .brand-mark {
+      width: 36px; height: 36px; flex-shrink: 0; border-radius: 8px;
+      background: var(--bg); border: 1px solid var(--border);
+      display: inline-flex; align-items: center; justify-content: center;
+    }
+    .title { font-size: 1.15rem; font-weight: 700; margin: 0; letter-spacing: -0.01em; }
+    .sub { font-size: 0.84rem; color: var(--muted); margin-top: 2px; }
     .badge {
-      padding: 6px 14px; border-radius: 999px; font-weight: 700;
-      font-size: 0.85rem; letter-spacing: 0.05em;
+      padding: 5px 12px; border-radius: 999px; font-weight: 700;
+      font-size: 0.8rem; letter-spacing: 0.05em;
     }
-    .badge-active { background: rgba(16, 185, 129, 0.16); color: var(--green); border: 1px solid rgba(16, 185, 129, 0.4); }
-    .badge-paused { background: rgba(239, 68, 68, 0.16); color: var(--red); border: 1px solid rgba(239, 68, 68, 0.4); }
+    .badge-active { background: rgba(16, 185, 129, 0.14); color: var(--green); border: 1px solid rgba(16, 185, 129, 0.38); }
+    .badge-paused { background: rgba(239, 68, 68, 0.14); color: var(--red); border: 1px solid rgba(239, 68, 68, 0.38); }
     .grid { display: grid; grid-template-columns: repeat(auto-fit, minmax(260px, 1fr)); gap: 16px; }
     .card {
-      background: var(--card); border: 1px solid var(--border); border-radius: 12px;
+      background: var(--card); border: 1px solid var(--border); border-radius: 10px;
       padding: 16px 20px; display: flex; flex-direction: column; gap: 10px;
     }
-    .label { font-size: 0.78rem; text-transform: uppercase; letter-spacing: 0.06em; color: var(--muted); }
+    .label { font-size: 0.76rem; text-transform: uppercase; letter-spacing: 0.06em; color: var(--muted); font-weight: 600; }
     .mono { font-family: ui-monospace, SFMono-Regular, Consolas, monospace; word-break: break-all; }
-    .pin { font-size: 2rem; font-weight: 800; letter-spacing: 0.22em; color: #f9fafb; }
+    .pin { font-size: 2rem; font-weight: 800; letter-spacing: 0.22em; color: var(--text); }
     .row { display: flex; gap: 8px; align-items: center; flex-wrap: wrap; }
     button, select {
-      border-radius: 8px; border: 1px solid var(--border); background: #1a2234;
-      color: var(--text); padding: 8px 14px; font-size: 0.9rem; cursor: pointer; font-weight: 600;
+      border-radius: 8px; border: 1px solid var(--border); background: var(--surface);
+      color: var(--text); padding: 8px 14px; font-size: 0.88rem; cursor: pointer; font-weight: 600;
     }
-    button:hover { background: #232d44; }
-    .btn-primary { background: var(--blue); border-color: var(--blue); color: #fff; }
-    .btn-primary:hover { background: #2563eb; }
-    .btn-danger { background: rgba(239, 68, 68, 0.18); border-color: rgba(239, 68, 68, 0.5); color: #fca5a5; }
-    .btn-danger:hover { background: rgba(239, 68, 68, 0.3); }
-    .btn-toggle { width: 100%; padding: 14px; font-size: 1rem; }
+    button:hover { background: #232b3b; }
+    .btn-primary { background: var(--accent); border-color: var(--accent); color: #0b0d12; }
+    .btn-primary:hover { background: var(--accent-hover); border-color: var(--accent-hover); }
+    .btn-danger { background: rgba(239, 68, 68, 0.14); border-color: rgba(239, 68, 68, 0.45); color: #fca5a5; }
+    .btn-danger:hover { background: rgba(239, 68, 68, 0.26); }
+    .btn-toggle { width: 100%; padding: 12px 14px; font-size: 0.96rem; }
     .audit-list { display: flex; flex-direction: column; gap: 6px; max-height: 280px; overflow-y: auto; }
     .audit-item {
       display: grid; grid-template-columns: 150px 1fr auto; gap: 10px;
-      padding: 8px 10px; background: #0e1420; border: 1px solid #1b2333;
+      padding: 8px 10px; background: var(--bg); border: 1px solid var(--border);
       border-radius: 8px; font-size: 0.82rem; align-items: center;
     }
     .ok-dot { width: 8px; height: 8px; border-radius: 50%; display: inline-block; margin-right: 6px; }
@@ -175,9 +180,23 @@ export function renderLocalDashboardHtml({
 <body>
   <div class="wrap">
     <div class="header">
-      <div>
-        <h1 class="title">Zulvako Remote v${escapeHtml(version)} — Control Local</h1>
-        <div class="sub">Solo loopback (127.0.0.1) · <span id="modeMeta">${escapeHtml(toolMode)}</span> · túnel: <span id="tunnelMeta">${escapeHtml(tunnelProvider)} (${escapeHtml(tunnelState)})</span> · Pulse X: <span id="pulseMeta">${pulseX?.alive ? "activo" : "offline"}</span></div>
+      <div class="brand">
+        <span class="brand-mark" aria-hidden="true">
+          <svg width="24" height="24" viewBox="0 0 64 64" fill="none" xmlns="http://www.w3.org/2000/svg">
+            <path d="M23 41L15 33C9.5 27.5 9.5 18.5 15 13C20.5 7.5 29.5 7.5 35 13L38 16" stroke="#F8FAFC" stroke-width="5.2" stroke-linecap="butt"/>
+            <path d="M41 23L49 31C54.5 36.5 54.5 45.5 49 51C43.5 56.5 34.5 56.5 29 51L26 48" stroke="#F8FAFC" stroke-width="5.2" stroke-linecap="butt"/>
+            <path d="M23 23L31 15C36.5 9.5 45.5 9.5 51 15C56.5 20.5 56.5 29.5 51 35L48 38" stroke="#F8FAFC" stroke-width="5.2" stroke-linecap="butt"/>
+            <path d="M41 41L33 49C27.5 54.5 18.5 54.5 13 49C7.5 43.5 7.5 34.5 13 29L16 26" stroke="#F8FAFC" stroke-width="5.2" stroke-linecap="butt"/>
+            <path d="M26 26L38 38" stroke="#0B0D12" stroke-width="7.4"/>
+            <path d="M26 38L38 26" stroke="#0B0D12" stroke-width="7.4"/>
+            <path d="M24 24L40 40" stroke="#F8FAFC" stroke-width="5.2" stroke-linecap="butt"/>
+            <path d="M24 40L40 24" stroke="#F8FAFC" stroke-width="5.2" stroke-linecap="butt"/>
+          </svg>
+        </span>
+        <div>
+          <h1 class="title">Sakiro Remote v${escapeHtml(version)} — Control Local</h1>
+          <div class="sub">Saniko · loopback (127.0.0.1) · <span id="modeMeta">${escapeHtml(toolMode)}</span> · túnel: <span id="tunnelMeta">${escapeHtml(tunnelProvider)} (${escapeHtml(tunnelState)})</span> · ShunX 75 FPS: <span id="pulseMeta">${pulseX?.alive ? "activo" : "offline"}</span></div>
+        </div>
       </div>
       <span id="statusBadge" class="badge ${statusClass}">${statusLabel}</span>
     </div>
@@ -226,18 +245,18 @@ export function renderLocalDashboardHtml({
       </div>
 
       <div class="card">
-        <div class="label">Pulse X 3D &amp; HUD Control</div>
+        <div class="label">ShunX 75 FPS &amp; HUD Control</div>
         <div class="row">
-          <button id="togglePulseBtn">Pulse X: --</button>
-          <button id="toggleHudBtn" class="btn-primary">HUD 3D: --</button>
+          <button id="togglePulseBtn">ShunX: --</button>
+          <button id="toggleHudBtn" class="btn-primary">ShunX HUD: --</button>
           <button id="toggleSoundBtn">Sonido: --</button>
           <button id="toggleStreamBtn">Stream Live: --</button>
         </div>
         <div class="row">
-          <label for="hudQualitySelect" class="muted">Calidad 3D:</label>
+          <label for="hudQualitySelect" class="muted">Calidad HUD:</label>
           <select id="hudQualitySelect">
-            <option value="ultra">Ultra (60 FPS + Blend)</option>
-            <option value="balanced">Balanced (42 FPS)</option>
+            <option value="ultra">Ultra (75 FPS + Blend)</option>
+            <option value="balanced">Balanced (45 FPS)</option>
           </select>
           <span id="hudHotkeyMeta" class="muted mono"></span>
         </div>
@@ -290,10 +309,10 @@ export function renderLocalDashboardHtml({
       const pcfg = (state.pulseX && state.pulseX.config) || {};
       if (pm) pm.textContent = (state.pulseX && state.pulseX.alive ? "activo" : "offline") + (pcfg.hud_enabled === false ? " (HUD off)" : "");
       const pBtn = document.getElementById("togglePulseBtn");
-      if (pBtn) pBtn.textContent = "Pulse X: " + (pcfg.pulse_x_enabled !== false ? "ON" : "OFF");
+      if (pBtn) pBtn.textContent = "ShunX: " + (pcfg.pulse_x_enabled !== false ? "ON" : "OFF");
       const hBtn = document.getElementById("toggleHudBtn");
       if (hBtn) {
-        hBtn.textContent = "HUD 3D: " + (pcfg.hud_enabled !== false ? "ON" : "OFF");
+        hBtn.textContent = "ShunX HUD: " + (pcfg.hud_enabled !== false ? "ON" : "OFF");
         hBtn.className = pcfg.hud_enabled !== false ? "btn-primary" : "";
       }
       const sBtn = document.getElementById("toggleSoundBtn");

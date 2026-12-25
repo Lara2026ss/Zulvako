@@ -1,6 +1,8 @@
-# Zulvako Remote Setup Guide (Streamable HTTP + OAuth 2.1)
+# Sakiro Remote Setup Guide (Streamable HTTP + OAuth 2.1)
 
-Zulvako includes a production **Streamable HTTP + OAuth 2.1** remote gateway (`src/remote/`) designed for connecting mobile and web MCP clients—such as **Gemini App (iPhone & Web)**—safely to your Windows workstation without exposing local control planes.
+Sakiro (by Saniko) `v2.0.0` includes a production **Streamable HTTP + OAuth 2.1** remote gateway (`src/remote/`) designed for connecting mobile and web MCP clients—such as **Gemini App (iPhone & Web)**—safely to your Windows workstation without exposing local control planes.
+
+All verbose HTTP/MCP/tunnel/debug logs are routed strictly to rotating `%LOCALAPPDATA%\SakiroHost\logs\remote.log` (`2 MB` max, keeping `.1`, `.2`, and `.3` backups). The terminal shows a clean 7-line minimalist Clack-style view with 4 essential hotkeys (`P` pause/resume, `C` copy URL, `U` open `/ui`, `Q` quit).
 
 ---
 
@@ -23,7 +25,7 @@ Before launching the gateway, verify port availability, tunnel binaries, and vau
 ```bash
 npm run remote:check
 # or via CLI:
-node bin/zulvako.mjs remote --check-only
+node bin/sakiro.mjs remote --check-only
 ```
 
 ---
@@ -35,7 +37,7 @@ node bin/zulvako.mjs remote --check-only
 npm run remote
 ```
 
-### Supported CLI Flags (`zulvako remote`)
+### Supported CLI Flags (`sakiro remote`)
 
 | Flag | Default | Description |
 |---|---|---|
@@ -52,7 +54,7 @@ npm run remote
 
 ---
 
-## 4. Remote Policy Matrix (`ZULVAKO_REMOTE_POLICY`)
+## 4. Remote Policy Matrix (`SAKIRO_REMOTE_POLICY` / legacy `ZULVAKO_REMOTE_POLICY`)
 
 | Policy | Read / Inspect / Search | Safe File & Workspace Edits | `paste_prompt` to Terminals & Critical Shell | Recommended Use |
 |---|---|---|---|---|
@@ -69,7 +71,7 @@ npm run remote
 3. Copy the public HTTPS `/mcp` URL displayed in the terminal or dashboard.
 4. In **Gemini App**, add a **Custom MCP Server** using that `/mcp` URL. OAuth 2.1 metadata and PKCE `S256` are discovered automatically.
 5. When prompted during the browser `/authorize` step, enter the **6-digit PIN** shown in `http://127.0.0.1:8765/ui` to approve pairing.
-6. Optionally attach the companion skill from [`skills/zulvako-gemini-app/SKILL.md`](../skills/zulvako-gemini-app/SKILL.md) so the model uses Zulvako's 2-tool Code Mode idiomatically.
+6. Optionally attach the companion skill from [`skills/zulvako-gemini-app/SKILL.md`](../skills/zulvako-gemini-app/SKILL.md) so the model uses Sakiro's 2-tool Code Mode (`cloudflare`) idiomatically.
 
 ---
 
@@ -77,5 +79,6 @@ npm run remote
 
 - **`403 FORBIDDEN_ORIGIN` on `/mcp`:** Ensure your client is sending a valid MCP request without spoofed browser `Origin` headers; OAuth `/authorize` browser flows remain allowed while direct cross-origin `/mcp` calls are blocked.
 - **`403` on `/ui` or `/admin/*`:** Never open `/ui` through the public tunnel URL. Access it strictly via `http://127.0.0.1:<port>/ui`.
-- **Tunnel fails to start:** Run `npm run remote:check` to verify `tailscale`, `cloudflared`, or `ngrok` is installed in `PATH`, or test locally with `node bin/zulvako.mjs remote --local-only`.
-- **Rotate credentials or PIN:** Restart with `node bin/zulvako.mjs remote --new-pin` or revoke active OAuth sessions from the local `/ui` dashboard.
+- **Inspect detailed logs:** Run `sakiro logs` (reads tail of `%LOCALAPPDATA%\SakiroHost\logs\remote.log`).
+- **Tunnel fails to start:** Run `npm run remote:check` to verify `tailscale`, `cloudflared`, or `ngrok` is installed in `PATH`, or test locally with `node bin/sakiro.mjs remote --local-only`.
+- **Rotate credentials or PIN:** Restart with `node bin/sakiro.mjs remote --new-pin` or revoke active OAuth sessions from the local `/ui` dashboard.

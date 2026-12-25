@@ -3,24 +3,24 @@
 <picture>
   <source media="(prefers-color-scheme: dark)" srcset="assets/branding/generated/saniko-zulvako-banner.png" />
   <source media="(prefers-color-scheme: light)" srcset="assets/branding/generated/saniko-zulvako-banner.png" />
-  <img src="assets/branding/generated/saniko-zulvako-banner.png" alt="Zulvako by Saniko — Unified Windows MCP Server" width="100%" />
+  <img src="assets/branding/generated/saniko-zulvako-banner.png" alt="Sakiro by Saniko — Unified Windows MCP Server" width="100%" />
 </picture>
 
 <p>
   <picture>
     <source media="(prefers-color-scheme: dark)" srcset="assets/branding/generated/zulvako-logo-z-dark.png" />
     <source media="(prefers-color-scheme: light)" srcset="assets/branding/generated/zulvako-logo-z-light.png" />
-    <img src="assets/branding/generated/zulvako-logo-z-dark.png" alt="Zulvako Z Sakura Mark" width="76" />
+    <img src="assets/branding/generated/zulvako-logo-z-dark.png" alt="Sakiro Mark by Saniko" width="76" />
   </picture>
 </p>
 
-# Zulvako
+# Sakiro
 
 **Unified Windows Model Context Protocol (MCP) Server by [Saniko](docs/BRAND_GUIDELINES.md)**
 
-Cloudflare Code Mode (`search` + `execute`) · 9 Mega-Domains · 617 Audited Actions · Streamable HTTP + OAuth 2.1 · Pulse X (.NET 10)
+Cloudflare Code Mode (`search` + `execute`) · 9 Mega-Domains · 617 Audited Actions · Streamable HTTP + OAuth 2.1 · ShunX (75 FPS .NET 10 HUD)
 
-[![Version](https://img.shields.io/badge/version-1.1.0-F7A8B8?style=flat-square&labelColor=16131A)](CHANGELOG.md)
+[![Version](https://img.shields.io/badge/version-2.0.0-F7A8B8?style=flat-square&labelColor=16131A)](CHANGELOG.md)
 [![Node.js](https://img.shields.io/badge/node-%3E%3D22.0.0-7EE0B8?style=flat-square&labelColor=16131A)](package.json)
 [![Actions](https://img.shields.io/badge/actions-617%20audited-F48FB1?style=flat-square&labelColor=16131A)](docs/TOOLS_REFERENCE.md)
 [![License](https://img.shields.io/badge/license-MIT-D8436A?style=flat-square&labelColor=16131A)](LICENSE)
@@ -31,9 +31,9 @@ Cloudflare Code Mode (`search` + `execute`) · 9 Mega-Domains · 617 Audited Act
 
 ---
 
-## Why Zulvako?
+## Why Sakiro?
 
-Most desktop MCP servers expose dozens or hundreds of individual JSON schemas, consuming thousands of context tokens before the model runs a single command. **Zulvako** unifies Windows desktop perception, pre-warmed shell execution, code editing, Chrome/Edge CDP automation, Blender 5.x HD pipelines, Remotion/FFmpeg video production, and Roblox Studio engineering behind **Cloudflare Code Mode**:
+Most desktop MCP servers expose dozens or hundreds of individual JSON schemas, consuming thousands of context tokens before the model runs a single command. **Sakiro** (by **Saniko**) unifies Windows desktop perception, pre-warmed shell execution, code editing, Chrome/Edge CDP automation, Blender 5.x HD pipelines, Remotion/FFmpeg video production, and Roblox Studio engineering behind **Cloudflare Code Mode**:
 
 - **2-tool default surface (`search` + `execute`):** Cuts `tools/list` token overhead by **>90%** compared to exposing 9 Mega-Domains or hundreds of flat tools directly.
 - **100% `.d.ts` contract parity:** Every one of the **617 audited actions** across **9 Mega-Domains** is verified by `scripts/audit-actions.mjs` and `tests/dts-parity.test.mjs`.
@@ -61,7 +61,7 @@ Verified programmatically via `node scripts/audit-actions.mjs --json`:
 
 | Mega-Domain | Audited Actions | Core Capabilities |
 |---|---:|---|
-| **Workspace** | 59 | Pulse X (.NET 10) UIA + Windows.Media.Ocr perception, background window control, Sakura HUD, Office/PDF/CSV docs, filesystem & search |
+| **Workspace** | 59 | ShunX (`SakiroShunX.exe`, 75 FPS .NET 10) UIA + Windows.Media.Ocr perception, background window control, compact HUD, Office/PDF/CSV docs, filesystem & search |
 | **Terminal** | 28 | Pre-warmed PowerShell session (~25–80 ms, UTF-8), direct `execFile` without shell injection, `JobManager` background jobs with 200-line ring buffer |
 | **System** | 27 | Windows CPU/RAM/disk/process/service telemetry, clipboard, environment, DPAPI credential vault, security policy inspection |
 | **Web** | 21 | Native Chrome/Edge DevTools Protocol (CDP) in isolated profiles, SSRF-protected HTTP requests, network & connectivity diagnostics |
@@ -71,7 +71,7 @@ Verified programmatically via `node scripts/audit-actions.mjs --json`:
 | **RobloxStudio** | 258 | Live Roblox Studio bridge across 16 subdomains: instances, Luau scripts, world, terrain, lighting, UI, physics, rigging, and playtesting |
 | **Guide** | 9 | Live 9-domain map, tokenized `.d.ts` catalog search, executable recipes, `doctor` diagnostics, user plugins & skills |
 
-> **Tool Modes (`ZULVAKO_TOOL_MODE`):** `cloudflare` (**default**, 2 tools: `search`, `execute`), `compact` (4 tools: `Search`, `Code`, `Terminal`, `Plus`), or `full` (9 Mega-Domain tools).
+> **Tool Modes (`SAKIRO_TOOL_MODE` / legacy `ZULVAKO_TOOL_MODE`):** `cloudflare` (**default**, 2 tools: `search`, `execute`), `compact` (4 tools: `Search`, `Code`, `Terminal`, `Plus`), or `full` (9 Mega-Domain tools).
 
 ---
 
@@ -79,9 +79,9 @@ Verified programmatically via `node scripts/audit-actions.mjs --json`:
 
 ### Prerequisites
 
-- **Windows 10 / 11** (full Pulse X UIA/OCR/HUD support)
+- **Windows 10 / 11** (full ShunX UIA/OCR/HUD support at 75 FPS)
 - **Node.js `>= 22.0.0`** (ESM; tested on Node.js 24 LTS)
-- **.NET 10 SDK** *(optional — only needed to rebuild `services/pulse-x-service/ZulvakoPulseX.csproj`)*
+- **.NET 10 SDK** *(optional — only needed to rebuild `services/shunx-service` / `SakiroShunX.exe`)*
 - **Optional studio runtimes:** Chrome/Edge (CDP), FFmpeg & `yt-dlp` (Video), Blender 5.x (Blender), Roblox Studio (RobloxStudio)
 
 ### Install & Configure
@@ -92,7 +92,7 @@ cd Zulvako
 npm install
 
 # Auto-configure local MCP clients (supports --dry-run)
-node bin/zulvako.mjs init --clients antigravity,claude,cursor,windsurf,vscode --mode cloudflare --profile personal
+node bin/sakiro.mjs init --clients antigravity,claude,cursor,windsurf,vscode --mode cloudflare --profile personal
 
 # Verify runtime health & contracts
 npm run doctor
@@ -117,12 +117,12 @@ Open the local-only dashboard at `http://127.0.0.1:8765/ui` to inspect your publ
 
 | Client | Transport | Setup |
 |---|---|---|
-| **Google Antigravity** | STDIO | `zulvako init --clients antigravity` |
+| **Google Antigravity** | STDIO | `sakiro init --clients antigravity` |
 | **Gemini App (iPhone & Web)** | Streamable HTTP + OAuth 2.1 | `npm run remote` + [`skills/zulvako-gemini-app/SKILL.md`](skills/zulvako-gemini-app/SKILL.md) |
-| **Claude Desktop** | STDIO | `zulvako init --clients claude` |
-| **Cursor** | STDIO | `zulvako init --clients cursor` |
-| **Windsurf** | STDIO | `zulvako init --clients windsurf` |
-| **VS Code (MCP)** | STDIO | `zulvako init --clients vscode` |
+| **Claude Desktop** | STDIO | `sakiro init --clients claude` |
+| **Cursor** | STDIO | `sakiro init --clients cursor` |
+| **Windsurf** | STDIO | `sakiro init --clients windsurf` |
+| **VS Code (MCP)** | STDIO | `sakiro init --clients vscode` |
 
 ---
 
@@ -130,35 +130,37 @@ Open the local-only dashboard at `http://127.0.0.1:8765/ui` to inspect your publ
 
 | Command | Purpose |
 |---|---|
-| `npm start` | Start the Zulvako STDIO MCP server (`node server.mjs`) |
+| `npm start` | Start the Sakiro STDIO MCP server (`node server.mjs`) |
 | `npm run init` | Interactive / flag-based MCP client configurator (`src/cli/init-cli.mjs`) |
 | `npm run remote` | Start the Streamable HTTP + OAuth 2.1 remote gateway (`src/remote/remote-cli.mjs`) |
 | `npm run remote:check` | Verify remote gateway preflight checks without starting the tunnel |
-| `npm run doctor` | Run full environment, runtime, and bridge diagnostics (`zulvako doctor`) |
-| `npm run status` | Print active gateway, Pulse X, and tool-mode status (`zulvako status`) |
+| `npm run doctor` | Run full environment, runtime, and bridge diagnostics (`sakiro doctor`) |
+| `npm run status` | Print active gateway, ShunX, and tool-mode status (`sakiro status`) |
 | `npm run smoke` | Fast server boot & contract smoke check (`node server.mjs --smoke-check`) |
 | `npm run bench` | Execute Code Mode & token-efficiency benchmarks (`scripts/benchmark.mjs`) |
 | `npm test` | Run the full Node.js test suite cleanly without `--test-force-exit` |
 | `npm run audit:all` | Run action contract, schema, and studio audits (`studio/scripts/audit-all.mjs`) |
 
-Full CLI flags (including `zulvako pulse`, `zulvako bench`, `zulvako audit`, `zulvako release-manifest`) are documented in [`docs/TOOLS_REFERENCE.md`](docs/TOOLS_REFERENCE.md).
+Full CLI flags (including `sakiro hud` / `sakiro shunx`, `sakiro logs`, `sakiro pin`, `sakiro bench`, `sakiro audit`, `sakiro release-manifest`) are documented in [`docs/TOOLS_REFERENCE.md`](docs/TOOLS_REFERENCE.md).
 
 ---
 
 ## Key Environment Variables
 
+`SAKIRO_*` is primary; `ZULVAKO_*` remains supported as a backward-compatible fallback:
+
 | Variable | Default | Description |
 |---|---|---|
-| `ZULVAKO_TOOL_MODE` | `cloudflare` | MCP tool surface: `cloudflare` (2 tools), `compact` (4), or `full` (9) |
-| `ZULVAKO_SECURITY_PROFILE` | `personal` | Local guard profile: `personal` or `strict` |
-| `ZULVAKO_REMOTE_POLICY` | `balanced` | Remote OAuth policy: `readonly`, `balanced`, or `full` |
-| `ZULVAKO_REMOTE_PORT` | `8765` | Loopback port for Streamable HTTP gateway & `/ui` dashboard |
-| `ZULVAKO_REMOTE_TOOL_MODE` | `cloudflare` | Tool mode exposed over the remote Streamable HTTP endpoint |
-| `ZULVAKO_PULSE_HUD` | `1` | Enable/disable Pulse X Sakura desktop HUD overlay |
-| `ZULVAKO_PULSE_HUD_MUTE` | `0` | Mute Pulse X HUD audio feedback (`1` to mute) |
-| `ZULVAKO_NO_SHELL_PREWARM` | `0` | Set to `1` to disable background PowerShell pre-warming |
+| `SAKIRO_TOOL_MODE` (`ZULVAKO_TOOL_MODE`) | `cloudflare` | MCP tool surface: `cloudflare` (2 tools), `compact` (4), or `full` (9) |
+| `SAKIRO_SECURITY_PROFILE` (`ZULVAKO_SECURITY_PROFILE`) | `personal` | Local guard profile: `personal` or `strict` |
+| `SAKIRO_REMOTE_POLICY` (`ZULVAKO_REMOTE_POLICY`) | `balanced` | Remote OAuth policy: `readonly`, `balanced`, or `full` |
+| `SAKIRO_REMOTE_PORT` (`ZULVAKO_REMOTE_PORT`) | `8765` | Loopback port for Streamable HTTP gateway & `/ui` dashboard |
+| `SAKIRO_REMOTE_TOOL_MODE` (`ZULVAKO_REMOTE_TOOL_MODE`) | `cloudflare` | Tool mode exposed over the remote Streamable HTTP endpoint |
+| `SAKIRO_PULSE_HUD` (`ZULVAKO_PULSE_HUD`) | `1` | Enable/disable ShunX desktop HUD overlay (75 FPS) |
+| `SAKIRO_PULSE_HUD_MUTE` (`ZULVAKO_PULSE_HUD_MUTE`) | `0` | Mute ShunX HUD audio feedback (`1` to mute) |
+| `SAKIRO_NO_SHELL_PREWARM` (`ZULVAKO_NO_SHELL_PREWARM`) | `0` | Set to `1` to disable background PowerShell pre-warming |
 
-See the complete 25-variable `ZULVAKO_*` reference in [`docs/TOOLS_REFERENCE.md`](docs/TOOLS_REFERENCE.md#environment-variables).
+See the complete environment variable reference in [`docs/TOOLS_REFERENCE.md`](docs/TOOLS_REFERENCE.md#environment-variables).
 
 ---
 
