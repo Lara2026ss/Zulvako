@@ -269,22 +269,68 @@ export const PULSE_X_ACTIONS_PART1 = {
         return ok("pulse_see", payload);
       }
       if (what === "burst") {
-        const count = Math.max(2, Math.min(6, Number(params.frames || 3)));
-        const intervalMs = Math.max(150, Math.min(3000, Number(params.interval_ms || 650)));
+        const count = Math.max(2, Math.min(8, Number(params.frames || 3)));
+        const intervalMs = Math.max(100, Math.min(3000, Number(params.interval_ms || (params.live ? 220 : 650))));
+        const useLive = Boolean(params.live || params.mode === "live");
+        const onlyChanged = Boolean(params.only_changed);
         const captured = [];
         const imgs = [];
+        let lastHash = "";
+
+        if (useLive && params.auto_start !== false) {
+          const st = await callPulseXService("/live/status", {}, 5_000, ctx?.signal).catch(() => null);
+          if (!st?.running) {
+            await callPulseXService("/live/start", {
+              hwnd: params.hwnd,
+              window_title: params.window_title || params.window,
+              fps: Math.max(4, Math.min(30, Number(params.fps || 12))),
+              max_width: Number(capParams.max_width || 960),
+              quality: Number(capParams.quality || 72),
+            }, 8_000, ctx?.signal).catch(() => null);
+          }
+        }
+
         for (let i = 0; i < count; i++) {
           if (ctx?.signal?.aborted) break;
-          const res = await callPulseXService("/capture", capParams);
-          if (res?.ok !== false && res?.path) {
-            const mime = res?.mime_type || (String(res.path).endsWith(".jpg") ? "image/jpeg" : "image/png");
-            captured.push({ frame: i + 1, path: res.path, width: res.width, height: res.height });
-            imgs.push({ path: res.path, mimeType: mime });
+          let pushed = false;
+          if (useLive) {
+            const lf = await callPulseXService("/live/frame", {
+              return_image: true,
+              include_scene_map: Boolean(params.include_scene_map && i === count - 1),
+              max_width: Number(capParams.max_width || 960),
+              quality: Number(capParams.quality || 72),
+            }, 6_000, ctx?.signal).catch(() => null);
+            if (lf?.ok !== false && lf?.image_base64) {
+              const frameHash = String(lf.frame_hash || lf.hash || lf.seq || "");
+              if (!onlyChanged || !frameHash || frameHash !== lastHash || i === 0) {
+                lastHash = frameHash || lastHash;
+                const mime = lf.mime_type || "image/jpeg";
+                captured.push({ frame: i + 1, source: "live", seq: lf.seq ?? null, width: lf.width, height: lf.height, changed: lf.changed ?? null });
+                imgs.push({ data: lf.image_base64, mimeType: mime });
+                pushed = true;
+              }
+            }
+          }
+          if (!pushed && !useLive) {
+            const res = await callPulseXService("/capture", capParams);
+            if (res?.ok !== false && res?.path) {
+              const mime = res?.mime_type || (String(res.path).endsWith(".jpg") ? "image/jpeg" : "image/png");
+              captured.push({ frame: i + 1, source: "capture", path: res.path, width: res.width, height: res.height });
+              imgs.push({ path: res.path, mimeType: mime });
+            }
           }
           if (i < count - 1) await new Promise((r) => { const t = setTimeout(r, intervalMs); t.unref?.(); });
         }
+        if (imgs.length === 0 && useLive) {
+          const fallback = await callPulseXService("/capture", capParams);
+          if (fallback?.ok !== false && fallback?.path) {
+            const mime = fallback?.mime_type || (String(fallback.path).endsWith(".jpg") ? "image/jpeg" : "image/png");
+            captured.push({ frame: 1, source: "capture_fallback", path: fallback.path, width: fallback.width, height: fallback.height });
+            imgs.push({ path: fallback.path, mimeType: mime });
+          }
+        }
         if (imgs.length === 0) return err("pulse_see", "No se pudieron capturar frames.", "CAPTURE_FAILED");
-        return ok("pulse_see", { frames: captured, count: imgs.length, interval_ms: intervalMs, _mcp_images: imgs });
+        return ok("pulse_see", { frames: captured, count: imgs.length, interval_ms: intervalMs, mode: useLive ? "live" : "capture", _mcp_images: imgs });
       }
       if (what === "all") {
         const [cap, snap, cur, ocr] = await Promise.all([

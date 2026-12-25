@@ -17,6 +17,7 @@ import { searchCatalogDts, describeTargetsDts, validateActionArgs } from "../dts
 import { saveSnippet, listSnippets, getSnippet, deleteSnippet } from "../snippet-store.mjs";
 import { ensurePulseXService, notifyHudStateBestEffort } from "../pulse-x-domain.mjs";
 import { detectHudForSubAction } from "../hud-icon-detector.mjs";
+import { sanitizeHudLabel } from "../activity-narrator.mjs";
 import {
   readFileLines,
   patchFileText,
@@ -37,8 +38,10 @@ import {
 } from "../file-edit-helpers.mjs";
 import { RiskLevel } from "../../../host/src/contracts.mjs";
 import { blenderFromImage, blenderInspect, blenderExport, blenderPreview } from "../blender-pro.mjs";
+import { blenderModelOps, blenderModelInfo, blenderModelEdit, blenderReferenceSculpt, blenderReferenceCompare } from "../blender-model-workflow.mjs";
 import {
   blenderPlan,
+  blenderReferencePlan,
   blenderBlockout,
   blenderRefine,
   blenderLookdev,
@@ -46,6 +49,10 @@ import {
   blenderMeasureAssembly,
   blenderHeadlessRun,
   blenderHdBuild,
+  blenderReconstruct,
+  blenderPolish,
+  blenderAnimateCamera,
+  blenderRenderFinal,
 } from "../blender-hd.mjs";
 import { getDiagnostics, getTraceById } from "../diagnostics.mjs";
 import { SessionStore } from "../session-store.mjs";
@@ -59,6 +66,7 @@ import {
 } from "./output-shaping.mjs";
 import { createImageCollector } from "./image-extractor.mjs";
 import { VM_PREFIX, VM_SUFFIX } from "./sdk-facades.mjs";
+import { createMinecraftBridge } from "../minecraft/bridge.mjs";
 
 const DELIVER_VM_SCRIPT = new vm.Script("try { __z_fn(__z_arg); } finally { __z_fn = undefined; __z_arg = undefined; }", {
   filename: "zulvako-deliver.mjs",
@@ -238,9 +246,12 @@ export async function runCodeMode(plusKernel, params = {}, ctx = {}) {
         }
         const argStr = JSON.stringify(parsedArgs || {});
         const subHud = detectHudForSubAction({ kind: "zulvako", domain: domainName, action: actionName, args: parsedArgs, isRemote: Boolean(execCtx?.isRemote) });
-        notifyHudStateBestEffort("thinking", subHud.label, {
+        notifyHudStateBestEffort("thinking", sanitizeHudLabel(subHud.label), {
           isRemote: Boolean(execCtx?.isRemote),
           source: execCtx?.source || "",
+          source_client: execCtx?.sourceClient || (execCtx?.isRemote ? "gemini_app" : "agy"),
+          role: execCtx?.role || "main",
+          parent_session_id: execCtx?.parentSessionId || execCtx?.sessionId || "",
           agentId: execCtx?.agentId || "",
           icon: subHud.icon,
           pillHidden: false,
@@ -274,9 +285,12 @@ export async function runCodeMode(plusKernel, params = {}, ctx = {}) {
         if (!skipAutoStart) {
           await ensurePulseXService();
           if (method !== "hud") {
-            notifyHudStateBestEffort("thinking", dHud.label, {
+            notifyHudStateBestEffort("thinking", sanitizeHudLabel(dHud.label), {
               isRemote: Boolean(execCtx?.isRemote),
               source: execCtx?.source || "",
+              source_client: execCtx?.sourceClient || (execCtx?.isRemote ? "gemini_app" : "agy"),
+              role: execCtx?.role || "main",
+              parent_session_id: execCtx?.parentSessionId || execCtx?.sessionId || "",
               agentId: execCtx?.agentId || "",
               icon: dHud.icon,
               pillHidden: false,
@@ -369,6 +383,11 @@ export async function runCodeMode(plusKernel, params = {}, ctx = {}) {
           res = await plusKernel.execute("Workspace", { action: "pulse_act", args: { do: op, ...parsedArgs } }, execCtx);
         }
         else if (method === "record") res = await plusKernel.execute("Workspace", { action: "pulse_record", args: parsedArgs }, execCtx);
+        else if (method === "minecraft") {
+          const mcBridge = createMinecraftBridge({ plusKernel, execCtx });
+          const mcRes = await mcBridge(String(parsedArgs.mc_action || ""), parsedArgs.mc_args || {});
+          res = { ok: Boolean(mcRes?.ok !== false), success: Boolean(mcRes?.ok !== false), domain: "Workspace", action: `minecraft.${parsedArgs.mc_action || ""}`, data: mcRes };
+        }
         else if (method === "pulse_run") res = await plusKernel.execute("Workspace", { action: "pulse_run", args: parsedArgs }, execCtx);
         else if (method === "window_op") {
           const { op, base, opts } = parsedArgs;
@@ -410,9 +429,12 @@ export async function runCodeMode(plusKernel, params = {}, ctx = {}) {
         const method = String(arg1 || "");
         const actionName = `cdp_${method}`;
         const bHud = detectHudForSubAction({ kind: "browser", domain: "Web", action: method, args: parsedArgs, isRemote: Boolean(execCtx?.isRemote) });
-        notifyHudStateBestEffort("thinking", bHud.label, {
+        notifyHudStateBestEffort("thinking", sanitizeHudLabel(bHud.label), {
           isRemote: Boolean(execCtx?.isRemote),
           source: execCtx?.source || "",
+          source_client: execCtx?.sourceClient || (execCtx?.isRemote ? "gemini_app" : "agy"),
+          role: execCtx?.role || "main",
+          parent_session_id: execCtx?.parentSessionId || execCtx?.sessionId || "",
           agentId: execCtx?.agentId || "",
           icon: bHud.icon,
           pillHidden: false,
@@ -448,9 +470,12 @@ export async function runCodeMode(plusKernel, params = {}, ctx = {}) {
         const name = String(arg1 || "");
         const sHud = detectHudForSubAction({ kind: "shortcut", action: name, args: parsedArgs, isRemote: Boolean(execCtx?.isRemote) });
         if (name !== "pulse") {
-          notifyHudStateBestEffort("thinking", sHud.label, {
+          notifyHudStateBestEffort("thinking", sanitizeHudLabel(sHud.label), {
             isRemote: Boolean(execCtx?.isRemote),
             source: execCtx?.source || "",
+            source_client: execCtx?.sourceClient || (execCtx?.isRemote ? "gemini_app" : "agy"),
+            role: execCtx?.role || "main",
+            parent_session_id: execCtx?.parentSessionId || execCtx?.sessionId || "",
             agentId: execCtx?.agentId || "",
             icon: sHud.icon,
             pillHidden: false,
@@ -594,7 +619,7 @@ export async function runCodeMode(plusKernel, params = {}, ctx = {}) {
         } else if (name === "blender.preview") {
           res = await plusKernel._runWithSecurity("Blender", "preview", RiskLevel.READ, parsedArgs, execCtx?.hostMeta || {}, async () => blenderPreview(parsedArgs, execCtx), execCtx);
         } else if (name === "blender.plan") {
-          res = await plusKernel._runWithSecurity("Blender", "BlenderHD.plan", RiskLevel.READ, parsedArgs, execCtx?.hostMeta || {}, async () => blenderPlan(parsedArgs.brief || parsedArgs.preset || "desk_lamp", parsedArgs), execCtx);
+          res = await plusKernel._runWithSecurity("Blender", "BlenderHD.plan", RiskLevel.READ, parsedArgs, execCtx?.hostMeta || {}, async () => blenderPlan(parsedArgs.brief || parsedArgs.preset || "", parsedArgs), execCtx);
         } else if (name === "blender.blockout") {
           res = await plusKernel._runWithSecurity("Blender", "BlenderHD.blockout", RiskLevel.WRITE, parsedArgs, execCtx?.hostMeta || {}, async () => blenderBlockout(parsedArgs.spec || parsedArgs, parsedArgs, execCtx), execCtx);
         } else if (name === "blender.refine") {
@@ -607,6 +632,26 @@ export async function runCodeMode(plusKernel, params = {}, ctx = {}) {
           res = await plusKernel._runWithSecurity("Blender", "BlenderHD.measure_assembly", RiskLevel.READ, parsedArgs, execCtx?.hostMeta || {}, async () => blenderMeasureAssembly(parsedArgs.model_path || parsedArgs.path, parsedArgs, execCtx), execCtx);
         } else if (name === "blender.hdBuild") {
           res = await plusKernel._runWithSecurity("Blender", "BlenderHD.hd_build", RiskLevel.WRITE, parsedArgs, execCtx?.hostMeta || {}, async () => blenderHdBuild(parsedArgs.spec || parsedArgs, parsedArgs, execCtx), execCtx);
+        } else if (name === "blender.modelOps") {
+          res = blenderModelOps();
+        } else if (name === "blender.modelInfo") {
+          res = await plusKernel._runWithSecurity("Blender", "BlenderHD.model_info", RiskLevel.READ, parsedArgs, execCtx?.hostMeta || {}, async () => blenderModelInfo(parsedArgs, execCtx), execCtx);
+        } else if (name === "blender.modelEdit") {
+          res = await plusKernel._runWithSecurity("Blender", "BlenderHD.model_edit", RiskLevel.WRITE, parsedArgs, execCtx?.hostMeta || {}, async () => blenderModelEdit(parsedArgs, execCtx), execCtx);
+        } else if (name === "blender.referenceSculpt") {
+          res = await plusKernel._runWithSecurity("Blender", "BlenderHD.reference_sculpt", RiskLevel.WRITE, parsedArgs, execCtx?.hostMeta || {}, async () => blenderReferenceSculpt(parsedArgs, execCtx), execCtx);
+        } else if (name === "blender.referenceCompare") {
+          res = await plusKernel._runWithSecurity("Blender", "BlenderHD.reference_compare", RiskLevel.WRITE, parsedArgs, execCtx?.hostMeta || {}, async () => blenderReferenceCompare(parsedArgs, execCtx), execCtx);
+        } else if (name === "blender.referencePlan") {
+          res = await plusKernel._runWithSecurity("Blender", "BlenderHD.reference_plan", RiskLevel.READ, parsedArgs, execCtx?.hostMeta || {}, async () => blenderReferencePlan(parsedArgs.reference_path || parsedArgs.path, parsedArgs, execCtx), execCtx);
+        } else if (name === "blender.reconstruct") {
+          res = await plusKernel._runWithSecurity("Blender", "BlenderHD.reconstruct", RiskLevel.WRITE, parsedArgs, execCtx?.hostMeta || {}, async () => blenderReconstruct(parsedArgs.reference_path || parsedArgs.model_path || parsedArgs.path, parsedArgs, execCtx), execCtx);
+        } else if (name === "blender.polish") {
+          res = await plusKernel._runWithSecurity("Blender", "BlenderHD.polish", RiskLevel.WRITE, parsedArgs, execCtx?.hostMeta || {}, async () => blenderPolish(parsedArgs.model_path || parsedArgs.path, parsedArgs, execCtx), execCtx);
+        } else if (name === "blender.animateCamera") {
+          res = await plusKernel._runWithSecurity("Blender", "BlenderHD.animate_camera", RiskLevel.WRITE, parsedArgs, execCtx?.hostMeta || {}, async () => blenderAnimateCamera(parsedArgs.model_path || parsedArgs.path, parsedArgs, execCtx), execCtx);
+        } else if (name === "blender.renderFinal") {
+          res = await plusKernel._runWithSecurity("Blender", "BlenderHD.render_final", RiskLevel.WRITE, parsedArgs, execCtx?.hostMeta || {}, async () => blenderRenderFinal(parsedArgs.model_path || parsedArgs.path, parsedArgs, execCtx), execCtx);
         } else if (name === "debug.diagnostics") {
           res = { ok: true, success: true, domain: "Guide", action: "diagnostics", data: getDiagnostics(parsedArgs), error: null };
         } else if (name === "debug.trace") {
@@ -624,7 +669,7 @@ export async function runCodeMode(plusKernel, params = {}, ctx = {}) {
             "files.multiPatch", "files.editLines", "files.insertLines", "files.deleteLines", "files.diff",
             "files.grep", "files.tree", "files.outline", "files.readSymbol", "files.checkSyntax", "files.undoLast", "files.removeTempDir",
             "blender.status", "blender.run", "blender.headlessRun", "blender.backupBlend", "blender.fromImage", "blender.inspect", "blender.export", "blender.preview",
-            "blender.plan", "blender.blockout", "blender.refine", "blender.lookdev", "blender.auditQuality", "blender.measureAssembly", "blender.hdBuild",
+            "blender.modelOps", "blender.modelInfo", "blender.modelEdit", "blender.referenceSculpt", "blender.referenceCompare", "blender.referencePlan", "blender.reconstruct", "blender.plan", "blender.blockout", "blender.refine", "blender.lookdev", "blender.auditQuality", "blender.measureAssembly", "blender.hdBuild",
             "debug.diagnostics", "debug.trace", "help", "snippets",
           ];
           const didYouMean = suggestClosest(name, knownShortcuts);

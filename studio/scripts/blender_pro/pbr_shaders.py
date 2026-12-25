@@ -246,6 +246,143 @@ PRESETS = {
         "emission": (1.0, 0.82, 0.52, 1.0),
         "emission_strength": 4.2,
     },
+    # Automotive, Architecture, Interior & Character presets (v1.2 HD Upgrade)
+    "car_paint_red": {
+        "color_a": (0.76, 0.05, 0.06, 1.0),
+        "color_b": (0.48, 0.02, 0.03, 1.0),
+        "metallic": 0.72,
+        "rough_min": 0.08,
+        "rough_max": 0.16,
+        "scale": 140.0,
+        "stretch": (1.0, 1.0, 1.0),
+        "bump": 0.004,
+        "coat": 1.0,
+        "coat_rough": 0.02,
+        "edge_wear": 0.10,
+    },
+    "chrome_polished": {
+        "color_a": (0.90, 0.92, 0.95, 1.0),
+        "color_b": (0.76, 0.79, 0.84, 1.0),
+        "metallic": 1.0,
+        "rough_min": 0.14,
+        "rough_max": 0.26,
+        "scale": 65.0,
+        "stretch": (1.0, 4.0, 1.0),
+        "bump": 0.012,
+        "coat": 0.15,
+        "anisotropic": 0.35,
+        "edge_wear": 0.18,
+    },
+    "tire_rubber": {
+        "color_a": (0.055, 0.055, 0.06, 1.0),
+        "color_b": (0.028, 0.028, 0.032, 1.0),
+        "metallic": 0.0,
+        "rough_min": 0.68,
+        "rough_max": 0.90,
+        "scale": 90.0,
+        "stretch": (1.0, 1.0, 1.0),
+        "bump": 0.11,
+        "coat": 0.0,
+    },
+    "enamel_ivory_wall": {
+        "color_a": (0.86, 0.83, 0.74, 1.0),
+        "color_b": (0.70, 0.66, 0.56, 1.0),
+        "metallic": 0.0,
+        "rough_min": 0.28,
+        "rough_max": 0.48,
+        "scale": 24.0,
+        "stretch": (1.0, 1.0, 1.0),
+        "bump": 0.025,
+        "coat": 0.45,
+        "coat_rough": 0.16,
+        "edge_wear": 0.20,
+    },
+    "vinyl_upholstery": {
+        "color_a": (0.24, 0.15, 0.10, 1.0),
+        "color_b": (0.14, 0.08, 0.05, 1.0),
+        "metallic": 0.0,
+        "rough_min": 0.38,
+        "rough_max": 0.55,
+        "scale": 110.0,
+        "stretch": (1.0, 1.0, 1.0),
+        "bump": 0.075,
+        "coat": 0.12,
+        "edge_wear": 0.22,
+    },
+    "linoleum_floor": {
+        "color_a": (0.22, 0.23, 0.25, 1.0),
+        "color_b": (0.13, 0.14, 0.16, 1.0),
+        "metallic": 0.0,
+        "rough_min": 0.36,
+        "rough_max": 0.62,
+        "scale": 32.0,
+        "stretch": (1.0, 1.0, 1.0),
+        "bump": 0.05,
+        "coat": 0.18,
+        "edge_wear": 0.26,
+    },
+    "concrete_architectural": {
+        "color_a": (0.48, 0.49, 0.50, 1.0),
+        "color_b": (0.30, 0.31, 0.33, 1.0),
+        "metallic": 0.0,
+        "rough_min": 0.58,
+        "rough_max": 0.86,
+        "scale": 18.0,
+        "stretch": (1.0, 1.0, 1.0),
+        "bump": 0.12,
+        "coat": 0.0,
+        "edge_wear": 0.22,
+    },
+    "skin_sss": {
+        "color_a": (0.86, 0.64, 0.50, 1.0),
+        "color_b": (0.72, 0.49, 0.37, 1.0),
+        "metallic": 0.0,
+        "rough_min": 0.36,
+        "rough_max": 0.52,
+        "scale": 75.0,
+        "stretch": (1.0, 1.0, 1.0),
+        "bump": 0.018,
+        "coat": 0.08,
+        "sss": 0.35,
+    },
+    "fluorescent_tube": {
+        "color_a": (0.94, 0.98, 0.92, 1.0),
+        "color_b": (0.86, 0.94, 0.86, 1.0),
+        "metallic": 0.0,
+        "rough_min": 0.08,
+        "rough_max": 0.18,
+        "scale": 12.0,
+        "stretch": (1.0, 1.0, 1.0),
+        "bump": 0.005,
+        "coat": 0.3,
+        "emission": (0.90, 0.98, 0.90, 1.0),
+        "emission_strength": 6.5,
+    },
+    "taillight_emissive": {
+        "color_a": (0.92, 0.06, 0.05, 1.0),
+        "color_b": (0.65, 0.02, 0.02, 1.0),
+        "metallic": 0.0,
+        "rough_min": 0.06,
+        "rough_max": 0.14,
+        "scale": 20.0,
+        "stretch": (1.0, 1.0, 1.0),
+        "bump": 0.005,
+        "coat": 1.0,
+        "emission": (1.0, 0.08, 0.06, 1.0),
+        "emission_strength": 5.5,
+    },
+    "stylized_blue": {
+        "color_a": (0.10, 0.36, 0.88, 1.0),
+        "color_b": (0.05, 0.22, 0.65, 1.0),
+        "metallic": 0.05,
+        "rough_min": 0.28,
+        "rough_max": 0.44,
+        "scale": 35.0,
+        "stretch": (1.0, 1.0, 1.0),
+        "bump": 0.02,
+        "coat": 0.22,
+        "sss": 0.10,
+    },
 }
 
 
@@ -410,3 +547,88 @@ def assign_material(obj, mat):
     else:
         obj.data.materials[0] = mat
     return obj
+
+
+def apply_three_scale_imperfections(mat, macro_scale=2.2, wear_strength=0.16, micro_bump=0.045):
+    """
+    Upgrade any Principled BSDF material with 3-scale surface realism (Blender 5.x safe):
+    1) Macro: broad subtle color/roughness unevenness across the surface.
+    2) Medium: ambient-occlusion contact grime / localized edge darkening (reuses existing AO node if present).
+    3) Micro: fine high-frequency grain/scratches fed into Bump normal.
+    """
+    if not mat or not mat.use_nodes or not mat.node_tree:
+        return mat
+    nt = mat.node_tree
+    bsdf = next((n for n in nt.nodes if n.type == "BSDF_PRINCIPLED"), None)
+    if not bsdf:
+        return mat
+    if nt.nodes.get("Z3ScaleMacro"):
+        return mat  # already upgraded
+    has_existing_ao = any(n.type == "AMBIENT_OCCLUSION" for n in nt.nodes)
+    has_existing_bump = any(n.type == "BUMP" for n in nt.nodes)
+    if has_existing_ao and has_existing_bump:
+        return mat  # already a full procedural PBR shader (avoid duplicate AO ray sampling)
+
+    tex_coord = next((n for n in nt.nodes if n.type == "TEX_COORD"), None)
+    if tex_coord is None:
+        tex_coord = nt.nodes.new("ShaderNodeTexCoord")
+        tex_coord.name = "Z3ScaleCoord"
+        tex_coord.location = (-980, -340)
+
+    # 1) Macro noise
+    n_macro = nt.nodes.new("ShaderNodeTexNoise")
+    n_macro.name = "Z3ScaleMacro"
+    n_macro.location = (-720, -280)
+    _set_input(n_macro, "Scale", float(macro_scale))
+    _set_input(n_macro, "Detail", 3.0)
+    _set_input(n_macro, "Roughness", 0.55)
+    _link(nt, tex_coord, "Object", n_macro, "Vector")
+
+    # 2) Medium AO contact wear (only if no AO node already exists)
+    bc_sock = bsdf.inputs.get("Base Color")
+    if not has_existing_ao and bc_sock is not None:
+        ao = nt.nodes.new("ShaderNodeAmbientOcclusion")
+        ao.name = "Z3ScaleAO"
+        ao.samples = 4
+        ao.location = (-520, -100)
+        _set_input(ao, "Distance", 0.25)
+
+        base_col = tuple(bc_sock.default_value) if not bc_sock.is_linked else (0.5, 0.5, 0.5, 1.0)
+        ao_mix = nt.nodes.new("ShaderNodeMix")
+        ao_mix.name = "Z3ScaleAOMix"
+        ao_mix.data_type = "RGBA"
+        ao_mix.blend_type = "MULTIPLY"
+        ao_mix.location = (-220, 40)
+        _set_input(ao_mix, "Factor", float(max(0.0, min(0.6, wear_strength))))
+        if bc_sock.is_linked:
+            src_sock = bc_sock.links[0].from_socket
+            nt.links.new(src_sock, ao_mix.inputs[6])
+        else:
+            ao_mix.inputs[6].default_value = base_col
+        _link(nt, ao, "Color", ao_mix, "B")
+        nt.links.new(ao_mix.outputs[2], bc_sock)
+
+    # 3) Micro grain bump layered safely
+    n_micro = nt.nodes.new("ShaderNodeTexNoise")
+    n_micro.name = "Z3ScaleMicro"
+    n_micro.location = (-720, -480)
+    _set_input(n_micro, "Scale", float(macro_scale) * 24.0)
+    _set_input(n_micro, "Detail", 6.0)
+    _set_input(n_micro, "Roughness", 0.68)
+    _link(nt, tex_coord, "Object", n_micro, "Vector")
+
+    norm_sock = bsdf.inputs.get("Normal")
+    if norm_sock is not None and float(micro_bump) > 0.0:
+        bump = nt.nodes.new("ShaderNodeBump")
+        bump.name = "Z3ScaleMicroBump"
+        bump.location = (-220, -420)
+        _set_input(bump, "Strength", float(micro_bump))
+        _set_input(bump, "Distance", 0.003)
+        _link(nt, n_micro, "Fac", bump, "Height")
+        if norm_sock.is_linked:
+            prev_norm = norm_sock.links[0].from_socket
+            nt.links.new(prev_norm, bump.inputs.get("Normal"))
+        nt.links.new(bump.outputs.get("Normal"), norm_sock)
+
+    return mat
+

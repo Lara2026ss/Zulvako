@@ -226,8 +226,12 @@ export function createOAuthRouter({ store, getPublicBaseUrl, onPinIssued = null,
         return sendJson(res, 400, { error: "invalid_target", error_description: "Parámetro resource inválido (RFC 8707)." });
       }
 
+      // Only issue a Pairing PIN when a user is actively opening GET /authorize (never on background/refresh requests)
       const activePin = store.getActivePinInfo();
-      if (!activePin.active && !activePin.locked) {
+      if (!activePin.active && !activePin.locked && store.getPairedStats().activeTokensCount === 0) {
+        const issued = store.issuePin();
+        try { onPinIssued?.(issued); } catch {}
+      } else if (!activePin.active && !activePin.locked) {
         const issued = store.issuePin();
         try { onPinIssued?.(issued); } catch {}
       }

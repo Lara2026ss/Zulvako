@@ -64,6 +64,7 @@ export function buildAdminStatus(gw) {
       })(),
       pulseX: { alive: Boolean(gw.pulseXAlive), config: loadPulseConfig() },
       liveStream: gw.streamAuth ? gw.streamAuth.getStatus() : { enabled: false, active_tokens: 0, active_streams: 0, token_required: true },
+      agentRegistry: gw.agentRegistry ? gw.agentRegistry.getSnapshot() : { active_leases: [], known_agents: [], by_source: {} },
       clients: typeof gw.store.listClients === "function" ? gw.store.listClients() : [],
       pinInfo,
       auditEvents: readRecentAuditEvents(20),
@@ -119,6 +120,7 @@ export async function handleMcpRoute(gw, req, res) {
       if (sessionId && gw.sessions.has(sessionId)) {
         const entry = gw.sessions.get(sessionId);
         entry.lastUsedAt = Date.now();
+        const headerAgentId = req.headers["x-sakiro-agent-id"] ? String(req.headers["x-sakiro-agent-id"]).trim() : "";
         let parsedBody;
         if (req.method === "POST") {
           const raw = await readBoundedBody(req, MAX_MCP_BODY_BYTES);
@@ -127,6 +129,13 @@ export async function handleMcpRoute(gw, req, res) {
             parsedBody = raw.trim() ? JSON.parse(raw) : undefined;
           } catch {
             return sendJson(res, 400, { jsonrpc: "2.0", error: { code: -32700, message: "Parse error" }, id: null });
+          }
+          if (headerAgentId && parsedBody && typeof parsedBody === "object" && parsedBody.method === "tools/call") {
+            parsedBody.params = parsedBody.params && typeof parsedBody.params === "object" ? parsedBody.params : {};
+            parsedBody.params._meta = parsedBody.params._meta && typeof parsedBody.params._meta === "object" ? parsedBody.params._meta : {};
+            if (!parsedBody.params._meta.agent_id) {
+              parsedBody.params._meta.agent_id = headerAgentId;
+            }
           }
         }
         try {
@@ -179,10 +188,11 @@ export async function handleMcpRoute(gw, req, res) {
           }
 
           let activeSessionId = null;
-          const reqSource = gw._detectClientSource(req, String(parsedBody?.params?.clientInfo?.name || ""));
+          const reqSource = "gemini_app";
           const mcpServer = createZulvakoMcpServer(gw.kernel, {
             isRemote: true,
             source: reqSource,
+            agentRegistry: gw.agentRegistry,
             toolMode: gw.toolMode || undefined,
             remotePolicy: () => gw.remotePolicy,
             isPaused: () => gw.paused,

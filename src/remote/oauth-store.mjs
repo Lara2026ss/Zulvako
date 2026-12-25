@@ -16,8 +16,10 @@ const PIN_TTL_MS = 300_000;
 const LOCKOUT_MS = 15 * 60_000;
 const MAX_PIN_FAILURES = 5;
 const AUTH_CODE_TTL_MS = 120_000;
-const ACCESS_TOKEN_TTL_MS = 3600_000;
-const REFRESH_TOKEN_TTL_MS = 30 * 24 * 3600_000;
+const ACCESS_TOKEN_TTL_MS = 7_200_000; // 2h
+const REFRESH_TOKEN_TTL_MS = 90 * 24 * 3600_000; // 90d
+const REFRESH_GRACE_MS = 15_000; // 15s concurrency grace window for parallel refresh requests
+const MAX_REFRESH_GRACE_ENTRIES = 200;
 
 export function sha256Hex(value) {
   return crypto.createHash("sha256").update(String(value || ""), "utf8").digest("hex");
@@ -42,6 +44,8 @@ export class OAuthStore {
     this._authCodes = new Map();
     this._csrfTokens = new Map();
     this._cache = new Map();
+    this._refreshGrace = new Map(); // refreshHash -> { familyId, clientId, resource, rotatedAt, iv, tag, enc }
+    this._graceKey = crypto.randomBytes(32); // Ephemeral per-process key; never written to disk
     this._pinState = null;
     this._failedAttempts = 0;
     this._lockedUntil = 0;
@@ -329,12 +333,60 @@ export class OAuthStore {
     return rec;
   }
 
+  _encryptGracePair(tokenResponse) {
+    const iv = crypto.randomBytes(12);
+    const cipher = crypto.createCipheriv("aes-256-gcm", this._graceKey, iv);
+    const enc = Buffer.concat([cipher.update(JSON.stringify(tokenResponse), "utf8"), cipher.final()]);
+    const tag = cipher.getAuthTag();
+    return { iv, tag, enc };
+  }
+
+  _decryptGracePair(entry) {
+    const decipher = crypto.createDecipheriv("aes-256-gcm", this._graceKey, entry.iv);
+    decipher.setAuthTag(entry.tag);
+    const raw = Buffer.concat([decipher.update(entry.enc), decipher.final()]).toString("utf8");
+    return JSON.parse(raw);
+  }
+
+  _sweepRefreshGrace(now = Date.now()) {
+    for (const [k, v] of this._refreshGrace.entries()) {
+      if (now - v.rotatedAt > REFRESH_GRACE_MS) {
+        this._refreshGrace.delete(k);
+      }
+    }
+    while (this._refreshGrace.size > MAX_REFRESH_GRACE_ENTRIES) {
+      const oldestKey = this._refreshGrace.keys().next().value;
+      if (!oldestKey) break;
+      this._refreshGrace.delete(oldestKey);
+    }
+  }
+
   rotateRefreshToken(refreshToken, clientId = null, resource = null) {
     const hash = sha256Hex(refreshToken);
-    const store = this._readVaultJson(TOKENS_KEY, { access: {}, refresh: {}, retiredRefresh: {} });
     const now = Date.now();
+    this._sweepRefreshGrace(now);
 
-    // Reuse detection: if a rotated refresh token is presented again, revoke entire family!
+    // 15-second concurrency grace window: parallel refresh calls with the just-rotated token
+    // receive the cached nextPair instead of triggering false reuse-revocation.
+    const grace = this._refreshGrace.get(hash);
+    if (grace && now - grace.rotatedAt <= REFRESH_GRACE_MS) {
+      if (clientId && grace.clientId && grace.clientId !== clientId) {
+        return { ok: false, error: "invalid_grant", error_description: "Client mismatch." };
+      }
+      if (resource && grace.resource && resource !== grace.resource) {
+        return { ok: false, error: "invalid_target", error_description: "Resource mismatch (RFC 8707)." };
+      }
+      try {
+        const cachedPair = this._decryptGracePair(grace);
+        return { ok: true, tokenResponse: cachedPair, grace_replay: true };
+      } catch {
+        this._refreshGrace.delete(hash);
+      }
+    }
+
+    const store = this._readVaultJson(TOKENS_KEY, { access: {}, refresh: {}, retiredRefresh: {} });
+
+    // Reuse detection: if a rotated refresh token is presented again after grace window, revoke entire family!
     const retired = store.retiredRefresh?.[hash];
     if (retired) {
       this._revokeFamilyInStore(store, retired.familyId);
@@ -363,6 +415,17 @@ export class OAuthStore {
       familyId: rec.familyId,
       retiredRefreshHash: hash,
     });
+
+    const sealed = this._encryptGracePair(nextPair);
+    this._refreshGrace.set(hash, {
+      familyId: rec.familyId,
+      clientId: rec.clientId,
+      resource: rec.resource,
+      rotatedAt: now,
+      ...sealed,
+    });
+    this._sweepRefreshGrace(now);
+
     return { ok: true, tokenResponse: nextPair };
   }
 
@@ -383,6 +446,7 @@ export class OAuthStore {
   revokeAllTokens() {
     this._writeVaultJson(TOKENS_KEY, { access: {}, refresh: {}, retiredRefresh: {} });
     this._authCodes.clear();
+    this._refreshGrace.clear();
   }
 
   _revokeFamilyInStore(store, familyId) {
@@ -391,6 +455,9 @@ export class OAuthStore {
     }
     for (const [k, v] of Object.entries(store.refresh || {})) {
       if (v.familyId === familyId) delete store.refresh[k];
+    }
+    for (const [k, v] of this._refreshGrace.entries()) {
+      if (v.familyId === familyId) this._refreshGrace.delete(k);
     }
   }
 

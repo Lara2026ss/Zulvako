@@ -31,7 +31,11 @@ Additional perception tools:
 
 - **Burst pipeline:** `await pulse([{ verb: "attach", window_title: "..." }, { verb: "click_text", text: "..." }, { verb: "read" }])` (supports `@N` refs and accent-insensitive fuzzy matching).
 - **Unicode prompt pasting:** `await desktop.pastePrompt({ window: "Antigravity", text: "...", submit: false, restore_clipboard: true })`. Never type long Unicode prompts character-by-character.
-- **Game input (LWJGL/DirectX/RawInput):** `desktop.game.{click,place,mine,press,holdKey,hudRead,scanGrid,scan360,turnDeg,turnTo}`.
+- **Game input & live capture (LWJGL/DirectX/RawInput):**
+  - `desktop.game.observe({ window_title: "Minecraft", frames: 1, hud: true })` (auto-starts `desktop.live`, returns `_mcp_images` + `scene_map` + F3 HUD state).
+  - `desktop.game.actAndObserve(steps, { window_title: "Minecraft" })` (executes `desktop.game.sequence(steps)` + waits + returns `observe()` in 1 MCP call).
+  - `desktop.watch({ frames: 4, interval_ms: 180, live: true, only_changed: true })` (fast in-memory multi-frame burst).
+  - `desktop.game.{click,place,mine,press,holdKey,hudRead,scanGrid,scan360,turnDeg,turnTo}`.
 
 ## 5-Way User Toggle for Pulse X HUD & Audio
 

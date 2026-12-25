@@ -13,6 +13,7 @@ import { isInitializeRequest } from "@modelcontextprotocol/sdk/types.js";
 import { PlusKernel } from "../plus/plus-kernel.mjs";
 import { createZulvakoMcpServer } from "../../server.mjs";
 import { OAuthStore } from "./oauth-store.mjs";
+import { AgentRegistry } from "./agent-registry.mjs";
 import { OAuthBodyError, createOAuthRouter, readBoundedBody } from "./oauth-router.mjs";
 import { getRemotePolicy, isTunneledRequest } from "./remote-policy.mjs";
 import { readRecentAuditEvents, renderLocalDashboardHtml } from "./local-dashboard.mjs";
@@ -53,6 +54,7 @@ export class RemoteGateway {
     this.kernel = options.kernel || new PlusKernel({ rootDir: ROOT_DIR, ...options.kernelOpts });
     this._ownsKernel = !options.kernel;
     this.store = new OAuthStore({ vaultDir: options.vaultDir || null });
+    this.agentRegistry = options.agentRegistry || new AgentRegistry();
     this.sessions = new Map(); // sessionId -> { transport, server, lastUsedAt }
     this.adminToken = crypto.randomBytes(32).toString("hex");
     this.streamAuth = new LiveStreamAuthManager({ enabled: options.liveStreamEnabled ?? null });
@@ -172,6 +174,7 @@ export class RemoteGateway {
     }
     this.streamAuth?.closeAllStreams();
     this.streamAuth?.revokeAll();
+    this.agentRegistry?.destroy?.();
     for (const [, entry] of this.sessions.entries()) {
       try { await entry.transport.close(); } catch {}
       try { await entry.server.close(); } catch {}

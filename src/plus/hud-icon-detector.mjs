@@ -9,8 +9,28 @@
  * use 'gemini_blue' as base.
  */
 
+import { narrateActivity, sanitizeHudLabel } from "./activity-narrator.mjs";
+
 export function getAgentBaseIcon(isRemote = false) {
   return isRemote ? "gemini" : "antigravity";
+}
+
+function finalizeHud(raw, meta = {}) {
+  const narrated = narrateActivity({
+    toolName: meta.toolName || "",
+    domain: meta.domain || "",
+    action: meta.action || "",
+    args: meta.args || {},
+    icon: raw?.icon || "",
+    isRemote: Boolean(meta.isRemote),
+  });
+  const label = sanitizeHudLabel(raw?.label || narrated.label, narrated.label || "Trabajando...");
+  const past_label = sanitizeHudLabel(raw?.past_label || narrated.past_label, "Completó la tarea");
+  return {
+    icon: raw?.icon || narrated.icon || getAgentBaseIcon(Boolean(meta.isRemote)),
+    label,
+    past_label,
+  };
 }
 
 function normalizeForDetect(text) {
@@ -190,13 +210,20 @@ function detectBySignalText(text, isRemote = false) {
 
 export function detectHudForToolCall({ name = "", args = {}, isRemote = false } = {}) {
   const toolName = String(name || "");
+  const action = String(args?.action || args?.operation || "");
+  const raw = detectHudForToolCallRaw({ name, args, isRemote });
+  return finalizeHud(raw, { toolName, action, args, isRemote });
+}
+
+function detectHudForToolCallRaw({ name = "", args = {}, isRemote = false } = {}) {
+  const toolName = String(name || "");
   const baseIcon = getAgentBaseIcon(isRemote);
 
   if (toolName === "search") {
     const q = String(args?.query || "").trim().slice(0, 20);
     const qSig = detectBySignalText(q, isRemote);
-    if (qSig) return { icon: qSig.icon, label: q ? `Buscando: ${q}` : qSig.label };
-    return { icon: "search", label: q ? `Buscando: ${q}` : "Buscando acciones..." };
+    if (qSig) return { icon: qSig.icon, label: q ? `Buscando ${q}` : qSig.label };
+    return { icon: "search", label: q ? `Buscando ${q}` : "Buscando acciones" };
   }
 
   const codeHint = String(args?.code || args?.script || "");
@@ -372,6 +399,11 @@ export function detectHudForToolCall({ name = "", args = {}, isRemote = false } 
 }
 
 export function detectHudForSubAction({ kind = "", domain = "", action = "", args = {}, isRemote = false } = {}) {
+  const raw = detectHudForSubActionRaw({ kind, domain, action, args, isRemote });
+  return finalizeHud(raw, { toolName: kind, domain, action, args, isRemote });
+}
+
+function detectHudForSubActionRaw({ kind = "", domain = "", action = "", args = {}, isRemote = false } = {}) {
   const k = String(kind || "");
   const dom = String(domain || "");
   const act = String(action || "");

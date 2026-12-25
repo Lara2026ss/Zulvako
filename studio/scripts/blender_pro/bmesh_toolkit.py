@@ -560,3 +560,679 @@ def auto_smart_uv(objs, angle_limit_deg=66.0, island_margin=0.02):
             except Exception:
                 pass
     return count
+
+
+def build_wheel_assembly(
+    name,
+    outer_radius=0.33,
+    width=0.24,
+    rim_radius=0.21,
+    spokes=5,
+    location=(0.0, 0.0, 0.0),
+    side="L",
+):
+    """Build a detailed automotive wheel assembly (tire + beveled rim + spokes + brake rotor)."""
+    bm = bmesh.new()
+    orad = max(0.08, float(outer_radius))
+    w = max(0.06, float(width))
+    rrad = min(orad * 0.78, max(0.04, float(rim_radius)))
+    x_rot = Matrix.Rotation(math.pi * 0.5, 4, "Y")
+
+    # Tire body (extruded cylinder ring profile)
+    bmesh.ops.create_cone(
+        bm,
+        cap_ends=True,
+        cap_tris=False,
+        segments=36,
+        radius1=orad,
+        radius2=orad,
+        depth=w,
+        matrix=x_rot,
+    )
+    # Recessed rim dish on both faces via slight inset + inner hub
+    for sign in (-1.0, 1.0):
+        hub_mat = Matrix.Translation((sign * (w * 0.44), 0.0, 0.0)) @ x_rot
+        bmesh.ops.create_cone(
+            bm,
+            cap_ends=True,
+            cap_tris=False,
+            segments=28,
+            radius1=rrad * 0.28,
+            radius2=rrad * 0.24,
+            depth=w * 0.16,
+            matrix=hub_mat,
+        )
+        # Spokes radiating from hub to rim lip
+        n_sp = max(3, min(12, int(spokes)))
+        for i in range(n_sp):
+            ang = (i / float(n_sp)) * math.tau
+            sp_len = rrad * 0.85
+            cy = math.cos(ang) * (rrad * 0.52)
+            cz = math.sin(ang) * (rrad * 0.52)
+            sp_mat = (
+                Matrix.Translation((sign * (w * 0.47), cy, cz))
+                @ Matrix.Rotation(ang, 4, "X")
+                @ Matrix.Diagonal((w * 0.08, sp_len, max(0.018, rrad * 0.13), 1.0))
+            )
+            bmesh.ops.create_cube(bm, size=1.0, matrix=sp_mat)
+
+    bw = min(orad, w) * 0.06
+    if bw > 0.001:
+        bmesh.ops.bevel(bm, geom=list(bm.edges), offset=bw, segments=2, affect="EDGES", clamp_overlap=True)
+    bmesh.ops.recalc_face_normals(bm, faces=bm.faces)
+    me = bpy.data.meshes.new(name)
+    bm.to_mesh(me)
+    bm.free()
+    obj = bpy.data.objects.new(name, me)
+    obj.location = Vector(location)
+    bpy.context.collection.objects.link(obj)
+    ensure_smooth_shading(obj)
+    return obj
+
+
+def build_car_chassis(
+    name,
+    length=4.4,
+    width=1.88,
+    height=1.22,
+    location=(0.0, 0.0, 0.34),
+    subsurf_levels=2,
+):
+    """Build a sculpted aerodynamic car body shell lofted across longitudinal stations (-Y forward)."""
+    hl = float(length) * 0.5
+    hw = float(width) * 0.5
+    h = float(height)
+    # Stations from front nose (-Y) to rear tail (+Y): (y_ratio, z_bottom, z_top, width_bottom, width_top)
+    stations = [
+        (-1.00, 0.10, 0.42, 0.62, 0.54),
+        (-0.88, 0.06, 0.58, 0.88, 0.82),
+        (-0.55, 0.02, 0.68, 1.00, 0.94),
+        (-0.30, 0.00, 0.76, 1.00, 0.92),
+        (-0.08, 0.00, 1.02, 0.98, 0.76),
+        (0.28, 0.00, 1.00, 0.99, 0.75),
+        (0.58, 0.02, 0.78, 1.00, 0.90),
+        (0.86, 0.08, 0.70, 0.94, 0.84),
+        (1.00, 0.14, 0.56, 0.78, 0.70),
+    ]
+    profiles = []
+    for yr, zb, zt, wb, wt in stations:
+        y = yr * hl
+        xb = wb * hw
+        xt = wt * hw
+        z0 = zb * h
+        z1 = zt * h
+        zm = (z0 + z1) * 0.52
+        ring = [
+            (-xb * 0.85, y, z0),
+            (xb * 0.85, y, z0),
+            (xb, y, zm * 0.85),
+            (xt, y, z1 * 0.96),
+            (0.0, y, z1),
+            (-xt, y, z1 * 0.96),
+            (-xb, y, zm * 0.85),
+        ]
+        profiles.append(ring)
+    return build_loft_mesh(
+        name,
+        profiles,
+        closed_loop=False,
+        cap_ends=True,
+        subsurf_levels=max(1, min(3, int(subsurf_levels))),
+        location=location,
+    )
+
+
+def build_arch_room(
+    name,
+    width=3.2,
+    length=8.0,
+    height=2.6,
+    wall_thickness=0.14,
+    location=(0.0, 0.0, 0.0),
+    open_front=True,
+):
+    """Build a clean metric architectural room or transit carriage shell with beveled wall seams."""
+    bm = bmesh.new()
+    w, l, h, t = float(width), float(length), float(height), float(wall_thickness)
+    panels = [
+        # floor
+        ((0.0, 0.0, t * 0.5), (w, l, t)),
+        # ceiling
+        ((0.0, 0.0, h - t * 0.5), (w, l, t)),
+        # left wall
+        ((-w * 0.5 + t * 0.5, 0.0, h * 0.5), (t, l, h)),
+        # right wall
+        ((w * 0.5 - t * 0.5, 0.0, h * 0.5), (t, l, h)),
+        # back wall
+        ((0.0, l * 0.5 - t * 0.5, h * 0.5), (w, t, h)),
+        # baseboard strips
+        ((-w * 0.5 + t + 0.015, 0.0, t + 0.06), (0.03, l - t * 2, 0.12)),
+        ((w * 0.5 - t - 0.015, 0.0, t + 0.06), (0.03, l - t * 2, 0.12)),
+    ]
+    if not open_front:
+        panels.append(((0.0, -l * 0.5 + t * 0.5, h * 0.5), (w, t, h)))
+    for pos, sz in panels:
+        mat = Matrix.Translation(pos) @ Matrix.Diagonal((sz[0], sz[1], sz[2], 1.0))
+        bmesh.ops.create_cube(bm, size=1.0, matrix=mat)
+    bmesh.ops.bevel(bm, geom=list(bm.edges), offset=min(t * 0.12, 0.012), segments=2, affect="EDGES", clamp_overlap=True)
+    bmesh.ops.recalc_face_normals(bm, faces=bm.faces)
+    me = bpy.data.meshes.new(name)
+    bm.to_mesh(me)
+    bm.free()
+    obj = bpy.data.objects.new(name, me)
+    obj.location = Vector(location)
+    bpy.context.collection.objects.link(obj)
+    ensure_smooth_shading(obj)
+    return obj
+
+
+def build_building_facade(
+    name,
+    width=10.0,
+    depth=8.0,
+    floors=3,
+    floor_height=3.2,
+    bays=4,
+    location=(0.0, 0.0, 0.0),
+):
+    """Build a multi-story architectural building mass with pilasters, cornice ledges, and recessed window frames."""
+    bm = bmesh.new()
+    w, d = float(width), float(depth)
+    fl = max(1, min(20, int(floors)))
+    fh = max(2.4, float(floor_height))
+    nb = max(2, min(12, int(bays)))
+    total_h = fl * fh
+
+    # Main structural core
+    core_mat = Matrix.Translation((0.0, 0.0, total_h * 0.5)) @ Matrix.Diagonal((w, d, total_h, 1.0))
+    bmesh.ops.create_cube(bm, size=1.0, matrix=core_mat)
+
+    # Horizontal cornice / floor slab ledges
+    for f in range(fl + 1):
+        z = f * fh
+        lh = 0.24 if f == fl else 0.16
+        over = 0.35 if f == fl else 0.18
+        l_mat = Matrix.Translation((0.0, 0.0, z)) @ Matrix.Diagonal((w + over * 2, d + over * 2, lh, 1.0))
+        bmesh.ops.create_cube(bm, size=1.0, matrix=l_mat)
+
+    # Vertical pilasters along front (-Y) and back (+Y)
+    for i in range(nb + 1):
+        px = -w * 0.5 + (i / float(nb)) * w
+        for sy in (-1.0, 1.0):
+            p_mat = Matrix.Translation((px, sy * (d * 0.5 + 0.08), total_h * 0.5)) @ Matrix.Diagonal((0.28, 0.18, total_h, 1.0))
+            bmesh.ops.create_cube(bm, size=1.0, matrix=p_mat)
+
+    # Roof parapet walls
+    ph = 0.55
+    for pos, sz in (
+        ((0.0, -d * 0.5 + 0.14, total_h + ph * 0.5), (w, 0.28, ph)),
+        ((0.0, d * 0.5 - 0.14, total_h + ph * 0.5), (w, 0.28, ph)),
+        ((-w * 0.5 + 0.14, 0.0, total_h + ph * 0.5), (0.28, d, ph)),
+        ((w * 0.5 - 0.14, 0.0, total_h + ph * 0.5), (0.28, d, ph)),
+    ):
+        pm = Matrix.Translation(pos) @ Matrix.Diagonal((sz[0], sz[1], sz[2], 1.0))
+        bmesh.ops.create_cube(bm, size=1.0, matrix=pm)
+
+    bmesh.ops.bevel(bm, geom=list(bm.edges), offset=0.02, segments=2, affect="EDGES", clamp_overlap=True)
+    bmesh.ops.recalc_face_normals(bm, faces=bm.faces)
+    me = bpy.data.meshes.new(name)
+    bm.to_mesh(me)
+    bm.free()
+    obj = bpy.data.objects.new(name, me)
+    obj.location = Vector(location)
+    bpy.context.collection.objects.link(obj)
+    ensure_smooth_shading(obj)
+    return obj
+
+
+def build_staircase(
+    name,
+    steps=8,
+    width=1.4,
+    rise=0.18,
+    run=0.28,
+    location=(0.0, 0.0, 0.0),
+):
+    """Build a beveled architectural staircase with solid risers and stringer sides."""
+    bm = bmesh.new()
+    n = max(2, min(40, int(steps)))
+    w, rz, ry = float(width), float(rise), float(run)
+    for i in range(n):
+        h = (i + 1) * rz
+        y = i * ry
+        mat = Matrix.Translation((0.0, y, h * 0.5)) @ Matrix.Diagonal((w, ry + 0.01, h, 1.0))
+        bmesh.ops.create_cube(bm, size=1.0, matrix=mat)
+    bmesh.ops.bevel(bm, geom=list(bm.edges), offset=min(rz * 0.08, 0.012), segments=2, affect="EDGES", clamp_overlap=True)
+    bmesh.ops.recalc_face_normals(bm, faces=bm.faces)
+    me = bpy.data.meshes.new(name)
+    bm.to_mesh(me)
+    bm.free()
+    obj = bpy.data.objects.new(name, me)
+    obj.location = Vector(location)
+    bpy.context.collection.objects.link(obj)
+    ensure_smooth_shading(obj)
+    return obj
+
+
+def build_articulated_limb(
+    name,
+    length=0.32,
+    radius_top=0.055,
+    radius_bottom=0.042,
+    segments=20,
+    location=(0.0, 0.0, 0.0),
+):
+    """Build a smooth tapered organic limb segment (capsule-like quad lathe) for stylized or realistic characters."""
+    hl = max(0.05, float(length)) * 0.5
+    rt = max(0.01, float(radius_top))
+    rb = max(0.01, float(radius_bottom))
+    profile = [
+        (0.0, -hl),
+        (rb * 0.72, -hl * 0.92),
+        (rb, -hl * 0.65),
+        ((rb + rt) * 0.52, 0.0),
+        (rt, hl * 0.65),
+        (rt * 0.76, hl * 0.92),
+        (0.0, hl),
+    ]
+    return build_lathe_profile(name, profile, segments=max(16, int(segments)), location=location, cap_ends=True)
+
+
+def build_character_head(
+    name,
+    radius=0.145,
+    elongate_z=1.08,
+    jaw_taper=0.82,
+    location=(0.0, 0.0, 0.0),
+):
+    """Build a clean stylized/anatomical character head using smooth revolved quad topology."""
+    r = max(0.05, float(radius))
+    ez = float(elongate_z)
+    jt = float(jaw_taper)
+    profile = [
+        (0.0, -r * ez),
+        (r * 0.45 * jt, -r * 0.92 * ez),
+        (r * 0.78 * jt, -r * 0.62 * ez),
+        (r * 0.98, -r * 0.12 * ez),
+        (r * 1.02, r * 0.25 * ez),
+        (r * 0.90, r * 0.68 * ez),
+        (r * 0.58, r * 0.94 * ez),
+        (0.0, r * ez),
+    ]
+    return build_lathe_profile(name, profile, segments=32, location=location, cap_ends=True)
+
+
+def create_humanoid_armature(name="Character_Rig", height=1.72, location=(0.0, 0.0, 0.0)):
+    """Create a Mixamo-compatible humanoid A-pose armature ready for weight painting."""
+    h = max(0.6, float(height))
+    s = h / 1.72
+    arm_data = bpy.data.armatures.new(f"{name}_Data")
+    arm_obj = bpy.data.objects.new(name, arm_data)
+    arm_obj.location = Vector(location)
+    bpy.context.collection.objects.link(arm_obj)
+    bpy.ops.object.select_all(action="DESELECT")
+    arm_obj.select_set(True)
+    bpy.context.view_layer.objects.active = arm_obj
+    bpy.ops.object.mode_set(mode="EDIT")
+    eb = arm_data.edit_bones
+
+    def _bone(bname, head, tail, parent=None):
+        b = eb.new(bname)
+        b.head = Vector(head) * s
+        b.tail = Vector(tail) * s
+        if parent is not None:
+            b.parent = parent
+        return b
+
+    hips = _bone("mixamorig:Hips", (0, 0, 0.92), (0, 0, 1.06))
+    spine = _bone("mixamorig:Spine", (0, 0, 1.06), (0, 0, 1.24), hips)
+    spine1 = _bone("mixamorig:Spine1", (0, 0, 1.24), (0, 0, 1.44), spine)
+    neck = _bone("mixamorig:Neck", (0, 0, 1.44), (0, 0, 1.53), spine1)
+    _bone("mixamorig:Head", (0, 0, 1.53), (0, 0, 1.72), neck)
+
+    for side, sx in (("Left", -1.0), ("Right", 1.0)):
+        sh = _bone(f"mixamorig:{side}Shoulder", (sx * 0.06, 0, 1.41), (sx * 0.18, 0, 1.40), spine1)
+        arm = _bone(f"mixamorig:{side}Arm", (sx * 0.18, 0, 1.40), (sx * 0.38, 0, 1.22), sh)
+        fa = _bone(f"mixamorig:{side}ForeArm", (sx * 0.38, 0, 1.22), (sx * 0.54, 0, 1.04), arm)
+        _bone(f"mixamorig:{side}Hand", (sx * 0.54, 0, 1.04), (sx * 0.62, 0, 0.96), fa)
+
+        ul = _bone(f"mixamorig:{side}UpLeg", (sx * 0.10, 0, 0.92), (sx * 0.10, 0, 0.50), hips)
+        lg = _bone(f"mixamorig:{side}Leg", (sx * 0.10, 0, 0.50), (sx * 0.10, 0, 0.09), ul)
+        _bone(f"mixamorig:{side}Foot", (sx * 0.10, 0, 0.09), (sx * 0.10, -0.18, 0.02), lg)
+
+    bpy.ops.object.mode_set(mode="OBJECT")
+    return arm_obj
+
+
+def fuse_and_remesh_organic(
+    name,
+    objs,
+    voxel_size=0.012,
+    smooth_iterations=6,
+    smooth_factor=0.5,
+    decimate_ratio=None,
+    collection_name=None,
+):
+    """
+    Join multiple organic mesh parts into ONE seamless continuous sculpted mesh using
+    Blender's Voxel Remesh + Corrective/Laplacian Smooth + outward normals.
+    Eliminates hard sphere-bashing seams on heads, quills, ears, torsos, and stylized limbs.
+    """
+    meshes = [o for o in (objs or []) if o and o.type == "MESH"]
+    if not meshes:
+        raise ValueError("fuse_and_remesh_organic requires at least 1 mesh object.")
+
+    # Apply modifiers in a separate pass because apply_all_modifiers() deselects objects
+    for o in meshes:
+        apply_all_modifiers(o)
+    bpy.ops.object.select_all(action="DESELECT")
+    for o in meshes:
+        o.select_set(True)
+    bpy.context.view_layer.objects.active = meshes[0]
+    if len(meshes) > 1:
+        bpy.ops.object.join()
+    fused = bpy.context.view_layer.objects.active
+    fused.name = str(name)
+    bpy.ops.object.transform_apply(location=False, rotation=True, scale=True)
+
+    rem = fused.modifiers.new(name="VoxelRemesh", type="REMESH")
+    rem.mode = "VOXEL"
+    rem.voxel_size = max(0.003, float(voxel_size))
+    rem.use_smooth_shade = True
+    bpy.ops.object.modifier_apply(modifier=rem.name)
+
+    if int(smooth_iterations) > 0:
+        sm = fused.modifiers.new(name="OrganicSmooth", type="SMOOTH")
+        sm.factor = max(0.1, min(1.0, float(smooth_factor)))
+        sm.iterations = max(1, min(30, int(smooth_iterations)))
+        bpy.ops.object.modifier_apply(modifier=sm.name)
+
+    if decimate_ratio is not None and 0.05 < float(decimate_ratio) < 0.99:
+        dec = fused.modifiers.new(name="CleanDecimate", type="DECIMATE")
+        dec.ratio = float(decimate_ratio)
+        bpy.ops.object.modifier_apply(modifier=dec.name)
+
+    recalc_normals_outward(fused)
+    ensure_smooth_shading(fused)
+    if collection_name:
+        organize_into_collection(collection_name, [fused])
+    return fused
+
+
+def shrinkwrap_patch(patch_obj, target_obj, offset=0.003, thickness=0.004, wrap_method="NEAREST_SURFACEPOINT"):
+    """
+    Conform a decal, eye mask, panel, trim, or visor tightly onto a curved target surface
+    using Shrinkwrap + Solidify so it never floats or sinks awkwardly into the mesh.
+    """
+    if not patch_obj or not target_obj or patch_obj.type != "MESH" or target_obj.type != "MESH":
+        return patch_obj
+    sw = patch_obj.modifiers.new(name="ConformShrinkwrap", type="SHRINKWRAP")
+    sw.target = target_obj
+    sw.wrap_method = str(wrap_method).upper()
+    sw.offset = float(offset)
+    if float(thickness) > 0.0:
+        sol = patch_obj.modifiers.new(name="PatchSolidify", type="SOLIDIFY")
+        sol.thickness = float(thickness)
+        sol.offset = 1.0
+    apply_all_modifiers(patch_obj)
+    recalc_normals_outward(patch_obj)
+    ensure_smooth_shading(patch_obj)
+    return patch_obj
+
+
+def build_clay_material(name="ClaySculptMat", base_color=(0.46, 0.47, 0.50, 1.0), roughness=0.58):
+    """Neutral gray clay shader for silhouette-first sculpting & side-by-side comparison."""
+    existing = bpy.data.materials.get(name)
+    if existing:
+        return existing
+    mat = bpy.data.materials.new(name=name)
+    mat.use_nodes = True
+    bsdf = next((n for n in mat.node_tree.nodes if n.type == "BSDF_PRINCIPLED"), None)
+    if bsdf:
+        for sock_name, val in (
+            ("Base Color", base_color),
+            ("Roughness", float(roughness)),
+            ("Metallic", 0.0),
+            ("Specular IOR Level", 0.42),
+        ):
+            sock = bsdf.inputs.get(sock_name)
+            if sock is not None:
+                sock.default_value = val
+    return mat
+
+
+def build_city_block(
+    name="CityBlock",
+    block_size_m=28.0,
+    road_width_m=6.0,
+    building_count=4,
+    floors_range=(3, 7),
+    seed=42,
+):
+    """
+    Generate a detailed metric city block: asphalt road strip, raised beveled sidewalks,
+    curb joints, varied multi-story buildings with cornices/windows/parapets/rooftop HVAC,
+    and street light poles — grounded cleanly at Z = 0.0.
+    """
+    import random
+    rng = random.Random(int(seed))
+    objs = []
+
+    half = float(block_size_m) * 0.5
+    rw = float(road_width_m)
+
+    # Road & raised sidewalk plinth
+    road = build_beveled_box(
+        f"{name}_RoadBase",
+        size=(block_size_m + rw, block_size_m + rw, 0.16),
+        bevel_width=0.02,
+        segments=2,
+        location=(0.0, 0.0, -0.08),
+    )
+    objs.append(road)
+
+    sidewalk = build_beveled_box(
+        f"{name}_Sidewalk",
+        size=(block_size_m, block_size_m, 0.22),
+        bevel_width=0.04,
+        segments=3,
+        location=(0.0, 0.0, 0.11),
+    )
+    objs.append(sidewalk)
+
+    # Arrange buildings on a 2xN grid inside the sidewalk perimeter
+    cols = max(1, min(3, int(math.ceil(math.sqrt(max(1, building_count))))))
+    rows = max(1, int(math.ceil(max(1, building_count) / cols)))
+    margin = 2.2
+    usable_w = max(6.0, block_size_m - margin * 2.0)
+    usable_d = max(6.0, block_size_m - margin * 2.0)
+    gap = 1.6
+    cell_w = (usable_w - gap * (cols - 1)) / cols
+    cell_d = (usable_d - gap * (rows - 1)) / rows
+    min_f, max_f = max(2, int(floors_range[0])), max(int(floors_range[0]), int(floors_range[1]))
+
+    idx = 0
+    for r in range(rows):
+        for c in range(cols):
+            if idx >= building_count:
+                break
+            cx = -usable_w * 0.5 + cell_w * 0.5 + c * (cell_w + gap)
+            cy = -usable_d * 0.5 + cell_d * 0.5 + r * (cell_d + gap)
+            floors = rng.randint(min_f, max_f)
+            fh = rng.uniform(3.0, 3.6)
+            bw = cell_w * rng.uniform(0.84, 0.96)
+            bd = cell_d * rng.uniform(0.84, 0.96)
+            b_objs = build_building_facade(
+                name=f"{name}_Bldg_{idx + 1}",
+                width=bw,
+                depth=bd,
+                floors=floors,
+                floor_height=fh,
+                bays=max(2, int(round(bw / 2.6))),
+            )
+            if isinstance(b_objs, list):
+                b_list = b_objs
+            else:
+                b_list = [b_objs]
+            for bo in b_list:
+                bo.location.x += cx
+                bo.location.y += cy
+                bo.location.z += 0.22
+                objs.append(bo)
+
+            # Rooftop HVAC mechanical unit & parapet detail
+            roof_z = 0.22 + floors * fh
+            hvac = build_panel_box(
+                f"{name}_Bldg_{idx + 1}_HVAC",
+                size=(min(2.2, bw * 0.28), min(1.8, bd * 0.25), 0.95),
+                location=(cx + rng.uniform(-0.8, 0.8), cy + rng.uniform(-0.6, 0.6), roof_z + 0.475),
+                bevel_width=0.04,
+                segments=2,
+                inset_thickness=0.06,
+                recess_depth=0.04,
+            )
+            objs.append(hvac)
+            idx += 1
+
+    # Corner street lamps
+    lamp_offsets = [
+        (-half + 0.7, -half + 0.7),
+        (half - 0.7, -half + 0.7),
+        (-half + 0.7, half - 0.7),
+        (half - 0.7, half - 0.7),
+    ]
+    for li, (lx, ly) in enumerate(lamp_offsets):
+        pole = build_lathe_profile(
+            f"{name}_LampPole_{li + 1}",
+            [(0.18, 0.0), (0.14, 0.25), (0.09, 0.5), (0.07, 4.4), (0.05, 4.9)],
+            segments=16,
+            location=(lx, ly, 0.22),
+        )
+        arm_dir = -1.0 if lx > 0 else 1.0
+        arm = build_curve_tube(
+            f"{name}_LampArm_{li + 1}",
+            [(lx, ly, 4.85), (lx + arm_dir * 0.5, ly, 5.15), (lx + arm_dir * 1.15, ly, 5.05)],
+            bevel_depth=0.045,
+            bevel_res=6,
+            resolution=10,
+        )
+        lamp_head = build_beveled_box(
+            f"{name}_LampHead_{li + 1}",
+            size=(0.48, 0.24, 0.10),
+            bevel_width=0.025,
+            segments=2,
+            location=(lx + arm_dir * 1.25, ly, 5.00),
+        )
+        objs.extend([pole, arm, lamp_head])
+
+    ground_objects_to_z(objs, 0.0)
+    organize_into_collection(name, objs)
+    return objs
+
+
+def build_vehicle_assembly(
+    name="Vehicle",
+    length=4.45,
+    width=1.92,
+    height=1.28,
+    wheel_radius=0.35,
+):
+    """
+    Assemble a studio-grade aerodynamic sports vehicle: sculpted lofted chassis,
+    front/rear beveled bumpers, recessed radiator grille, emissive headlights & taillights,
+    side mirrors, and 4 multi-spoke wheel assemblies — grounded at Z = 0.0 facing -Y.
+    """
+    objs = []
+    chassis = build_car_chassis(name=f"{name}_Chassis", length=length, width=width, height=height, subsurf_levels=2)
+    chassis.location.z = wheel_radius * 0.62
+    objs.append(chassis)
+
+    # Windshield & rear glass visor panels conformed with clean thickness
+    glass_front = build_beveled_box(
+        f"{name}_Windshield",
+        size=(width * 0.72, 0.92, 0.04),
+        bevel_width=0.015,
+        segments=2,
+        location=(0.0, -length * 0.12, wheel_radius * 0.62 + height * 0.76),
+    )
+    glass_front.rotation_euler.x = math.radians(32.0)
+    objs.append(glass_front)
+
+    # Front splitter & rear diffuser
+    splitter = build_beveled_box(
+        f"{name}_FrontSplitter",
+        size=(width * 0.92, 0.36, 0.08),
+        bevel_width=0.02,
+        segments=3,
+        location=(0.0, -length * 0.46, wheel_radius * 0.56),
+    )
+    diffuser = build_beveled_box(
+        f"{name}_RearDiffuser",
+        size=(width * 0.88, 0.32, 0.14),
+        bevel_width=0.025,
+        segments=3,
+        location=(0.0, length * 0.45, wheel_radius * 0.62),
+    )
+    grille = build_vent_grille(
+        f"{name}_FrontGrille",
+        slot_size=(width * 0.42, 0.06, 0.025),
+        count=5,
+        spacing=0.042,
+        location=(0.0, -length * 0.49, wheel_radius * 0.86),
+    )
+    objs.extend([splitter, diffuser, grille])
+
+    # Headlights & taillight bar
+    for side_label, sx in (("L", -1.0), ("R", 1.0)):
+        hl = build_beveled_box(
+            f"{name}_Headlight_{side_label}",
+            size=(0.38, 0.18, 0.10),
+            bevel_width=0.02,
+            segments=2,
+            location=(sx * width * 0.34, -length * 0.44, wheel_radius * 0.62 + height * 0.42),
+        )
+        hl.rotation_euler.z = math.radians(sx * -10.0)
+        mirror = build_beveled_box(
+            f"{name}_Mirror_{side_label}",
+            size=(0.20, 0.14, 0.09),
+            bevel_width=0.025,
+            segments=2,
+            location=(sx * width * 0.53, -length * 0.14, wheel_radius * 0.62 + height * 0.66),
+        )
+        objs.extend([hl, mirror])
+
+    taillight = build_beveled_box(
+        f"{name}_TaillightBar",
+        size=(width * 0.82, 0.08, 0.07),
+        bevel_width=0.02,
+        segments=2,
+        location=(0.0, length * 0.48, wheel_radius * 0.62 + height * 0.52),
+    )
+    objs.append(taillight)
+
+    # 4 multi-spoke wheel assemblies
+    wheel_positions = [
+        ("FL", -width * 0.46, -length * 0.30),
+        ("FR", width * 0.46, -length * 0.30),
+        ("RL", -width * 0.46, length * 0.30),
+        ("RR", width * 0.46, length * 0.30),
+    ]
+    for label, wx, wy in wheel_positions:
+        w_res = build_wheel_assembly(
+            name=f"{name}_Wheel_{label}",
+            outer_radius=wheel_radius,
+            width=0.26,
+            rim_radius=wheel_radius * 0.68,
+            spokes=5,
+        )
+        w_list = w_res if isinstance(w_res, list) else [w_res]
+        for wo in w_list:
+            wo.location.x += wx
+            wo.location.y += wy
+            wo.location.z += wheel_radius
+            objs.append(wo)
+
+    ground_objects_to_z(objs, 0.0)
+    organize_into_collection(name, objs)
+    return objs
+

@@ -178,7 +178,7 @@ export function searchCatalogDts(plusKernel, query = "", optionsOrLimit = 25) {
   const expanded = expandTokens(tokens);
   const cap = Math.max(1, Math.min(Number(opts.limit) || 15, 60));
   const includeDts = opts.include_dts !== false;
-  const maxChars = Math.max(400, Math.min(Number(opts.max_chars) || 12000, 24000));
+  const maxChars = Math.max(400, Math.min(Number(opts.max_chars) || 18000, 24000));
 
   const flags = {
     wantsCache: rawNorm.includes("cache"),

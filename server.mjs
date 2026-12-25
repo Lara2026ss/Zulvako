@@ -32,6 +32,7 @@ import {
 } from "./src/plus/plus-kernel.mjs";
 import { getSnippet } from "./src/plus/snippet-store.mjs";
 import { cleanStaleTempArtifacts } from "./src/plus/temp-gc.mjs";
+import { AgentRegistry, normalizeSourceClient } from "./src/remote/agent-registry.mjs";
 
 const CURRENT_FILE = fileURLToPath(import.meta.url);
 const ROOT_DIR = path.dirname(CURRENT_FILE);
@@ -115,8 +116,12 @@ const PLUS_PROMPTS = [
 
 export function createZulvakoMcpServer(kernel, options = {}) {
   const isRemote = Boolean(options.isRemote);
-  const clientSource = String(options.source || (isRemote ? "gemini_app" : "antigravity"));
-  const toolMode = options.toolMode || (isRemote ? process.env.ZULVAKO_REMOTE_TOOL_MODE || process.env.ZULVAKO_TOOL_MODE || "cloudflare" : undefined);
+  const sourceClient = normalizeSourceClient(options.source, isRemote);
+  const clientSource = isRemote ? "gemini_app" : "antigravity";
+  const envToolMode = process.env.SAKIRO_TOOL_MODE || process.env.ZULVAKO_TOOL_MODE || undefined;
+  const envRemoteToolMode = process.env.SAKIRO_REMOTE_TOOL_MODE || process.env.ZULVAKO_REMOTE_TOOL_MODE || envToolMode;
+  const toolMode = options.toolMode || (isRemote ? envRemoteToolMode || "cloudflare" : envToolMode);
+  const agentRegistry = options.agentRegistry || new AgentRegistry();
   const getRemotePolicy = typeof options.remotePolicy === "function" ? options.remotePolicy : () => options.remotePolicy || null;
   const isPaused = typeof options.isPaused === "function" ? options.isPaused : () => Boolean(options.isPaused);
   const getDefaultSessionId =
@@ -142,43 +147,23 @@ export function createZulvakoMcpServer(kernel, options = {}) {
     return { tools: kernel.listTools(toolMode ? { mode: toolMode } : {}) };
   });
 
-  let activeToolCalls = 0;
-  // 30-minute persistent agent ID registry (remembers each agent's ID across turns; auto-expires after 30 min)
-  const AGENT_ID_TTL_MS = 30 * 60_000;
-  const agentIdRegistry = new Map(); // sessionKey -> { agentId, lastSeenAt }
-  const resolvePersistentAgentId = (sessionKey, isRemoteClient, isSubagentCall) => {
-    const now = Date.now();
-    for (const [k, v] of agentIdRegistry.entries()) {
-      if (now - v.lastSeenAt > AGENT_ID_TTL_MS) agentIdRegistry.delete(k);
-    }
-    const baseKey = `${isRemoteClient ? "remote" : "local"}:${sessionKey || "default"}`;
-    let rec = agentIdRegistry.get(baseKey);
-    if (!rec) {
-      const randId = crypto.randomBytes(4).toString("hex");
-      rec = {
-        agentId: isRemoteClient ? `gemini_${randId}` : `antigravity_${randId}`,
-        lastSeenAt: now,
-      };
-      agentIdRegistry.set(baseKey, rec);
-    } else {
-      rec.lastSeenAt = now;
-    }
-    if (!isSubagentCall) return rec.agentId;
-    const subRand = crypto.randomBytes(3).toString("hex");
-    return `${rec.agentId}_sub_${subRand}`;
-  };
-
   server.setRequestHandler(CallToolRequestSchema, async (request, extra) => {
     const { name, arguments: args } = request.params;
-    activeToolCalls += 1;
-    const baseSid = String(getDefaultSessionId() || (isRemote ? "" : "stdio_default_session"));
-    const isSubagentCall = activeToolCalls > 1;
-    const agentId = resolvePersistentAgentId(baseSid, isRemote, isSubagentCall);
-    const isolatedSessionId = isSubagentCall ? `${baseSid || "agent"}_${agentId.slice(-6)}` : (baseSid || agentId);
+    const baseSid = String(getDefaultSessionId() || (isRemote ? "remote_default" : "stdio_default_session"));
+    const meta = request.params?._meta && typeof request.params._meta === "object" ? request.params._meta : {};
+    const lease = agentRegistry.acquireLease({
+      isRemote,
+      sourceClient,
+      parentSessionId: baseSid,
+      metaAgentId: meta.agent_id,
+      metaRole: meta.role,
+    });
+    const isolatedSessionId = lease.role === "main" ? baseSid : `${baseSid}_${lease.role}`;
+    const activeCount = agentRegistry.getActiveCount(lease.source_client, lease.parent_session_id);
     let envelope;
     let isPulseOwnHud = false;
     try {
-      const progressToken = request.params?._meta?.progressToken;
+      const progressToken = meta.progressToken;
       const onProgress =
         progressToken !== undefined && typeof extra?.sendNotification === "function"
           ? async (progress, total, message) => {
@@ -198,10 +183,14 @@ export function createZulvakoMcpServer(kernel, options = {}) {
         notifyHudStateBestEffort("thinking", hudLabel, {
           isRemote,
           source: clientSource,
-          agentId,
+          source_client: lease.source_client,
+          parent_session_id: lease.parent_session_id,
+          agent_id: lease.agent_id,
+          agentId: lease.agent_id,
+          role: lease.role,
           icon: hudIcon,
           ttlMs: 45000,
-          agents: activeToolCalls,
+          agents: activeCount,
           pillHidden: false,
           stayStandby: isRemote,
           standbyMs: 40000,
@@ -213,21 +202,31 @@ export function createZulvakoMcpServer(kernel, options = {}) {
         onLog: emitLog,
         isRemote,
         source: clientSource,
-        agentId,
+        source_client: lease.source_client,
+        parent_session_id: lease.parent_session_id,
+        agent_id: lease.agent_id,
+        agentId: lease.agent_id,
+        role: lease.role,
+        agentRegistry,
+        agentLease: lease,
         sessionId: isolatedSessionId,
         remotePolicy: getRemotePolicy(),
         isPaused,
         defaultSessionId: isolatedSessionId,
       });
     } finally {
-      activeToolCalls = Math.max(0, activeToolCalls - 1);
+      agentRegistry.releaseLease(lease);
     }
     if (!isPulseOwnHud) {
       const ok = envelope?.ok !== false && envelope?.success !== false;
       notifyHudStateBestEffort(ok ? "done" : "error", ok ? "Listo" : "Error", {
         isRemote,
         source: clientSource,
-        agentId,
+        source_client: lease.source_client,
+        parent_session_id: lease.parent_session_id,
+        agent_id: lease.agent_id,
+        agentId: lease.agent_id,
+        role: lease.role,
         icon: getAgentBaseIcon(isRemote),
         stayStandby: isRemote,
         standbyMs: 40000,

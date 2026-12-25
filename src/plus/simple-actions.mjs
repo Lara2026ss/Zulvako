@@ -180,7 +180,7 @@ export const SIMPLE_ACTIONS = {
       handler: async ({ studioKernel }, params, ctx) => {
         const steps = [];
         if (params.clear_scene) {
-          steps.push(await studioKernel.execute("Blender", { operation: "Blender.new_scene", args: { clear: true } }, ctx));
+          steps.push(await studioKernel.execute("Blender", { operation: "Blender.new_scene", args: { clearDefaults: true } }, ctx));
         }
         const mood = params.mood || "tech";
         steps.push(await studioKernel.execute("Blender", { operation: "Sets.lighting_mood", args: { mood } }, ctx));
@@ -191,7 +191,7 @@ export const SIMPLE_ACTIONS = {
           const subjectRes = await SIMPLE_ACTIONS.Blender.quick_model.handler({ studioKernel }, { preset: params.subject, ...params.subject_args }, ctx);
           steps.push(subjectRes);
         }
-        steps.push(await studioKernel.execute("Blender", { operation: "BlenderStudio.setup_camera", args: { location: params.camera_location, target: params.camera_target } }, ctx));
+        steps.push(await studioKernel.execute("Blender", { operation: "BlenderStudio.setup_camera", args: { location: params.camera_location, lookAt: params.camera_target } }, ctx));
         if (params.render_preview) {
           const renderRes = await studioKernel.execute("Blender", { operation: "Lookdev.preview_render", args: { output_path: params.output_path } }, ctx);
           steps.push(renderRes);
@@ -230,8 +230,8 @@ export const SIMPLE_ACTIONS = {
         if (params.material && res?.ok !== false) {
           const matName = params.material_name || `Mat_${preset}`;
           await studioKernel.execute("Blender", { operation: "BlenderStudio.create_pbr_material", args: { name: matName, ...params.material } }, ctx);
-          if (params.object_name || res?.data?.object_name) {
-            await studioKernel.execute("Blender", { operation: "BlenderStudio.assign_material", args: { object_name: params.object_name || res?.data?.object_name, material_name: matName } }, ctx);
+          if (params.object_name || res?.data?.object_name || res?.data?.object) {
+            await studioKernel.execute("Blender", { operation: "BlenderStudio.assign_material", args: { object: params.object_name || res?.data?.object_name || res?.data?.object, material: matName } }, ctx);
           }
         }
         return res;

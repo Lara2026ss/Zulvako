@@ -94,6 +94,164 @@ export const VM_PREFIX_PART2 = `
           }
           return invoke("shortcut", "pulse", "", { steps: normalized, task_label: opts?.task_label || "Control de juego", hud: opts?.hud !== false, ...(opts || {}) });
         },
+        observe: async (opts = {}) => {
+          const o = opts && typeof opts === "object" ? opts : {};
+          const winFilter = o.hwnd ? { hwnd: o.hwnd } : (o.window_title ? { window_title: o.window_title } : {});
+          const wantLive = o.live !== false;
+          const frames = Math.max(1, Math.min(8, Number(o.frames || 1)));
+          const startedAt = Date.now();
+          let visual = null;
+          if (wantLive) {
+            const st = await invokeInternal("desktop", "live", "", { op: "status" }).catch(() => null);
+            if (!st?.running) {
+              await invokeInternal("desktop", "live", "", {
+                op: "start",
+                fps: Number(o.fps || 12),
+                max_width: Number(o.max_width || 960),
+                quality: Number(o.quality || 72),
+                ...winFilter,
+              }).catch(() => null);
+            }
+            if (frames > 1) {
+              visual = await invoke("desktop", "watch", "", {
+                frames,
+                interval_ms: Number(o.interval_ms || 200),
+                live: true,
+                only_changed: Boolean(o.only_changed),
+                include_scene_map: o.include_scene_map !== false,
+                ...winFilter,
+              }).catch(() => null);
+            } else {
+              visual = await invoke("desktop", "live", "", {
+                op: "peek",
+                return_image: true,
+                include_scene_map: o.include_scene_map !== false,
+              }).catch(() => null);
+            }
+          }
+          if (!visual || visual.ok === false) {
+            visual = await invoke("desktop", "captureScreen", "", {
+              format: "jpeg",
+              max_width: Number(o.max_width || 960),
+              quality: Number(o.quality || 75),
+              fallback_map: o.include_scene_map !== false,
+              ...winFilter,
+            });
+          }
+          const [hud, mcMeta] = await Promise.all([
+            o.hud !== false
+              ? invokeInternal("desktop", "scanRegions", "", {
+                  preset: o.preset || "minecraft_f3",
+                  ocr: o.ocr !== false,
+                  capture_mode: o.capture_mode || "auto",
+                  ...winFilter,
+                }).catch(() => null)
+              : Promise.resolve(null),
+            invokeInternal("desktop", "minecraft", "", { mc_action: "coords.diagnose", mc_args: winFilter }).catch(() => null),
+          ]);
+          const capTs = Date.now();
+          const changed = visual?.changed ?? null;
+          const uiRes = await invokeInternal("desktop", "minecraft", "", {
+            mc_action: "ui.classify",
+            mc_args: { parsed: hud?.parsed || null, ocr_text: hud?.ocr_text || "" },
+          }).catch(() => null);
+          return {
+            ok: Boolean(visual?.ok !== false),
+            mode: wantLive ? "live" : "capture",
+            frame_id: visual?.seq != null ? "live_" + visual.seq : "cap_" + capTs,
+            capture_timestamp: capTs,
+            frame_age_ms: Math.max(0, capTs - startedAt),
+            geometry_version: mcMeta?.geometry_version || null,
+            capture_backend: wantLive && visual?.ok !== false ? "live_frame_hub" : "capture_screen",
+            ui_state: uiRes?.ui_state || "unknown",
+            secondary_states: uiRes?.secondary_states || [],
+            frames,
+            seq: visual?.seq ?? null,
+            changed,
+            verification_status: changed === true ? "confirmed_change" : changed === false ? "no_change" : "unverified",
+            scene_map: visual?.scene_map || null,
+            hud: hud ? { parsed: hud.parsed || null, day_phase: hud.full?.day_phase ?? null, avg_lum: hud.full?.avg_lum ?? null } : null,
+            visual,
+          };
+        },
+        actAndObserve: async (steps = [], opts = {}) => {
+          const o = opts && typeof opts === "object" ? opts : {};
+          const list = Array.isArray(steps) ? steps : [];
+          const normalized = [];
+          for (const st of list) {
+            if (!st || typeof st !== "object") continue;
+            normalized.push({ mode: "game", physical: true, raw_input: true, hold_ms: 64, settle_ms: 26, ...st });
+            if (Number(st.delay_ms) > 0) normalized.push({ op: "wait", ms: Number(st.delay_ms) });
+          }
+          const actionStartedAt = Date.now();
+          const action = normalized.length > 0
+            ? await invoke("shortcut", "pulse", "", { steps: normalized, task_label: o.task_label || "Juego: Act + Observe", hud: o.hud_overlay !== false })
+            : { ok: true, skipped: true };
+          const actionCompletedAt = Date.now();
+          await sleep(Math.max(40, Number(o.settle_ms || 120)));
+          const obs = await desktop.game.observe(o);
+          return {
+            ok: Boolean(action?.ok !== false && obs?.ok !== false),
+            action_started_at: actionStartedAt,
+            action_completed_at: actionCompletedAt,
+            frame_id: obs?.frame_id || null,
+            frame_age_ms: obs?.frame_age_ms ?? null,
+            geometry_version: obs?.geometry_version || null,
+            ui_state: obs?.ui_state || "unknown",
+            changed: obs?.changed ?? null,
+            verification_status: action?.ok === false ? "action_failed" : (obs?.verification_status || "unverified"),
+            action,
+            observation: obs,
+          };
+        },
+        calibrateCamera: (opts = {}) => invoke("desktop", "minecraft", "", { mc_action: "calibrateCamera", mc_args: opts || {} }),
+        coords: {
+          convert: (point, from = "capture", to = "screen", opts = {}) => invoke("desktop", "minecraft", "", { mc_action: "coords.convert", mc_args: { point, from, to, ...(opts || {}) } }),
+          diagnose: (opts = {}) => invoke("desktop", "minecraft", "", { mc_action: "coords.diagnose", mc_args: opts || {} }),
+        },
+        ui: {
+          classify: (opts = {}) => invoke("desktop", "minecraft", "", { mc_action: "ui.classify", mc_args: opts || {} }),
+        },
+        crafting: {
+          observe: (opts = {}) => invoke("desktop", "minecraft", "", { mc_action: "crafting.observe", mc_args: opts || {} }),
+          inspectRecipe: (opts = {}) => invoke("desktop", "minecraft", "", { mc_action: "crafting.inspectRecipe", mc_args: opts || {} }),
+          pickItem: (opts = {}) => invoke("desktop", "minecraft", "", { mc_action: "crafting.pickItem", mc_args: opts || {} }),
+          placeIngredient: (opts = {}) => invoke("desktop", "minecraft", "", { mc_action: "crafting.placeIngredient", mc_args: opts || {} }),
+          takeResult: (opts = {}) => invoke("desktop", "minecraft", "", { mc_action: "crafting.takeResult", mc_args: opts || {} }),
+          returnHeldItem: (opts = {}) => invoke("desktop", "minecraft", "", { mc_action: "crafting.returnHeldItem", mc_args: opts || {} }),
+          craft: (opts = {}) => invoke("desktop", "minecraft", "", { mc_action: "crafting.craft", mc_args: opts || {} }),
+        },
+        inventory: {
+          inspect: (opts = {}) => invoke("desktop", "minecraft", "", { mc_action: "inventory.inspect", mc_args: opts || {} }),
+          selectHotbarSlot: (opts = {}) => invoke("desktop", "minecraft", "", { mc_action: "inventory.selectHotbarSlot", mc_args: typeof opts === "number" ? { slot: opts } : (opts || {}) }),
+          inspectSlot: (opts = {}) => invoke("desktop", "minecraft", "", { mc_action: "inventory.inspectSlot", mc_args: opts || {} }),
+          moveItem: (opts = {}) => invoke("desktop", "minecraft", "", { mc_action: "inventory.moveItem", mc_args: opts || {} }),
+          splitStack: (opts = {}) => invoke("desktop", "minecraft", "", { mc_action: "inventory.splitStack", mc_args: opts || {} }),
+        },
+        emi: {
+          focusSearch: (opts = {}) => invoke("desktop", "minecraft", "", { mc_action: "emi.focusSearch", mc_args: opts || {} }),
+          search: (opts = {}) => invoke("desktop", "minecraft", "", { mc_action: "emi.search", mc_args: typeof opts === "string" ? { query: opts } : (opts || {}) }),
+          openRecipe: (opts = {}) => invoke("desktop", "minecraft", "", { mc_action: "emi.openRecipe", mc_args: opts || {} }),
+          readRecipe: (opts = {}) => invoke("desktop", "minecraft", "", { mc_action: "emi.readRecipe", mc_args: opts || {} }),
+          close: (opts = {}) => invoke("desktop", "minecraft", "", { mc_action: "emi.close", mc_args: opts || {} }),
+        },
+        create: {
+          inspectSetup: (opts = {}) => invoke("desktop", "minecraft", "", { mc_action: "create.inspectSetup", mc_args: opts || {} }),
+          verifyPressOverDepot: (opts = {}) => invoke("desktop", "minecraft", "", { mc_action: "create.verifyPressOverDepot", mc_args: opts || {} }),
+          checkRotation: (opts = {}) => invoke("desktop", "minecraft", "", { mc_action: "create.checkRotation", mc_args: opts || {} }),
+          checkProcessing: (opts = {}) => invoke("desktop", "minecraft", "", { mc_action: "create.checkProcessing", mc_args: opts || {} }),
+        },
+        memory: {
+          get: (sessionId) => invoke("desktop", "minecraft", "", { mc_action: "memory.get", mc_args: { session_id: sessionId } }),
+          update: (patch, sessionId) => invoke("desktop", "minecraft", "", { mc_action: "memory.update", mc_args: { patch, session_id: sessionId } }),
+          reset: (sessionId) => invoke("desktop", "minecraft", "", { mc_action: "memory.reset", mc_args: { session_id: sessionId } }),
+          planRecipe: (recipe, sessionId) => invoke("desktop", "minecraft", "", { mc_action: "memory.planRecipe", mc_args: { recipe, session_id: sessionId } }),
+        },
+        recorder: {
+          trace: (opts = {}) => invoke("desktop", "minecraft", "", { mc_action: "recorder.trace", mc_args: opts || {} }),
+          clear: () => invoke("desktop", "minecraft", "", { mc_action: "recorder.clear", mc_args: {} }),
+          replay: (frames = []) => invoke("desktop", "minecraft", "", { mc_action: "recorder.replay", mc_args: { frames } }),
+        },
       },
       record: (opts = {}) => invoke("desktop", "record", "", typeof opts === "string" ? { op: opts } : (opts || {})),
       watch: (opts = {}) => invoke("desktop", "watch", "", opts || {}),
@@ -191,6 +349,16 @@ export const VM_PREFIX_PART2 = `
       headlessRun: (filePath, opts = {}) => invoke("shortcut", "blender.headlessRun", "", typeof filePath === "string" ? { filePath, ...(opts || {}) } : (filePath || {})),
       backupBlend: (filePath) => invoke("shortcut", "blender.backupBlend", "", typeof filePath === "string" ? { filePath } : (filePath || {})),
       hdBuild: (spec, opts = {}) => invoke("shortcut", "blender.hdBuild", "", typeof spec === "string" ? { spec, ...(opts || {}) } : { spec: spec || {}, ...(opts || {}) }),
+      modelOps: () => invoke("shortcut", "blender.modelOps", "", {}),
+      modelInfo: (modelPath) => invoke("shortcut", "blender.modelInfo", "", typeof modelPath === "string" ? { model_path: modelPath } : (modelPath || {})),
+      modelEdit: (opts = {}) => invoke("shortcut", "blender.modelEdit", "", opts),
+      referenceSculpt: (opts = {}) => invoke("shortcut", "blender.referenceSculpt", "", opts),
+      referenceCompare: (opts = {}) => invoke("shortcut", "blender.referenceCompare", "", opts),
+      referencePlan: (refPath, opts = {}) => invoke("shortcut", "blender.referencePlan", "", typeof refPath === "string" ? { reference_path: refPath, ...(opts || {}) } : (refPath || {})),
+      reconstruct: (refPath, opts = {}) => invoke("shortcut", "blender.reconstruct", "", typeof refPath === "string" ? { reference_path: refPath, ...(opts || {}) } : (refPath || {})),
+      polish: (modelPath, opts = {}) => invoke("shortcut", "blender.polish", "", typeof modelPath === "string" ? { model_path: modelPath, ...(opts || {}) } : (modelPath || {})),
+      animateCamera: (modelPath, opts = {}) => invoke("shortcut", "blender.animateCamera", "", typeof modelPath === "string" ? { model_path: modelPath, ...(opts || {}) } : (modelPath || {})),
+      renderFinal: (modelPath, opts = {}) => invoke("shortcut", "blender.renderFinal", "", typeof modelPath === "string" ? { model_path: modelPath, ...(opts || {}) } : (modelPath || {})),
     };
     const debug = {
       diagnostics: (opts = {}) => invoke("shortcut", "debug.diagnostics", "", opts || {}),

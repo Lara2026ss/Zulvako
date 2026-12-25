@@ -9,17 +9,16 @@ description: "High-precision technical prompt authoring grounded in verified doc
 
 Use this skill when designing technical prompts, release missions, subagent briefs, or skill instructions that must execute cleanly in minimal turns.
 
-## Fast Workflow
+## Fast Workflow (Prompt Master)
 
-1. Verify every claimed API, version, model name, flag, and file path against real repo files or official docs before writing the prompt.
-2. Structure every prompt with:
-   - **Role & Target Runner:** explicit scope and current baseline version.
-   - **Objective:** 2 to 5 concrete, measurable outcomes.
-   - **Hard Invariants:** forbidden actions and preserved contracts up front.
-   - **Pre-Flight:** read-only inspections required before any edits.
-   - **Ordered Blocks:** small verifiable increments with exact target files.
-   - **Required Report:** exact metrics, command outputs, and proof required at close.
-3. Keep prompts free of filler prose, fake precision, unverified assumptions, and ambiguous "improve everything" directives.
+1. **Context Discovery:** If the purpose, target runner (Gemini App Remote vs. Antigravity), references, or Definition of Done are missing, ask up to 3-4 short clarifying questions first (`blender_3d`, `roblox_studio`, `live_gaming`, `technical_mcp`, or `general`).
+2. **Verify official docs:** Check real APIs, model prompting rules, Blender 5.x sockets, versions, flags, and file paths before writing constraints.
+3. **Route by domain (zero fluff, zero decoration):**
+   - **Blender 3D HD:** metric scale, 3-tier detail, gray clay first + front/side/3-4 comparison (`reconstruct`), bevel/solidify/remesh (`polish`), 3-scale PBR imperfections, Top-5 artificial cues loop (`auditQuality`), continuous camera physics (`animateCamera`), and `AgX` final render (`renderFinal`).
+   - **Roblox Studio:** exact `roblox.*` / `Studio.*` ops, server-authoritative anti-exploit checks, `Playtest.audit_scripts_errors`.
+   - **Live Gaming:** explicit coordinate space, perception before clicking, state-verification loop.
+   - **Technical / MCP:** Role & Runner, Hard Invariants, Pre-Flight, Ordered Blocks, Verification & Report Schema.
+4. Keep prompts free of filler prose, decorative banners, emojis, fake precision, and ambiguous "improve everything" directives.
 
 ## Guardrails & Verification
 

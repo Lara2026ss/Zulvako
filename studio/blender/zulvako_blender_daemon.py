@@ -1753,6 +1753,20 @@ def _handle_command(req):
         _refresh_live_viewports(shading_type="MATERIAL")
         return {"ok": all(x["ok"] for x in results), "executedSteps": len(results), "results": results}
 
+    # Fallback to modular Zulvako Blender Toolkit (Animation, Facial, Characters, Sets, VFX, Lookdev, MeshEdit, Interact, Commercial3D)
+    try:
+        import sys as _sys
+        _daemon_dir = os.path.dirname(os.path.abspath(__file__))
+        if _daemon_dir not in _sys.path:
+            _sys.path.insert(0, _daemon_dir)
+        from toolkit import dispatch as _toolkit_dispatch
+        _tk_res = _toolkit_dispatch(action, params)
+        if _tk_res is not None:
+            _refresh_live_viewports()
+            return _tk_res
+    except Exception as _tk_err:
+        return {"ok": False, "error": f"Toolkit dispatch error for '{action}': {_tk_err}"}
+
     return {"ok": False, "error": f"Unknown Blender daemon action: {action}"}
 
 

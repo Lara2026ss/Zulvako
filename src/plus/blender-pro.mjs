@@ -152,7 +152,11 @@ def _import_model(model_path):
 `;
 
 export async function blenderFromImage(params = {}, ctx = {}) {
-  const mode = String(params.mode || "relief").trim().toLowerCase();
+  const mode = String(params.mode || "rounded_volume").trim().toLowerCase();
+  if (mode === "rounded_volume" || mode === "visual_hull") {
+    const { blenderReferenceSculpt } = await import("./blender-model-workflow.mjs");
+    return blenderReferenceSculpt({ ...params, mode, reference_path: params.reference_path || params.image_path || params.imagePath || params.path || params.images?.front }, ctx);
+  }
   if (mode === "depth_external") {
     const extUrl = params.depth_api_url || process.env.ZULVAKO_DEPTH_API_URL;
     if (!extUrl) {
@@ -453,8 +457,8 @@ _write_result({'ok': True, 'format': fmt, 'output_path': out_path, 'bytes': os.p
 export async function blenderPreview(params = {}, ctx = {}) {
   const modelPath = validateSafePath(String(params.model_path || params.path || ""));
   if (!fs.existsSync(modelPath)) return { ok: false, code: "FILE_NOT_FOUND", error: `Modelo no encontrado: ${modelPath}` };
-  const tileW = Math.min(Math.max(Number(params.width || 280) || 280, 160), 480);
-  const tileH = Math.min(Math.max(Number(params.height || 280) || 280, 160), 480);
+  const tileW = Math.min(Math.max(Number(params.width || 280) || 280, 160), 768);
+  const tileH = Math.min(Math.max(Number(params.height || 280) || 280, 160), 768);
   const outPath = params.output_path ? validateSafePath(String(params.output_path)) : makeTempFile("preview_2x2", ".jpg");
 
   const pyBody = `
@@ -462,8 +466,16 @@ import numpy as np
 from mathutils import Vector
 ${PY_IMPORT_ANY}
 objs = _import_model(PAYLOAD['model_path'])
+names = PAYLOAD.get('object_names')
+if PAYLOAD['model_path'].lower().endswith('.blend'):
+    objs = [o for o in bpy.context.scene.objects if o.type in ('MESH','CURVE') and
+            (o.name in names if names else not o.name.startswith(('ZStudio_', 'Studio floor')) and not o.hide_render and
+             not any(c.name in ('Reference','Clay_Blockout','Studio_Lighting','Cameras') for c in o.users_collection))]
+    for o in bpy.context.scene.objects:
+        if o.type in ('MESH','CURVE','LIGHT') and o not in objs:
+            o.hide_render = True
 if not objs:
-    raise ValueError("El modelo no contiene mallas visibles.")
+    raise ValueError("El modelo no contiene objetos visibles para la vista previa.")
 tw, th = int(PAYLOAD['tile_w']), int(PAYLOAD['tile_h'])
 out_path = PAYLOAD['out_path']
 os.makedirs(os.path.dirname(os.path.abspath(out_path)), exist_ok=True)
@@ -505,6 +517,7 @@ _add_light("Fill", (-1.0, -0.6, 0.5), 90)
 _add_light("Rim", (0.0, 1.0, 0.8), 110)
 
 cam_data = bpy.data.cameras.new("PrevCam")
+cam_data.type = 'ORTHO'
 cam = bpy.data.objects.new("PrevCam", cam_data)
 bpy.context.collection.objects.link(cam)
 scene.camera = cam
@@ -522,6 +535,11 @@ try:
         cam.location = center + dvec.normalized() * dist
         direction = center - cam.location
         cam.rotation_euler = direction.to_track_quat('-Z', 'Y').to_euler()
+        bpy.context.view_layer.update()
+        inv = cam.matrix_world.to_quaternion().inverted()
+        projected = [inv @ ((o.matrix_world @ Vector(c)) - center) for o in objs for c in o.bound_box]
+        cam_data.ortho_scale = max(0.01, max(2*abs(p.x) for p in projected),
+                                   max(2*abs(p.y) for p in projected) * tw / th) * 1.15
         scene.render.filepath = tmp_tile
         bpy.ops.render.render(write_still=True)
         im = bpy.data.images.load(tmp_tile, check_existing=False)
@@ -542,11 +560,12 @@ sheet_img.pixels[:] = sheet.ravel().tolist()
 sheet_img.file_format = 'JPEG'
 scene.render.image_settings.file_format = 'JPEG'
 scene.render.image_settings.quality = 78
-sheet_img.save_render(filepath=out_path, scene=scene)
+sheet_img.filepath_raw = out_path
+sheet_img.save()
 _write_result({'ok': True, 'preview_path': out_path, 'width': tw * 2, 'height': th * 2, 'bytes': os.path.getsize(out_path), 'views': [v[0] for v in view_dirs]})
 `;
 
-  const res = await runBlenderJsonJob(pyBody, { model_path: modelPath, out_path: outPath, tile_w: tileW, tile_h: tileH }, { timeoutMs: 120_000, signal: ctx?.signal });
+  const res = await runBlenderJsonJob(pyBody, { model_path: modelPath, out_path: outPath, tile_w: tileW, tile_h: tileH, object_names: params.object_names || null }, { timeoutMs: 120_000, signal: ctx?.signal });
   if (!res.ok) return res;
   try {
     const buf = fs.readFileSync(res.preview_path);

@@ -19,15 +19,17 @@ test("Blender daemon exists inside Zulvako and preserves __name__ == '__main__'"
   assert.ok(src.includes('"__name__": "__main__"'), "Daemon execute_python must set __name__ to __main__");
 });
 
-test("BlenderHD.plan routes measurable objects to code and organic characters to generator_plus_blender", () => {
+test("BlenderHD.plan routes descriptive prompts to incremental modeling", () => {
   const carPlan = blenderPlan("GTA VI exotic supercar coupe");
   assert.equal(carPlan.ok, true);
-  assert.equal(carPlan.recommended_route, "code");
+  assert.equal(carPlan.recommended_route, "model_edit");
+  assert.equal(carPlan.requires_custom_spec, true);
   assert.ok(Array.isArray(carPlan.workflow_rules) && carPlan.workflow_rules.length >= 4);
 
   const charPlan = blenderPlan("stylized human hero character with cape");
   assert.equal(charPlan.ok, true);
-  assert.equal(charPlan.recommended_route, "generator_plus_blender");
+  assert.equal(charPlan.recommended_route, "model_edit");
+  assert.equal(charPlan.requires_custom_spec, true);
 });
 
 test("Remote Policy allows readonly Blender inspection and blocks OS-escape Python in balanced mode", () => {
