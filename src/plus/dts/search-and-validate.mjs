@@ -161,7 +161,7 @@ function scoreEntry(entry, rawNorm, tokens, expanded, flags) {
     const domLow = entry.domLow;
 
     if ((actLow.includes("cache_clear") || actLow.includes("cache_stats")) && !flags.wantsCache) score -= 34;
-    if (actLow.startsWith("pulse_") && !flags.wantsPulse) score -= 32;
+    if ((actLow.startsWith("pulse_") || actLow.startsWith("shunx_")) && !flags.wantsPulse) score -= 32;
     if (actLow.includes("pdf_merge") && !flags.wantsPdf) score -= 40;
     if ((actLow.includes("voice_synthesize") || actLow.includes("build_tiktok_short")) && !flags.wantsVoiceOrTiktok) score -= 40;
     if (domLow === "robloxstudio" && !flags.wantsRoblox) score -= 35;
@@ -182,7 +182,7 @@ export function searchCatalogDts(plusKernel, query = "", optionsOrLimit = 25) {
 
   const flags = {
     wantsCache: rawNorm.includes("cache"),
-    wantsPulse: rawNorm.includes("pulse") || rawNorm.includes("pantalla") || rawNorm.includes("click") || rawNorm.includes("screen"),
+    wantsPulse: rawNorm.includes("pulse") || rawNorm.includes("shunx") || rawNorm.includes("sakiro") || rawNorm.includes("75fps") || rawNorm.includes("pantalla") || rawNorm.includes("click") || rawNorm.includes("screen"),
     wantsPdf: rawNorm.includes("pdf"),
     wantsRoblox: rawNorm.includes("roblox") || rawNorm.includes("luau") || rawNorm.includes("studio"),
     wantsVoiceOrTiktok: rawNorm.includes("voz") || rawNorm.includes("voice") || rawNorm.includes("tts") || rawNorm.includes("tiktok") || rawNorm.includes("short"),

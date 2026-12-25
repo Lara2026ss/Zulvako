@@ -34,11 +34,12 @@ def _rgba(color, fallback=(0.7, 0.7, 0.72, 1.0)):
     return tuple(float(x) for x in color[:4])
 
 
-def build_material(name, style="photoreal", recipe=None, base_color=None, overrides=None):
+def build_material(name, style="photoreal", recipe=None, base_color=None, overrides=None, projection=None):
     ov = dict(overrides or {})
     rec = dict(MATERIAL_RECIPES.get(recipe or "", {}))
     color = _rgba(base_color or ov.get("color") or rec.get("color"))
     st = str(style or "photoreal").lower()
+    proj = str(projection or ov.get("projection") or "").lower()
 
     mat = bpy.data.materials.get(name) or bpy.data.materials.new(name=name)
     mat.use_nodes = True
@@ -78,12 +79,20 @@ def build_material(name, style="photoreal", recipe=None, base_color=None, overri
     # Single-pass 3-scale imperfection rig (macro noise + AO wear + micro bump; no duplicate AO nodes)
     tc = nt.nodes.new("ShaderNodeTexCoord")
     tc.location = (-760, -120)
+    vec_out = tc.outputs["Object"]
+    if proj == "box":
+        mapping = nt.nodes.new("ShaderNodeMapping")
+        mapping.location = (-640, -140)
+        bscale = float(ov.get("box_scale", 1.0))
+        _set_input(mapping, "Scale", (bscale, bscale, bscale))
+        nt.links.new(tc.outputs["Object"], mapping.inputs["Vector"])
+        vec_out = mapping.outputs["Vector"]
     noise = nt.nodes.new("ShaderNodeTexNoise")
     noise.location = (-520, -160)
     _set_input(noise, "Scale", noise_scale)
     _set_input(noise, "Detail", 6.0 if st == "photoreal" else 3.0)
     _set_input(noise, "Roughness", 0.58)
-    nt.links.new(tc.outputs["Object"], noise.inputs["Vector"])
+    nt.links.new(vec_out, noise.inputs["Vector"])
 
     if st in ("photoreal", "stylized", "cute_clay"):
         ao = nt.nodes.new("ShaderNodeAmbientOcclusion")

@@ -172,23 +172,88 @@ def create_mesh_primitive(name, kind="box", params=None, location=(0, 0, 0), rot
     return _finalize_mesh(name, bm, location=location, rotation_deg=rotation_deg, collection=collection)
 
 
+def select_faces_semantic(bm, mode="by_normal", params=None):
+    p = dict(params or {})
+    m = str(mode or "by_normal").lower()
+    selected = []
+    if m == "by_normal":
+        target_dir = Vector(p.get("dir") or (0.0, 0.0, 1.0))
+        if target_dir.length > 1e-6:
+            target_dir.normalize()
+        min_dot = float(p.get("min_dot", 0.7))
+        for f in bm.faces:
+            hit = f.normal.dot(target_dir) >= min_dot
+            f.select = hit
+            if hit:
+                selected.append(f)
+    elif m == "by_sharp_angle":
+        min_rad = math.radians(float(p.get("min_deg", 35.0)))
+        sharp_faces = set()
+        for e in bm.edges:
+            if len(e.link_faces) == 2 and e.calc_face_angle(0.0) >= min_rad:
+                sharp_faces.update(e.link_faces)
+        for f in bm.faces:
+            hit = f in sharp_faces
+            f.select = hit
+            if hit:
+                selected.append(f)
+    elif m == "by_z_band":
+        z_min = float(p.get("z_min", -1e9))
+        z_max = float(p.get("z_max", 1e9))
+        for f in bm.faces:
+            z = f.calc_center_median().z
+            hit = z_min <= z <= z_max
+            f.select = hit
+            if hit:
+                selected.append(f)
+    else:
+        raise ValueError(f"Unsupported semantic selector mode: {mode}")
+    return selected
+
+
+def verify_manifold_after_boolean(obj):
+    if not obj or obj.type != "MESH" or not obj.data:
+        return {"ok": False, "code": "INVALID_OBJECT", "error": "Target must be a MESH object."}
+    bm = bmesh.new()
+    bm.from_mesh(obj.data)
+    non_manifold_edges = sum(1 for e in bm.edges if not e.is_manifold)
+    volume = round(float(bm.calc_volume(signed=False)), 6) if len(bm.faces) > 0 else 0.0
+    bm.free()
+    is_manifold = non_manifold_edges == 0 and volume > 1e-8
+    return {
+        "ok": True,
+        "object": obj.name,
+        "is_manifold": is_manifold,
+        "non_manifold_edges": non_manifold_edges,
+        "volume": volume,
+    }
+
+
 def apply_mesh_edit(obj, op, params=None):
     if not obj or obj.type != "MESH":
         raise ValueError("Target must be a MESH object.")
     p = dict(params or {})
     op_l = str(op or "").lower()
+    if op_l == "verify_manifold":
+        return verify_manifold_after_boolean(obj)
     bm = bmesh.new()
     bm.from_mesh(obj.data)
+
+    sel_cfg = p.get("select")
+    target_faces = (
+        select_faces_semantic(bm, sel_cfg.get("mode", "by_normal"), sel_cfg.get("params"))
+        if isinstance(sel_cfg, dict)
+        else list(bm.faces)
+    )
 
     if op_l == "subdivide":
         bmesh.ops.subdivide_edges(bm, edges=list(bm.edges), cuts=max(1, int(p.get("cuts", 1))), use_grid_fill=True)
     elif op_l == "inset":
-        faces = list(bm.faces)
-        bmesh.ops.inset_individual(bm, faces=faces, thickness=float(p.get("thickness", 0.02)), depth=float(p.get("depth", -0.01)))
+        bmesh.ops.inset_individual(bm, faces=target_faces, thickness=float(p.get("thickness", 0.02)), depth=float(p.get("depth", -0.01)))
     elif op_l == "bevel_edges":
         bmesh.ops.bevel(bm, geom=list(bm.edges), offset=float(p.get("width", 0.01)), segments=max(1, int(p.get("segments", 3))), affect="EDGES", clamp_overlap=True)
     elif op_l == "extrude_region":
-        res = bmesh.ops.extrude_face_region(bm, geom=list(bm.faces))
+        res = bmesh.ops.extrude_face_region(bm, geom=target_faces)
         verts = [g for g in res["geom"] if isinstance(g, bmesh.types.BMVert)]
         bmesh.ops.translate(bm, verts=verts, vec=Vector(p.get("offset") or [0.0, 0.0, 0.1]))
     elif op_l == "fill_holes":
@@ -265,8 +330,15 @@ def configure_modifier(obj, mod_type, config=None, apply_now=False):
         mod.keep_sharp = True
     elif mtype == "DECIMATE":
         mod.ratio = max(0.05, min(1.0, float(cfg.get("ratio", 0.5))))
+    elif mtype == "BOOLEAN":
+        mod.operation = str(cfg.get("operation", "DIFFERENCE")).upper()
+        tgt = bpy.data.objects.get(str(cfg.get("object") or cfg.get("target") or ""))
+        if tgt:
+            mod.object = tgt
     if apply_now:
         apply_modifiers(obj)
+        if mtype == "BOOLEAN":
+            obj["last_boolean_manifold"] = verify_manifold_after_boolean(obj).get("is_manifold", False)
     return mod
 
 

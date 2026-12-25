@@ -72,6 +72,27 @@ export function recordFlightEntry(entry = {}) {
   return safeEntry;
 }
 
+export function isRetryableErrorCode(errorCode, message = "") {
+  const code = String(errorCode || "").toUpperCase();
+  const msg = String(message || "");
+  if (
+    code === "TIMEOUT" ||
+    code === "ASYNC_TIMEOUT" ||
+    code === "VM_CPU_TIMEOUT" ||
+    code === "NETWORK_ERROR" ||
+    code === "CONNECTION_RESET" ||
+    code === "ECONNRESET" ||
+    code === "ECONNREFUSED" ||
+    code === "ETIMEDOUT" ||
+    code === "RATE_LIMITED" ||
+    code === "SERVICE_UNAVAILABLE" ||
+    code === "BUSY"
+  ) {
+    return true;
+  }
+  return /timed?\s*out|econnrefused|econnreset|etimedout|rate\s*limit|temporar|unavailable/i.test(msg);
+}
+
 export function buildStructuredError({
   domain = "unknown",
   action = "unknown",
@@ -80,6 +101,7 @@ export function buildStructuredError({
   zod_issues = undefined,
   line = undefined,
   hint = undefined,
+  retryable = undefined,
   closest_actions = undefined,
   candidateActions = null,
   duration_ms = 0,
@@ -89,19 +111,24 @@ export function buildStructuredError({
 } = {}) {
   const traceId = trace_id || createTraceId();
   const safeMsg = redactString(String(message || "Error de ejecución"));
+  const resolvedCode = String(error_code || "EXECUTION_ERROR");
+  const resolvedRetryable =
+    typeof retryable === "boolean" ? retryable : isRetryableErrorCode(resolvedCode, safeMsg);
   const resolvedClosest =
     Array.isArray(closest_actions) && closest_actions.length > 0
       ? closest_actions.slice(0, 5)
       : candidateActions
       ? suggestClosest(action, candidateActions, 3)
       : undefined;
-  const resolvedHint = hint || deriveErrorHint(error_code, domain, action, safeMsg);
+  const resolvedHint = hint || deriveErrorHint(resolvedCode, domain, action, safeMsg);
 
   const payload = {
     ok: false,
     success: false,
+    code: resolvedCode,
     trace_id: traceId,
-    error_code: String(error_code || "EXECUTION_ERROR"),
+    error_code: resolvedCode,
+    retryable: resolvedRetryable,
     domain: String(domain || "unknown"),
     action: String(action || "unknown"),
     message: safeMsg,
@@ -111,8 +138,9 @@ export function buildStructuredError({
     ...(resolvedClosest && resolvedClosest.length > 0 ? { closest_actions: resolvedClosest } : {}),
     duration_ms: Number(Number(duration_ms || 0).toFixed(2)),
     error: {
-      code: String(error_code || "EXECUTION_ERROR"),
+      code: resolvedCode,
       message: safeMsg,
+      retryable: resolvedRetryable,
       trace_id: traceId,
       hint: resolvedHint,
       ...(Array.isArray(zod_issues) && zod_issues.length > 0 ? { zod_issues } : {}),

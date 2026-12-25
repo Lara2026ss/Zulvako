@@ -3,6 +3,7 @@ Lighting rigs, inspection contact sheets (clay / wireframe / shaded / reference 
 and AgX final rendering for Blender 5.x (CYCLES + OpenImageDenoise / BLENDER_EEVEE).
 """
 
+import math
 import os
 import bpy
 from mathutils import Vector
@@ -83,6 +84,101 @@ def setup_lighting(objs=None, preset="studio"):
     _area("ZFillLight", (-1.3, -0.9, 0.7), fill_e, (0.78, 0.87, 1.0), 2.0)
     _area("ZRimLight", (-0.4, 1.35, 1.1), rim_e, (0.85, 0.92, 1.0), 1.3)
     return {"preset": p, "radius": round(radius, 3)}
+
+
+def tune_world_hdri(rotation_deg=0.0, strength=None, temperature_tint=None):
+    scene = bpy.context.scene
+    if scene.world is None:
+        scene.world = bpy.data.worlds.new("ZEngineWorld")
+    scene.world.use_nodes = True
+    nt = scene.world.node_tree
+    bg = next((n for n in nt.nodes if n.type == "BACKGROUND"), None)
+    if bg is None:
+        bg = nt.nodes.new("ShaderNodeBackground")
+        out = next((n for n in nt.nodes if n.type == "OUTPUT_WORLD"), None) or nt.nodes.new("ShaderNodeOutputWorld")
+        nt.links.new(bg.outputs["Background"], out.inputs["Surface"])
+    if strength is not None:
+        bg.inputs["Strength"].default_value = float(strength)
+    env_node = next((n for n in nt.nodes if n.type == "TEX_ENVIRONMENT"), None)
+    if env_node is not None:
+        mapping = next((n for n in nt.nodes if n.type == "MAPPING"), None)
+        if mapping is None:
+            tc = next((n for n in nt.nodes if n.type == "TEX_COORD"), None) or nt.nodes.new("ShaderNodeTexCoord")
+            mapping = nt.nodes.new("ShaderNodeMapping")
+            nt.links.new(tc.outputs["Generated"], mapping.inputs["Vector"])
+            nt.links.new(mapping.outputs["Vector"], env_node.inputs["Vector"])
+        mapping.inputs["Rotation"].default_value[2] = math.radians(float(rotation_deg))
+    if temperature_tint is not None:
+        if isinstance(temperature_tint, (list, tuple)) and len(temperature_tint) >= 3:
+            tint = (float(temperature_tint[0]), float(temperature_tint[1]), float(temperature_tint[2]), 1.0)
+        else:
+            k = max(1500.0, min(12000.0, float(temperature_tint))) / 6500.0
+            tint = (min(1.0, 1.0 / k if k < 1.0 else 1.0 - (k - 1.0) * 0.25), 0.96, min(1.0, k if k <= 1.0 else 1.0), 1.0)
+        col_in = bg.inputs["Color"]
+        if col_in.is_linked:
+            src_sock = col_in.links[0].from_socket
+            mix = next((n for n in nt.nodes if n.name == "ZWorldTintMix"), None)
+            if mix is None:
+                mix = nt.nodes.new("ShaderNodeMix")
+                mix.name = "ZWorldTintMix"
+                mix.data_type = "RGBA"
+                mix.blend_type = "MULTIPLY"
+                mix.inputs["Factor"].default_value = 1.0
+                nt.links.new(src_sock, mix.inputs[6])
+                nt.links.new(mix.outputs[2], col_in)
+            mix.inputs[7].default_value = tint
+        else:
+            col_in.default_value = tint
+    return {
+        "ok": True,
+        "rotation_deg": float(rotation_deg),
+        "strength": round(float(bg.inputs["Strength"].default_value), 4),
+        "tint_applied": temperature_tint is not None,
+        "has_env_tex": env_node is not None,
+    }
+
+
+def diagnostic_orbit_capture(objs, out_path, azimuth_deg=35.0, elevation_deg=25.0, distance=None, width=512, height=512, engine="BLENDER_EEVEE", samples=8):
+    os.makedirs(os.path.dirname(os.path.abspath(out_path)), exist_ok=True)
+    scene = configure_engine(engine=engine, width=width, height=height, samples=samples)
+    valid = [o for o in (objs or []) if o and o.type == "MESH"]
+    mn, mx = world_bbox(valid)
+    center = (mn + mx) * 0.5
+    dist = float(distance) if distance is not None else max(0.8, (mx - mn).length * 1.6)
+    az = math.radians(float(azimuth_deg))
+    el = math.radians(float(elevation_deg))
+    offset = Vector((math.sin(az) * math.cos(el), -math.cos(az) * math.cos(el), math.sin(el))) * dist
+
+    cam_d = bpy.data.cameras.new("ZDiagOrbitCam")
+    cam_d.lens = 50.0
+    cam = bpy.data.objects.new("ZDiagOrbitCam", cam_d)
+    move_to_collection(cam, "Cameras")
+    prev_cam = scene.camera
+    scene.camera = cam
+    try:
+        cam.location = center + offset
+        _aim(cam, center)
+        ext = os.path.splitext(out_path)[1].lower()
+        scene.render.image_settings.file_format = "JPEG" if ext in (".jpg", ".jpeg") else "PNG"
+        if ext in (".jpg", ".jpeg"):
+            scene.render.image_settings.quality = 85
+        scene.render.filepath = out_path
+        bpy.ops.render.render(write_still=True)
+    finally:
+        scene.camera = prev_cam
+        bpy.data.objects.remove(cam, do_unlink=True)
+        bpy.data.cameras.remove(cam_d, do_unlink=True)
+
+    return {
+        "ok": True,
+        "capture_path": out_path,
+        "azimuth_deg": float(azimuth_deg),
+        "elevation_deg": float(elevation_deg),
+        "distance": round(dist, 4),
+        "width": int(width),
+        "height": int(height),
+        "bytes": os.path.getsize(out_path) if os.path.exists(out_path) else 0,
+    }
 
 
 def _build_clay_mat():

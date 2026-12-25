@@ -13,12 +13,12 @@ export const PLUS_DOMAIN_SPECS = [
   {
     name: "Workspace",
     description:
-      "Percepción semántica de Windows y escritorio en 2º plano (Pulse X .NET 10: desktop.understand UIA+OCR, pulse_run, pulse_see, pulse_act, pulse_service, HUD 3D Gemini Agent con toggle libre y kill-switch Esc), edición quirúrgica de archivos (files.*), Office/PDF (docs.*) y automatización de ventanas.",
+      "Percepción semántica de Windows y escritorio en 2º plano (ShunX .NET 10 / Pulse X compat: shunx.* / desktop.understand UIA+OCR, shunx_run, shunx_see, shunx_act, shunx_service, pulse_run, pulse_see, pulse_act, pulse_service, HUD 3D a 75fps con toggle libre y kill-switch Esc), edición quirúrgica de archivos (files.*), Office/PDF (docs.*) y automatización de ventanas.",
     starCapabilities: [
-      "desktop.understand({ scope: 'foreground' }) — Mapa semántico UIA + OCR sin necesitar píxeles",
-      "pulse([{ op: 'attach', window_title: '...' }, { op: 'click_text', text: '...' }]) — Ráfagas UI en 1 turno",
+      "shunx.understand({ scope: 'foreground' }) / desktop.understand(...) — Mapa semántico UIA + OCR sin necesitar píxeles",
+      "pulse([{ op: 'attach', window_title: '...' }, { op: 'click_text', text: '...' }]) — Ráfagas UI en 1 turno (shunx_run / pulse_run)",
       "files.{readLines,patch,multiPatch,outline,grep,tree} + docs.{wordRead,wordCreate,pdfRead,pdfCreate,excelRead,excelWrite}",
-      "desktop.hud({ enabled, sound, toggle }) — Control en vivo del HUD 3D de Pulse X",
+      "shunx.hud({ enabled, sound, toggle }) / desktop.hud(...) — Control en vivo del HUD 3D de ShunX",
     ],
     executeOneLiner: 'await desktop.understand({ scope: "foreground", include_ocr: true })',
     hostDomains: ["Files", "Documents", "Orbit", "LinkedIn", "WindowControl", "Shortcuts"],
@@ -91,11 +91,11 @@ export const PLUS_DOMAIN_SPECS = [
   {
     name: "Blender",
     description:
-      "Estudio profesional Blender 5.x HD: pipeline obligatorio de 5 etapas con auto-refinamiento (plan -> blockout -> refine -> lookdev PBR -> auditQuality >= 85), bmesh hard-surface/orgánico, imagen a 3D (relief/silhouette/reference), export GLB/FBX y contact sheet 2x2.",
+      "Estudio profesional Blender 5.x HD (Sakiro): pipeline obligatorio de 5 etapas con auto-refinamiento (plan -> blockout -> refine -> lookdev PBR -> auditQuality >= 85), motor componible BlenderEngine (26 ops incl. scene_diff, inspect_node_graph, world_hdri_tune, diagnostic_orbit_capture, export_roundtrip_check), bmesh hard-surface/orgánico, imagen a 3D, export GLB/FBX y contact sheet 2x2.",
     starCapabilities: [
       "blender.hdBuild(spec, { export_format: 'glb', preview: true }) — Modelo 3D HD multi-parte auditado",
       "blender.fromImage(imagePath, { mode: 'relief'|'silhouette'|'reference' }) — Imagen a 3D offline",
-      "blender.{plan,blockout,refine,lookdev,auditQuality,inspect,preview,export} — Control quirúrgico por etapa",
+      "blender.{plan,blockout,refine,lookdev,auditQuality,inspect,preview,export,sceneDiff,inspectNodeGraph,worldHdriTune,diagnosticOrbitCapture,exportRoundtripCheck} — Control quirúrgico por etapa",
     ],
     executeOneLiner: 'await blender.hdBuild({ preset: "architectural_lantern" }, { export_format: "glb", preview: true })',
     hostDomains: [],

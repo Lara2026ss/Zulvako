@@ -226,3 +226,127 @@ def load_reference_plane(image_path, view="front", target_dims_m=(1.0, 1.0, 1.0)
         empty.empty_display_size = max(w, h)
     move_to_collection(empty, "Reference")
     return empty
+
+
+def _snapshot_path(workspace_dir):
+    return os.path.join(workspace_dir, "last_snapshot.json")
+
+
+def snapshot_scene():
+    objects = {}
+    for o in bpy.data.objects:
+        loc = o.matrix_world.translation
+        verts = len(o.data.vertices) if (o.type == "MESH" and o.data) else 0
+        objects[o.name] = {
+            "type": o.type,
+            "verts": verts,
+            "loc": [round(float(loc.x), 3), round(float(loc.y), 3), round(float(loc.z), 3)],
+        }
+    return {
+        "objects": objects,
+        "materials": sorted(m.name for m in bpy.data.materials),
+    }
+
+
+def scene_diff(workspace_dir=None, baseline=None, save_snapshot=True):
+    curr = snapshot_scene()
+    prev = baseline
+    if prev is None and workspace_dir:
+        sp_path = _snapshot_path(workspace_dir)
+        if os.path.exists(sp_path):
+            with open(sp_path, "r", encoding="utf-8") as f:
+                prev = json.load(f)
+    prev = prev if isinstance(prev, dict) else {"objects": {}, "materials": []}
+    prev_objs = prev.get("objects") or {}
+    curr_objs = curr.get("objects") or {}
+    added_objects = sorted(k for k in curr_objs if k not in prev_objs)
+    removed_objects = sorted(k for k in prev_objs if k not in curr_objs)
+    modified_objects = []
+    for k in sorted(curr_objs):
+        if k in prev_objs and (curr_objs[k].get("verts") != prev_objs[k].get("verts") or curr_objs[k].get("loc") != prev_objs[k].get("loc")):
+            modified_objects.append({
+                "name": k,
+                "verts_before": prev_objs[k].get("verts", 0),
+                "verts_after": curr_objs[k].get("verts", 0),
+                "loc_before": prev_objs[k].get("loc"),
+                "loc_after": curr_objs[k].get("loc"),
+            })
+    prev_mats = set(prev.get("materials") or [])
+    added_materials = sorted(m for m in curr["materials"] if m not in prev_mats)
+    if save_snapshot and workspace_dir:
+        os.makedirs(workspace_dir, exist_ok=True)
+        with open(_snapshot_path(workspace_dir), "w", encoding="utf-8") as f:
+            json.dump(curr, f, indent=2)
+    return {
+        "ok": True,
+        "added_objects": added_objects,
+        "removed_objects": removed_objects,
+        "modified_objects": modified_objects,
+        "added_materials": added_materials,
+        "snapshot": curr,
+    }
+
+
+def _scalar_value(val):
+    if isinstance(val, (int, float, bool, str)):
+        return round(val, 4) if isinstance(val, float) else val
+    try:
+        seq = list(val)
+        if len(seq) <= 4 and all(isinstance(x, (int, float)) for x in seq):
+            return [round(float(x), 4) for x in seq]
+    except TypeError:
+        pass
+    return None
+
+
+def inspect_node_graph(target_name, kind="material", max_nodes=80):
+    nt = None
+    resolved_kind = str(kind or "material").lower()
+    if resolved_kind == "material":
+        mat = bpy.data.materials.get(str(target_name))
+        if mat and mat.use_nodes and mat.node_tree:
+            nt = mat.node_tree
+    if nt is None and resolved_kind in ("geometry", "modifier", "geonodes", "node_group", "material"):
+        ng = bpy.data.node_groups.get(str(target_name))
+        if ng:
+            nt = ng
+            resolved_kind = "node_group"
+        else:
+            obj = bpy.data.objects.get(str(target_name))
+            if obj:
+                for m in obj.modifiers:
+                    if m.type == "NODES" and m.node_group:
+                        nt = m.node_group
+                        resolved_kind = "geometry"
+                        break
+            if nt is None:
+                for o in bpy.data.objects:
+                    mod = o.modifiers.get(str(target_name))
+                    if mod and mod.type == "NODES" and mod.node_group:
+                        nt = mod.node_group
+                        resolved_kind = "geometry"
+                        break
+    if nt is None:
+        return {"ok": False, "code": "NODE_GRAPH_NOT_FOUND", "error": f"No node graph found for '{target_name}'."}
+    nodes = []
+    for n in list(nt.nodes)[: int(max_nodes)]:
+        inputs = {}
+        for s in n.inputs:
+            if not s.is_linked and hasattr(s, "default_value"):
+                sv = _scalar_value(s.default_value)
+                if sv is not None:
+                    inputs[s.name] = sv
+        nodes.append({"name": n.name, "bl_idname": n.bl_idname, "inputs": inputs})
+    links = [
+        {"from_node": l.from_node.name, "from_socket": l.from_socket.name, "to_node": l.to_node.name, "to_socket": l.to_socket.name}
+        for l in nt.links
+    ]
+    return {
+        "ok": True,
+        "target": str(target_name),
+        "kind": resolved_kind,
+        "node_count": len(nt.nodes),
+        "link_count": len(nt.links),
+        "nodes": nodes,
+        "links": links,
+    }

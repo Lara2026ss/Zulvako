@@ -1,6 +1,6 @@
 /**
  * ZULVAKO BLENDER ENGINE v2 — Composable Non-Preset MCP Domain
- * 21 progressive authoring operations backed by studio/scripts/blender_engine/.
+ * 26 progressive authoring operations backed by studio/scripts/blender_engine/.
  */
 import {
   engineSessionInit,
@@ -24,6 +24,11 @@ import {
   engineAuditQuality,
   engineRenderFinal,
   engineExportAsset,
+  engineSceneDiff,
+  engineInspectNodeGraph,
+  engineWorldHdriTune,
+  engineDiagnosticOrbitCapture,
+  engineExportRoundtripCheck,
 } from "../../../../src/plus/blender-engine.mjs";
 
 export function registerBlenderEngineDomain(kernel) {
@@ -43,16 +48,21 @@ export function registerBlenderEngineDomain(kernel) {
       assembly_align: { description: "Alinea objetos (ground_z/stack_top/center_xy).", params: { workspace_dir: "string", name: "string", target: "string", mode: "string", target_z: "number" }, local: ({ args }) => engineAssemblyAlign(args) },
       measure_assembly: { description: "Mide caja envolvente en metros y brechas padre-hijo en mm.", params: { workspace_dir: "string", pairs: "array" }, local: ({ args }) => engineMeasureAssembly(args) },
       add_layer_detail: { description: "Añade detalles secundarios/terciarios en colección Tertiary.", params: { workspace_dir: "string", items: "array" }, local: ({ args }) => engineAddLayerDetail(args) },
-      material_build: { description: "Construye material multi-estilo (photoreal/stylized/cute_clay/npr_2d/game_ready) y asigna con Smart UV.", params: { workspace_dir: "string", name: "string", style: "string", recipe: "string", base_color: "number[]", objects: "array" }, local: ({ args }) => engineMaterialBuild(args) },
+      material_build: { description: "Construye material multi-estilo (photoreal/stylized/cute_clay/npr_2d/game_ready) y asigna con Smart UV o proyección box.", params: { workspace_dir: "string", name: "string", style: "string", recipe: "string", base_color: "number[]", objects: "array", projection: "string" }, local: ({ args }) => engineMaterialBuild(args) },
       toon_outline: { description: "Añade contorno ink NPR 2D mediante Solidify inverted-hull.", params: { workspace_dir: "string", objects: "array", thickness: "number" }, local: ({ args }) => engineToonOutline(args) },
       lighting_setup: { description: "Configura iluminación (studio/dramatic/cute_pastel).", params: { workspace_dir: "string", preset: "string" }, local: ({ args }) => engineLightingSetup(args) },
       rig_setup: { description: "Crea armadura jerárquica y opcionalmente vincula pesos automáticos.", params: { workspace_dir: "string", name: "string", height: "number", bones: "array", bind: "boolean" }, local: ({ args }) => engineRigSetup(args) },
       animate_object: { description: "Añade keyframes de ubicación, rotación o escala.", params: { workspace_dir: "string", name: "string", keyframes: "array" }, local: ({ args }) => engineAnimateObject(args) },
       animate_camera: { description: "Configura cámara animada suave (orbit/push_in/walkthrough).", params: { workspace_dir: "string", mode: "string", duration_sec: "number", fps: "number", lens_mm: "number" }, local: ({ args }) => engineAnimateCamera(args) },
       render_inspection: { description: "Genera contact sheet 2x2 (shaded_2x2 o clay_2x2) para crítica visual.", params: { workspace_dir: "string", mode: "string", tile: "number" }, local: ({ args }) => engineRenderInspection(args) },
-      audit_quality: { description: "Auditoría de calidad consciente del estilo y de dimensiones del blueprint.", params: { workspace_dir: "string", style: "string", target_dims_m: "number[3]", min_parts: "number", target_score: "number" }, local: ({ args }) => engineAuditQuality(args) },
+      audit_quality: { description: "Auditoría de calidad consciente del estilo, UV, face_budget y dimensiones del blueprint.", params: { workspace_dir: "string", style: "string", target_dims_m: "number[3]", min_parts: "number", target_score: "number", max_tris: "number" }, local: ({ args }) => engineAuditQuality(args) },
       render_final: { description: "Render final con gestión de color AgX (CYCLES+OIDN o BLENDER_EEVEE).", params: { workspace_dir: "string", engine: "string", samples: "number", width: "number", height: "number" }, local: ({ args }) => engineRenderFinal(args) },
       export_asset: { description: "Exporta el modelo final a GLB/FBX/OBJ.", params: { workspace_dir: "string", model_path: "string", format: "string", roblox_scale: "boolean" }, local: ({ args }) => engineExportAsset(args) },
+      scene_diff: { description: "Compara el snapshot actual de la escena (objetos, vértices, ubicación, materiales) contra el anterior o un baseline.", params: { workspace_dir: "string", baseline: "object", save_snapshot: "boolean" }, local: ({ args }) => engineSceneDiff(args) },
+      inspect_node_graph: { description: "Resumen JSON de solo lectura de Shader Nodes o Geometry Nodes.", params: { workspace_dir: "string", target: "string", kind: "material|geometry|node_group", max_nodes: "number" }, local: ({ args }) => engineInspectNodeGraph(args) },
+      world_hdri_tune: { description: "Ajusta rotación, fuerza y tinte de temperatura del nodo Background/World HDRI.", params: { workspace_dir: "string", rotation_deg: "number", strength: "number", temperature_tint: "number|number[]" }, local: ({ args }) => engineWorldHdriTune(args) },
+      diagnostic_orbit_capture: { description: "Captura un cuadro diagnóstico desde (azimuth_deg, elevation_deg, distance) usando cámara temporal.", params: { workspace_dir: "string", azimuth_deg: "number", elevation_deg: "number", distance: "number", width: "number", height: "number", engine: "string", samples: "number" }, local: ({ args }) => engineDiagnosticOrbitCapture(args) },
+      export_roundtrip_check: { description: "Valida un GLB exportado re-importándolo en colección temporal aislada (tris, UVs, bbox).", params: { workspace_dir: "string", glb_path: "string", expected_dims_m: "number[3]", max_tris: "number" }, local: ({ args }) => engineExportRoundtripCheck(args) },
     },
   });
 }

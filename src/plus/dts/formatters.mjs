@@ -103,10 +103,13 @@ export function getActionMeta(plusKernel, domainName, actionName) {
   }
 
   if (domainName === "Workspace" && PULSE_X_ACTIONS[actionName]) {
+    const aliases = actionName.startsWith("shunx_")
+      ? [actionName.replace(/^shunx_/, "pulse_"), actionName.replace(/^shunx_/, "desktop_")]
+      : [actionName.replace(/^pulse_/, "shunx_"), actionName.replace(/^pulse_/, "desktop_")];
     return {
       description: PULSE_X_ACTIONS[actionName].description || "",
-      aliases: [actionName.replace(/^pulse_/, "desktop_")],
-      tags: ["pulse", "desktop", "pantalla", "screen", "window", "ventana", "click", "click_text", "ocr", "ui", "background"],
+      aliases,
+      tags: ["shunx", "sakiro", "75fps", "pulse", "desktop", "pantalla", "screen", "window", "ventana", "click", "click_text", "ocr", "ui", "background"],
     };
   }
 
@@ -176,8 +179,10 @@ export function getActionMeta(plusKernel, domainName, actionName) {
 export function buildUsageExample(domainName, actionName) {
   if (domainName === "Terminal" && actionName === "run") return 'await sh("git status --short")';
   if (domainName === "Terminal" && actionName === "git_inspect") return 'await zulvako.Terminal.git_inspect({ repo_path: "." })';
-  if (domainName === "Workspace" && actionName === "pulse_run") return 'await pulse([{ verb: "attach", window_title: "Bloc" }, { verb: "read" }])';
-  if (domainName === "Workspace" && actionName === "pulse_see") return 'await desktop.windows()';
+  if (domainName === "Workspace" && (actionName === "pulse_run" || actionName === "shunx_run")) return 'await pulse([{ verb: "attach", window_title: "Bloc" }, { verb: "read" }])';
+  if (domainName === "Workspace" && (actionName === "pulse_see" || actionName === "shunx_see")) return 'await shunx.windows()';
+  if (domainName === "Workspace" && actionName === "shunx_act") return 'await zulvako.Workspace.shunx_act({ do: "click_text", text: "OK" })';
+  if (domainName === "Workspace" && actionName === "shunx_service") return 'await zulvako.Workspace.shunx_service({ mode: "status" })';
   if (domainName === "Workspace" && actionName === "pulse_record") return 'await desktop.record({ op: "start" })';
   if (domainName === "Video" && actionName === "direct_video") return 'await video.direct({ style: "editorial-explainer", preview: true, scenes: [...] })';
   if (domainName === "Video" && actionName === "video_run") return 'await video.run("return await video.direct(...)")';
@@ -211,12 +216,20 @@ export function buildActionDtsLine(plusKernel, domainName, actionName) {
   }
 
   if (domainName === "Workspace" && PULSE_X_ACTIONS[actionName]) {
+    const pulseRunSig = "(args: { code?: string; steps?: Array<{ verb?: 'launch'|'attach'|'find'|'click'|'click_text'|'double_click'|'right_click'|'fill'|'type'|'paste_prompt'|'hotkey'|'scroll'|'wait_until'|'assert'|'read'|'close'; [k: string]: unknown }>; window_title?: string; hwnd?: number; hud?: boolean; capture_at_end?: boolean; screenshot_on_fail?: boolean; timeout_ms?: number }) => Promise<PulseRunResult>";
+    const pulseSeeSig = "(args?: { what?: 'windows'|'snapshot'|'text'|'ocr'|'capture'|'scene_map'|'find_color_blobs'|'capture_diff'|'all'; fallback_map?: boolean; window_title?: string; hwnd?: number; monitor?: 'primary'|'virtual'|'window'|number; monitor_index?: number; compact?: boolean; query?: string; format?: 'png'|'jpeg'; max_width?: number; quality?: number }) => Promise<Envelope>";
+    const pulseActSig = "(args: { do?: 'click'|'click_text'|'double_click'|'right_click'|'type'|'fill'|'paste_prompt'|'hotkey'|'scroll'|'wait'|'launch'|'close'; ref?: string; target?: string; x?: number; y?: number; text?: string; keys?: string|string[]; window_title?: string; hwnd?: number; submit?: boolean; submit_key?: 'enter'|'ctrl_enter'; restore_clipboard?: boolean; hud?: boolean }) => Promise<Envelope>";
+    const pulseServiceSig = "(args?: { mode?: 'status'|'displays'|'launch_vdd'|'stop'; auto_start?: boolean }) => Promise<Envelope>";
     const sigMap = {
-      pulse_run: "(args: { code?: string; steps?: Array<{ verb?: 'launch'|'attach'|'find'|'click'|'click_text'|'double_click'|'right_click'|'fill'|'type'|'paste_prompt'|'hotkey'|'scroll'|'wait_until'|'assert'|'read'|'close'; [k: string]: unknown }>; window_title?: string; hwnd?: number; hud?: boolean; capture_at_end?: boolean; screenshot_on_fail?: boolean; timeout_ms?: number }) => Promise<PulseRunResult>",
-      pulse_see: "(args?: { what?: 'windows'|'snapshot'|'text'|'ocr'|'capture'|'scene_map'|'find_color_blobs'|'capture_diff'|'all'; fallback_map?: boolean; window_title?: string; hwnd?: number; monitor?: 'primary'|'virtual'|'window'|number; monitor_index?: number; compact?: boolean; query?: string; format?: 'png'|'jpeg'; max_width?: number; quality?: number }) => Promise<Envelope>",
-      pulse_act: "(args: { do?: 'click'|'click_text'|'double_click'|'right_click'|'type'|'fill'|'paste_prompt'|'hotkey'|'scroll'|'wait'|'launch'|'close'; ref?: string; target?: string; x?: number; y?: number; text?: string; keys?: string|string[]; window_title?: string; hwnd?: number; submit?: boolean; submit_key?: 'enter'|'ctrl_enter'; restore_clipboard?: boolean; hud?: boolean }) => Promise<Envelope>",
+      pulse_run: pulseRunSig,
+      shunx_run: pulseRunSig,
+      pulse_see: pulseSeeSig,
+      shunx_see: pulseSeeSig,
+      pulse_act: pulseActSig,
+      shunx_act: pulseActSig,
       pulse_record: "(args?: { op?: 'start'|'stop'|'status'; include_hotkeys?: boolean; redact_passwords?: boolean; max_duration_sec?: number }) => Promise<Envelope>",
-      pulse_service: "(args?: { mode?: 'status'|'displays'|'launch_vdd'|'stop'; auto_start?: boolean }) => Promise<Envelope>",
+      pulse_service: pulseServiceSig,
+      shunx_service: pulseServiceSig,
     };
     return `/** ${PULSE_X_ACTIONS[actionName].description.slice(0, 120)} */\n${safeIdent(actionName)}${sigMap[actionName] || "(args?: Record<string, unknown>) => Promise<Envelope>"};`;
   }

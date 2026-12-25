@@ -359,7 +359,13 @@ export const VM_PREFIX_PART2 = `
       polish: (modelPath, opts = {}) => invoke("shortcut", "blender.polish", "", typeof modelPath === "string" ? { model_path: modelPath, ...(opts || {}) } : (modelPath || {})),
       animateCamera: (modelPath, opts = {}) => invoke("shortcut", "blender.animateCamera", "", typeof modelPath === "string" ? { model_path: modelPath, ...(opts || {}) } : (modelPath || {})),
       renderFinal: (modelPath, opts = {}) => invoke("shortcut", "blender.renderFinal", "", typeof modelPath === "string" ? { model_path: modelPath, ...(opts || {}) } : (modelPath || {})),
+      sceneDiff: (opts = {}) => invoke("zulvako", "Blender", "BlenderEngine.scene_diff", opts || {}),
+      inspectNodeGraph: (opts = {}) => invoke("zulvako", "Blender", "BlenderEngine.inspect_node_graph", opts || {}),
+      worldHdriTune: (opts = {}) => invoke("zulvako", "Blender", "BlenderEngine.world_hdri_tune", opts || {}),
+      diagnosticOrbitCapture: (opts = {}) => invoke("zulvako", "Blender", "BlenderEngine.diagnostic_orbit_capture", opts || {}),
+      exportRoundtripCheck: (opts = {}) => invoke("zulvako", "Blender", "BlenderEngine.export_roundtrip_check", opts || {}),
     };
+    const shunx = desktop;
     const debug = {
       diagnostics: (opts = {}) => invoke("shortcut", "debug.diagnostics", "", opts || {}),
       trace: (traceId) => invoke("shortcut", "debug.trace", "", { trace_id: String(traceId || "") }),
@@ -550,7 +556,7 @@ export const VM_PREFIX_PART2 = `
     };
     const session = {};
 
-    return async function runUserCode(zulvako, z, desktop, console, sleep, wait, parallel, mapLimit, retry, session, sh, pulse, video, files, blender, help, snippets, jobs, state, browser, plugins, workspace, docs, web, sys, roblox, audio, music, debug, batch) {
+    return async function runUserCode(zulvako, z, desktop, console, sleep, wait, parallel, mapLimit, retry, session, sh, pulse, video, files, blender, help, snippets, jobs, state, browser, plugins, workspace, docs, web, sys, roblox, audio, music, debug, batch, shunx) {
       "use strict";\n`;
-export const VM_SUFFIX = `\n    }.bind(null, zulvako, zulvako, desktop, console, sleep, wait, parallel, mapLimit, retry, session, sh, pulse, video, files, blender, help, snippets, jobs, state, browser, plugins, workspace, docs, web, sys, roblox, audio, music, debug, batch);
+export const VM_SUFFIX = `\n    }.bind(null, zulvako, zulvako, desktop, console, sleep, wait, parallel, mapLimit, retry, session, sh, pulse, video, files, blender, help, snippets, jobs, state, browser, plugins, workspace, docs, web, sys, roblox, audio, music, debug, batch, shunx);
   })`;

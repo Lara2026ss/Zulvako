@@ -238,6 +238,7 @@ mat = sp.build_material(
     recipe=PAYLOAD.get('recipe'),
     base_color=PAYLOAD.get('base_color'),
     overrides=PAYLOAD.get('overrides') or {},
+    projection=PAYLOAD.get('projection'),
 )
 targets = PAYLOAD.get('objects') or ([PAYLOAD['target']] if PAYLOAD.get('target') else [])
 assigned = []
@@ -259,6 +260,7 @@ _write_result({'ok': True, 'material': mat.name, 'style': PAYLOAD['style'], 'ass
       overrides: args.overrides || {},
       target: args.target || null,
       objects: Array.isArray(args.objects) ? args.objects : null,
+      projection: args.projection || null,
       stage: args.stage || "lookdev",
     },
     ctx,
@@ -373,7 +375,7 @@ meta = sm.load_meta(PAYLOAD['ws'])
 bp = sm.load_blueprint(PAYLOAD['ws']) or {}
 style = PAYLOAD.get('style') or meta.get('style') or bp.get('style') or 'photoreal'
 dims = PAYLOAD.get('target_dims_m') or meta.get('target_dims_m') or bp.get('target_dims_m')
-res = qa.audit_scene(style=style, target_dims_m=dims, min_parts=int(PAYLOAD['min_parts']), target_score=int(PAYLOAD['target_score']))
+res = qa.audit_scene(style=style, target_dims_m=dims, min_parts=int(PAYLOAD['min_parts']), target_score=int(PAYLOAD['target_score']), max_tris=PAYLOAD.get('max_tris'))
 _write_result(res)`,
     {
       ws,
@@ -382,6 +384,7 @@ _write_result(res)`,
       target_dims_m: args.target_dims_m || null,
       min_parts: Number(args.min_parts ?? 2),
       target_score: Number(args.target_score ?? 85),
+      max_tris: args.max_tris ?? args.face_budget ?? null,
     },
     ctx,
     60_000
@@ -410,4 +413,67 @@ _write_result({'ok': True, **info, 'checkpoint': chk})`,
 export async function engineExportAsset(args = {}, ctx = {}) {
   const modelPath = safeFile(args.model_path || path.join(safeDir(args.workspace_dir || args.workspace), "final.blend"));
   return blenderExport({ model_path: modelPath, format: args.format || "glb", output_path: args.output_path, decimate: args.decimate, roblox_scale: args.roblox_scale }, ctx);
+}
+
+export async function engineSceneDiff(args = {}, ctx = {}) {
+  const ws = safeDir(args.workspace_dir || args.workspace);
+  return runOp(
+    `sm.open_latest_or_file(PAYLOAD['ws'], PAYLOAD.get('model_path'))
+_write_result(sm.scene_diff(PAYLOAD['ws'], baseline=PAYLOAD.get('baseline'), save_snapshot=bool(PAYLOAD.get('save_snapshot', True))))`,
+    { ws, model_path: args.model_path ? safeFile(args.model_path) : null, baseline: args.baseline || null, save_snapshot: args.save_snapshot !== false },
+    ctx,
+    60_000
+  );
+}
+
+export async function engineInspectNodeGraph(args = {}, ctx = {}) {
+  const ws = safeDir(args.workspace_dir || args.workspace);
+  return runOp(
+    `sm.open_latest_or_file(PAYLOAD['ws'], PAYLOAD.get('model_path'))
+_write_result(sm.inspect_node_graph(PAYLOAD['target'], kind=PAYLOAD['kind'], max_nodes=int(PAYLOAD['max_nodes'])))`,
+    { ws, model_path: args.model_path ? safeFile(args.model_path) : null, target: String(args.target || args.name || ""), kind: String(args.kind || "material"), max_nodes: Number(args.max_nodes ?? 80) },
+    ctx,
+    60_000
+  );
+}
+
+export async function engineWorldHdriTune(args = {}, ctx = {}) {
+  const ws = safeDir(args.workspace_dir || args.workspace);
+  return runOp(
+    `sm.open_latest_or_file(PAYLOAD['ws'], PAYLOAD.get('model_path'))
+info = lr.tune_world_hdri(rotation_deg=float(PAYLOAD['rotation_deg']), strength=PAYLOAD.get('strength'), temperature_tint=PAYLOAD.get('temperature_tint'))
+chk = sm.save_checkpoint(PAYLOAD['ws'], PAYLOAD.get('stage') or 'lookdev')
+_write_result({**info, 'checkpoint': chk})`,
+    { ws, model_path: args.model_path ? safeFile(args.model_path) : null, rotation_deg: Number(args.rotation_deg ?? 0), strength: args.strength ?? null, temperature_tint: args.temperature_tint ?? null, stage: args.stage || "lookdev" },
+    ctx,
+    60_000
+  );
+}
+
+export async function engineDiagnosticOrbitCapture(args = {}, ctx = {}) {
+  const ws = safeDir(args.workspace_dir || args.workspace);
+  const outPath = args.output_path ? safeFile(args.output_path) : path.join(ws, "diag_orbit.jpg");
+  const res = await runOp(
+    `sm.open_latest_or_file(PAYLOAD['ws'], PAYLOAD.get('model_path'))
+meshes = [o for o in bpy.data.objects if o.type == 'MESH' and not o.name.startswith(('ZStudio_', 'Studio_'))]
+_write_result(lr.diagnostic_orbit_capture(meshes, PAYLOAD['out_path'], azimuth_deg=float(PAYLOAD['az']), elevation_deg=float(PAYLOAD['el']), distance=PAYLOAD.get('dist'), width=int(PAYLOAD['w']), height=int(PAYLOAD['h']), engine=PAYLOAD['engine'], samples=int(PAYLOAD['samples'])))`,
+    { ws, model_path: args.model_path ? safeFile(args.model_path) : null, out_path: outPath, az: Number(args.azimuth_deg ?? 35), el: Number(args.elevation_deg ?? 25), dist: args.distance ?? null, w: Number(args.width ?? 512), h: Number(args.height ?? 512), engine: String(args.engine || "BLENDER_EEVEE"), samples: Number(args.samples ?? 8) },
+    ctx,
+    120_000
+  );
+  if (res.ok && res.capture_path && fs.existsSync(res.capture_path) && res.bytes <= 380_000) {
+    res._mcp_images = [{ data: fs.readFileSync(res.capture_path).toString("base64"), mimeType: outPath.toLowerCase().endsWith(".png") ? "image/png" : "image/jpeg" }];
+  }
+  return res;
+}
+
+export async function engineExportRoundtripCheck(args = {}, ctx = {}) {
+  const glbPath = safeFile(args.glb_path || args.output_path || path.join(safeDir(args.workspace_dir || args.workspace), "asset.glb"));
+  return runOp(
+    `sm.clear_scene()
+_write_result(qa.export_roundtrip_check(PAYLOAD['glb_path'], expected_dims_m=PAYLOAD.get('dims'), max_tris=PAYLOAD.get('max_tris')))`,
+    { glb_path: glbPath, dims: args.expected_dims_m || args.target_dims_m || null, max_tris: args.max_tris ?? args.face_budget ?? null },
+    ctx,
+    90_000
+  );
 }
