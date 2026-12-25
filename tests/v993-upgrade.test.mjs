@@ -186,6 +186,7 @@ _write_result({'ok': True, 'output_path': PAYLOAD['out_path']})
     const lanternGlb = path.join(tmpDir, "lantern.glb");
     const lanternPrev = path.join(tmpDir, "lantern_preview.jpg");
     const built = await hdBuild("architectural lantern", {
+      allow_preset: true,
       output_path: lanternBlend,
       export_format: "glb",
       export_path: lanternGlb,

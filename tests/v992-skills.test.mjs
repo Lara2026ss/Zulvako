@@ -13,9 +13,10 @@ test("v9.9.2 scripts/validate-skills.mjs validates all 10 repo skills with 0 iss
   assert.equal(report.repo.count, 11);
   assert.ok(report.repo.meta_chars < 6000, `Expected compact metadata budget < 6000 chars, got ${report.repo.meta_chars}`);
   for (const req of [
-    "zulvako-core-dev",
-    "zulvako-agent-ops",
-    "pulse-x-desktop-hud",
+    "sakiro-core-dev",
+    "sakiro-agent-ops",
+    "sakiro-gemini-app",
+    "shunx-desktop-hud",
     "blender-hd-mastery",
     "video-director-studio",
     "browser-cdp-automation",

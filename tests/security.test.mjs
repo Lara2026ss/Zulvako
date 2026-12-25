@@ -73,7 +73,7 @@ test("Personal terminal policy allows safe dev commands directly and gates CRITI
     // System telemetry reports v7.3.0 + RAM
     const tel = await kernel.execute("System", { action: "get_telemetry" });
     assert.equal(tel.ok, true);
-    assert.equal(tel.data.product, `Zulvako ${PLUS_VERSION}`);
+    assert.equal(tel.data.product, `Sakiro ${PLUS_VERSION}`);
     assert.equal(tel.data.version, `v${PLUS_VERSION}`);
     assert.ok(tel.data.ram_installed_gb >= tel.data.ram_usable_gb);
   } finally {

@@ -43,8 +43,8 @@ test("CLI Onboarding: --dry-run, idempotent merge with .bak, strict/personal & c
     const claudePreview = dry.results.find((r) => r.client === "claude").config_preview;
     assert.equal(claudePreview.theme, "dark");
     assert.ok(claudePreview.mcpServers.OtherServer);
-    assert.equal(claudePreview.mcpServers.Zulvako_Plus.env.ZULVAKO_SECURITY_PROFILE, "strict");
-    assert.equal(claudePreview.mcpServers.Zulvako_Plus.env.ZULVAKO_TOOL_MODE, "cloudflare");
+    assert.equal(claudePreview.mcpServers.Sakiro.env.SAKIRO_SECURITY_PROFILE, "strict");
+    assert.equal(claudePreview.mcpServers.Sakiro.env.SAKIRO_TOOL_MODE, "cloudflare");
 
     // 2. Real merge creates .bak and preserves OtherServer
     const real = runInit({
@@ -59,7 +59,7 @@ test("CLI Onboarding: --dry-run, idempotent merge with .bak, strict/personal & c
     assert.ok(fs.existsSync(`${clientPaths.claude}.bak`));
     const mergedClaude = JSON.parse(fs.readFileSync(clientPaths.claude, "utf8"));
     assert.ok(mergedClaude.mcpServers.OtherServer);
-    assert.equal(mergedClaude.mcpServers.Zulvako_Plus.env.ZULVAKO_SECURITY_PROFILE, "personal");
+    assert.equal(mergedClaude.mcpServers.Sakiro.env.SAKIRO_SECURITY_PROFILE, "personal");
 
     // 3. Idempotent second run keeps OtherServer intact
     const second = runInit({

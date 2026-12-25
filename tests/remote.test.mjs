@@ -167,7 +167,22 @@ test("Remote Gateway: OAuth 2.1 (PRM, AS, DCR, PKCE S256, PIN + lockout, refresh
     const tok2 = await refRes.json();
     assert.notEqual(tok2.refresh_token, tok1.refresh_token);
 
-    // Reusing old refresh_token revokes the entire token family!
+    // Immediate concurrent replay within 15s grace window succeeds idempotently
+    const graceRes = await fetch(`${base}/token`, {
+      method: "POST",
+      headers: { "Content-Type": "application/x-www-form-urlencoded" },
+      body: new URLSearchParams({
+        grant_type: "refresh_token",
+        refresh_token: tok1.refresh_token,
+        client_id: client.client_id,
+      }),
+    });
+    assert.equal(graceRes.status, 200);
+    const graceTok = await graceRes.json();
+    assert.equal(graceTok.access_token, tok2.access_token);
+
+    // Expire 15s grace window -> reusing old refresh_token revokes the entire token family!
+    for (const entry of gw.store._refreshGrace.values()) entry.rotatedAt -= 20_000;
     const reuseRes = await fetch(`${base}/token`, {
       method: "POST",
       headers: { "Content-Type": "application/x-www-form-urlencoded" },
@@ -270,7 +285,7 @@ test("Remote Gateway: OAuth 2.1 (PRM, AS, DCR, PKCE S256, PIN + lockout, refresh
     assert.equal(uiLocal.status, 200);
     assert.ok((uiLocal.headers.get("content-type") || "").includes("text/html"));
     const uiHtml = await uiLocal.text();
-    assert.ok(uiHtml.includes("Zulvako Remote"));
+    assert.ok(uiHtml.includes("Sakiro Remote"));
     assert.ok(uiHtml.includes(info.adminToken));
 
     // Admin endpoints reject missing X-Zulvako-Admin-Token and malicious Origin -> 403
@@ -560,7 +575,7 @@ test("v9.5.3: checkPortFree (free / zulvako_active / foreign_in_use) & selective
   try {
     const zRes = await checkPortFree(info.port);
     assert.equal(zRes.free, false);
-    assert.equal(zRes.state, "zulvako_active");
+    assert.equal(zRes.state, "sakiro_active");
 
     // GET /ui loopback -> 200
     const uiOk = await fetch(`http://127.0.0.1:${info.port}/ui`);
