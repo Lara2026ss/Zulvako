@@ -269,6 +269,9 @@ export function createOAuthRouter({ store, getPublicBaseUrl, onPinIssued = null,
       if (!client || !body.redirect_uri || !client.redirect_uris.includes(body.redirect_uri)) {
         return sendJson(res, 400, { error: "invalid_request", error_description: "client_id o redirect_uri inválido." });
       }
+      if (body.code_challenge_method !== "S256" || !body.code_challenge) {
+        return sendJson(res, 400, { error: "invalid_request", error_description: "Se requiere PKCE S256." });
+      }
       if (!normalizeResourceMatches(body.resource, mcpResourceUrl)) {
         return sendJson(res, 400, { error: "invalid_target", error_description: "Parámetro resource inválido." });
       }
@@ -343,6 +346,12 @@ export function createOAuthRouter({ store, getPublicBaseUrl, onPinIssued = null,
         }
         if (body.client_id && rec.clientId !== body.client_id) {
           return sendJson(res, 400, { error: "invalid_grant", error_description: "client_id no coincide." });
+        }
+        const recClient = client || store.getClient(rec.clientId);
+        if (recClient && recClient.token_endpoint_auth_method === "client_secret_post") {
+          if (!body.client_id || body.client_id !== rec.clientId || !body.client_secret || sha256Hex(body.client_secret) !== recClient.client_secret_hash) {
+            return sendJson(res, 401, { error: "invalid_client" });
+          }
         }
         if (body.redirect_uri && rec.redirectUri !== body.redirect_uri) {
           return sendJson(res, 400, { error: "invalid_grant", error_description: "redirect_uri no coincide." });

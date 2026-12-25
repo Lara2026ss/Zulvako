@@ -235,7 +235,8 @@ export function buildTikTokAssContent(entries, options = {}) {
   ];
 
   const events = entries.map((e) => {
-    const wrapped = wrapSubtitleText(e.text, maxChars);
+    const safeText = escapeAssWord(e.text);
+    const wrapped = wrapSubtitleText(safeText, maxChars);
     return `Dialogue: 0,${formatAssTime(e.start)},${formatAssTime(e.end)},TikTokPill,,0,0,0,,${wrapped}`;
   });
 
@@ -495,9 +496,11 @@ export async function mixSfxEventsWithFfmpeg({ inputPath, outputPath, events, au
   for (let i = 0; i < events.length; i++) {
     const ev = events[i];
     if (!ev || typeof ev !== "object") continue;
-    const startSec = Math.max(0, Number(ev.startSec ?? ev.start ?? 0));
+    const rawStart = Number(ev.startSec ?? ev.start ?? 0);
+    const startSec = Number.isFinite(rawStart) ? Math.max(0, rawStart) : 0;
     const delayMs = Math.round(startSec * 1000);
-    const vol = Math.max(0, Math.min(4, Number(ev.volume ?? 0.65)));
+    const rawVol = Number(ev.volume ?? 0.65);
+    const vol = Number.isFinite(rawVol) ? Math.max(0, Math.min(4, rawVol)) : 0.65;
     const rawLbl = `[sfx_raw_${i}]`;
     const outLbl = `[sfx_ev_${i}]`;
 

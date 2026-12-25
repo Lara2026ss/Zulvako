@@ -133,7 +133,7 @@ export class BlenderBridge {
       startupRoots.push(path.join(stdBase, mm, "scripts", "startup"));
     }
 
-    const daemonPathEscaped = this.daemonScript.replace(/\\/g, "\\\\");
+    const daemonPathLiteral = JSON.stringify(this.daemonScript);
     const loaderSource = `"""
 Zulvako Blender Auto-Start Bridge (loaded automatically by Blender on startup).
 Starts the Zulvako TCP JSON-RPC bridge on 127.0.0.1:${this.port} if not already bound.
@@ -142,7 +142,7 @@ import importlib.util
 import os
 import socket
 
-DAEMON_PATH = r"${daemonPathEscaped}"
+DAEMON_PATH = ${daemonPathLiteral}
 HOST = os.environ.get("BLENDER_MCP_HOST", "127.0.0.1")
 PORT = int(os.environ.get("BLENDER_MCP_PORT", "${this.port}"))
 
@@ -443,6 +443,9 @@ foreach ($p in $procs) {
         if (gui && bringToFront && process.platform === "win32") {
           this.windowControl("focus");
         }
+        if (logPath) {
+          try { fs.unlinkSync(logPath); } catch {}
+        }
         return {
           ok: true,
           started: true,
@@ -460,6 +463,7 @@ foreach ($p in $procs) {
       try {
         startupLogTail = fs.readFileSync(logPath, "utf8").split(/\r?\n/).slice(-12).join("\n");
       } catch {}
+      try { fs.unlinkSync(logPath); } catch {}
     }
     return {
       ok: false,

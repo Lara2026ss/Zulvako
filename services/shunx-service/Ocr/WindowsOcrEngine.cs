@@ -104,9 +104,15 @@ internal static class WindowsOcrEngine
         using (var g = SD.Graphics.FromImage(bmp))
         {
             IntPtr hdc = g.GetHdc();
-            bool printed = Win32.PrintWindow(hwnd, hdc, Win32.PW_RENDERFULLCONTENT);
-            if (!printed) Win32.PrintWindow(hwnd, hdc, 0);
-            g.ReleaseHdc(hdc);
+            try
+            {
+                bool printed = Win32.PrintWindow(hwnd, hdc, Win32.PW_RENDERFULLCONTENT);
+                if (!printed) Win32.PrintWindow(hwnd, hdc, 0);
+            }
+            finally
+            {
+                g.ReleaseHdc(hdc);
+            }
         }
         captureMode = "background_printwindow";
 

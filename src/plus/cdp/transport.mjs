@@ -304,3 +304,9 @@ export function validateSnapshotRef(targetId, snapshotRef) {
 
 
 export function setLastActiveTarget(port, id) { if (port) lastActiveCdpPort = port; if (id) lastActiveTargetId = id; }
+export function clearLastActiveTarget(port) {
+  if (lastActiveCdpPort === port) {
+    lastActiveCdpPort = null;
+    lastActiveTargetId = null;
+  }
+}

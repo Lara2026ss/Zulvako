@@ -20,15 +20,23 @@ internal static partial class BackgroundDispatcher
 {
     private static bool TryUiaInvokeAt(IntPtr hwnd, int x, int y)
     {
+        object comPattern = null;
         try
         {
             var el = UiaIndexerCache.FindUiaElementInWindowAt(hwnd, x, y);
             if (el == null) return false;
-            if (el.TryGetCurrentPattern(SWA.InvokePattern.Pattern, out object invObj) && invObj is SWA.InvokePattern inv) { inv.Invoke(); return true; }
-            if (el.TryGetCurrentPattern(SWA.TogglePattern.Pattern, out object togObj) && togObj is SWA.TogglePattern tog) { tog.Toggle(); return true; }
-            if (el.TryGetCurrentPattern(SWA.SelectionItemPattern.Pattern, out object selObj) && selObj is SWA.SelectionItemPattern sel) { sel.Select(); return true; }
+            if (el.TryGetCurrentPattern(SWA.InvokePattern.Pattern, out object invObj) && invObj is SWA.InvokePattern inv) { comPattern = invObj; inv.Invoke(); return true; }
+            if (el.TryGetCurrentPattern(SWA.TogglePattern.Pattern, out object togObj) && togObj is SWA.TogglePattern tog) { comPattern = togObj; tog.Toggle(); return true; }
+            if (el.TryGetCurrentPattern(SWA.SelectionItemPattern.Pattern, out object selObj) && selObj is SWA.SelectionItemPattern sel) { comPattern = selObj; sel.Select(); return true; }
         }
         catch { }
+        finally
+        {
+            if (comPattern != null && Marshal.IsComObject(comPattern))
+            {
+                try { Marshal.FinalReleaseComObject(comPattern); } catch { }
+            }
+        }
         return false;
     }
 
@@ -179,20 +187,33 @@ internal static partial class BackgroundDispatcher
         else
         {
             bool uiaDone = false;
+            object rootCom = null;
+            object vpCom = null;
             try
             {
-                SWA.AutomationElement el = (b["x"] != null && b["y"] != null && rootHwnd != IntPtr.Zero)
-                    ? UiaIndexerCache.FindUiaElementInWindowAt(rootHwnd, b["x"].GetValue<int>(), b["y"].GetValue<int>())
-                    : (rootHwnd != IntPtr.Zero ? SWA.AutomationElement.FromHandle(rootHwnd) : null);
+                SWA.AutomationElement el;
+                if (b["x"] != null && b["y"] != null && rootHwnd != IntPtr.Zero)
+                    el = UiaIndexerCache.FindUiaElementInWindowAt(rootHwnd, b["x"].GetValue<int>(), b["y"].GetValue<int>());
+                else
+                {
+                    el = rootHwnd != IntPtr.Zero ? SWA.AutomationElement.FromHandle(rootHwnd) : null;
+                    rootCom = el;
+                }
 
                 if (el != null && el.TryGetCurrentPattern(SWA.ValuePattern.Pattern, out object vpObj) && vpObj is SWA.ValuePattern vp && !vp.Current.IsReadOnly)
                 {
+                    vpCom = vpObj;
                     vp.SetValue(text);
                     uiaDone = true;
                     backendUsed = "background_uia_value";
                 }
             }
             catch { }
+            finally
+            {
+                if (vpCom != null && Marshal.IsComObject(vpCom)) { try { Marshal.FinalReleaseComObject(vpCom); } catch { } }
+                if (rootCom != null && Marshal.IsComObject(rootCom)) { try { Marshal.FinalReleaseComObject(rootCom); } catch { } }
+            }
 
             if (!uiaDone && rootHwnd != IntPtr.Zero)
             {
@@ -944,8 +965,8 @@ internal static partial class BackgroundDispatcher
                 sta.SetApartmentState(ApartmentState.STA);
                 sta.IsBackground = true;
                 sta.Start();
-                sta.Join(4000);
-                if (staError == null)
+                bool joined = sta.Join(4000);
+                if (joined && staError == null)
                 {
                     return new { ok = true, chars = text.Length, hwnd = (long)targetHwnd, backend_used = "hybrid_clipboard_unicode_paste", clipboard_restored = clipboardRestored };
                 }
@@ -1154,7 +1175,8 @@ internal static partial class BackgroundDispatcher
         staThread.SetApartmentState(ApartmentState.STA);
         staThread.IsBackground = true;
         staThread.Start();
-        staThread.Join(10_000);
+        if (!staThread.Join(10_000))
+            return new { ok = false, error_code = "PASTE_TIMEOUT", error = "El hilo STA del portapapeles agotó el tiempo de espera.", submitted = false, submit_verified = false };
 
         if (!string.IsNullOrEmpty(staError))
             return new { ok = false, error_code = "PASTE_FAILED", error = staError, submitted = false, submit_verified = false };

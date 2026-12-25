@@ -52,6 +52,12 @@ export function createWorkflowsDomain() {
             `Paso #${i + 1} ('${st.domain}.${st.operation}') es ${sp.risk} y no puede guardarse en un workflow desatendido.`
           );
         }
+        if (st.domain.toLowerCase() === "workflows" && st.operation === "execute_workflow") {
+          throw new ZulvakoError(
+            ErrorCode.SECURITY_VIOLATION,
+            `Paso #${i + 1}: recursión de workflows ('Workflows.execute_workflow') bloqueada.`
+          );
+        }
       }
       const spPath = workflowsStorePath();
       const store = fs.existsSync(spPath) ? JSON.parse(fs.readFileSync(spPath, "utf8")) : {};

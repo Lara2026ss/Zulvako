@@ -426,13 +426,25 @@ export function createShellDomain() {
     risk: RiskLevel.SENSITIVE,
     inputSchema: RunShellSchema,
     handler: async (args) => {
+      const cmd = validateShellCommand(args.command, "powershell");
+      const shellInfo = resolveShellExecutable(args.shell || "auto");
+      if (args.dry_run === true) {
+        const crit = assessCriticalShellCommand(cmd);
+        return {
+          ok: !crit.isCritical,
+          dry_run: true,
+          executed: false,
+          shell: shellInfo.kind,
+          command: redactString(cmd),
+          risk_level: crit.isCritical ? "critical" : "sensitive",
+          ...(crit.isCritical ? { code: "CRITICAL_RISK_SHELL_BLOCKED", requires_user_confirmation: true, warning: crit.warning_for_user } : {}),
+        };
+      }
       const running = [...jobs.values()].filter((j) => j.exitCode === null);
       if (running.length >= 10) {
         throw new ZulvakoError(ErrorCode.RATE_LIMITED, "Máximo de 10 procesos simultáneos en segundo plano alcanzado.");
       }
-      const cmd = validateShellCommand(args.command, "powershell");
       const cwd = args.cwd ? validateSafePath(args.cwd, { mustExist: true }) : null;
-      const shellInfo = resolveShellExecutable(args.shell || "auto");
       const encoded = Buffer.from(wrapPowerShellUtf8(cmd), "utf16le").toString("base64");
       const proc = spawn(shellInfo.exe, ["-NoProfile", "-NonInteractive", "-NoLogo", "-EncodedCommand", encoded], {
         cwd: cwd || undefined,
@@ -461,9 +473,14 @@ export function createShellDomain() {
         }
       }, timeoutMs);
       wd.unref?.();
+      proc.on("error", (err) => {
+        clearTimeout(wd);
+        job.stderr.push(`[SPAWN_ERROR] ${redactString(err?.message || String(err))}`);
+        job.exitCode = 1;
+      });
       proc.on("close", (code) => {
         clearTimeout(wd);
-        job.exitCode = code ?? 0;
+        if (job.exitCode === null) job.exitCode = code ?? 0;
       });
 
       return { job_id: id, pid: job.pid, shell: shellInfo.kind, status: "running", timeout_sec: Math.round(timeoutMs / 1000) };

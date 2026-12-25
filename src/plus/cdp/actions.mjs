@@ -13,7 +13,17 @@ import { spawn } from "node:child_process";
 import { ErrorCode, ZulvakoError } from "../../../host/src/contracts.mjs";
 import { redactData } from "../../../host/src/security/redactor.mjs";
 
-import { DEFAULT_CDP_PORT, managedCdpPids, assertLoopbackHost, assertLoopbackUrl, resolvePort, fetchLoopbackJson, withCdpSocket, listPageTargets, resolveTarget, findBrowserExecutable, SHADOW_DOM_HELPER, redactSensitiveUrlParams, domGenerationByTarget, bumpDomGeneration, validateSnapshotRef, setLastActiveTarget } from "./transport.mjs";
+import { DEFAULT_CDP_PORT, managedCdpPids, assertLoopbackHost, assertLoopbackUrl, resolvePort, fetchLoopbackJson, withCdpSocket, listPageTargets, resolveTarget, findBrowserExecutable, SHADOW_DOM_HELPER, redactSensitiveUrlParams, domGenerationByTarget, bumpDomGeneration, validateSnapshotRef, setLastActiveTarget, clearLastActiveTarget } from "./transport.mjs";
+
+function assertSafeBrowserUrl(rawUrl) {
+  const s = String(rawUrl ?? "").trim();
+  if (!s) return "about:blank";
+  if (s.startsWith("-") || s.includes("\0") || /[\r\n]/.test(s)) {
+    throw new ZulvakoError(ErrorCode.SECURITY_VIOLATION, "URL rechazada por seguridad (posible inyección de flags CLI).");
+  }
+  if (s === "about:blank" || /^https?:\/\//i.test(s)) return s;
+  throw new ZulvakoError(ErrorCode.INVALID_ARGUMENT, "Solo se permiten URLs http(s):// o about:blank.");
+}
 
 export async function cdpStatus(params = {}, ctx = {}) {
   const host = assertLoopbackHost(params.host);
@@ -57,7 +67,7 @@ export async function cdpLaunch(params = {}, ctx = {}) {
 
   // mode: "existing_window" opens URL directly in the user's running browser without waiting for port 9222
   if (String(params.mode || "").toLowerCase() === "existing_window") {
-    const targetUrl = String(params.url || "about:blank");
+    const targetUrl = assertSafeBrowserUrl(params.url || "about:blank");
     const child = spawn(exe, [targetUrl], { detached: true, stdio: "ignore", windowsHide: false });
     child.unref();
     return {
@@ -84,12 +94,12 @@ export async function cdpLaunch(params = {}, ctx = {}) {
     "--no-default-browser-check",
     "--disable-features=CalculateNativeWinOcclusion",
   ];
-  if (params.url) args.push(String(params.url));
+  if (params.url) args.push(assertSafeBrowserUrl(params.url));
 
   const child = spawn(exe, args, { detached: true, stdio: "ignore", windowsHide: false });
   child.unref();
   if (child.pid) managedCdpPids.set(port, child.pid);
-  lastActiveCdpPort = port;
+  setLastActiveTarget(port, null);
 
   for (let i = 0; i < 30; i++) {
     if (ctx?.signal?.aborted) throw new ZulvakoError(ErrorCode.CANCELLED, "Lanzamiento CDP cancelado.");
@@ -129,10 +139,7 @@ export async function cdpStop(params = {}) {
     };
   }
   managedCdpPids.delete(port);
-  if (lastActiveCdpPort === port) {
-    lastActiveCdpPort = null;
-    lastActiveTargetId = null;
-  }
+  clearLastActiveTarget(port);
   try {
     process.kill(pid);
     return { ok: true, stopped: true, port, pid };

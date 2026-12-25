@@ -84,9 +84,10 @@ export class NativeStudioBridge {
 
   windowControl(action = "focus") {
     if (process.platform !== "win32") return { ok: false, error: "Windows 11 only." };
-    const act = String(action || "focus").toLowerCase();
-    const swMap = { minimize: 6, maximize: 3, restore: 9, focus: 9, bring_to_front: 9 };
-    const swCode = swMap[act] ?? 9;
+    const rawAct = String(action || "focus").toLowerCase();
+    const swMap = { minimize: 6, maximize: 3, restore: 9, focus: 9, bring_to_front: 9, list: 9 };
+    const act = Object.hasOwn(swMap, rawAct) ? rawAct : "focus";
+    const swCode = swMap[act];
     const psScript = `
 $procs = Get-Process -Name "RobloxStudioBeta" -ErrorAction SilentlyContinue
 if (-not $procs) {

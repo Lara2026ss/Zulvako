@@ -358,6 +358,9 @@ export function createCreativeDomain() {
       const safePayload = { ...args };
       if (args.audio_path) safePayload.audio_path = validateSafePath(args.audio_path, { mustExist: true });
       if (args.output_path) safePayload.output_path = validateSafePath(args.output_path);
+      if (args.output_name && (/[\\/\0]/.test(args.output_name) || args.output_name.includes(".."))) {
+        throw new ZulvakoError(ErrorCode.SECURITY_VIOLATION, "output_name debe ser un nombre de archivo simple sin rutas ni '..'.");
+      }
       if (args.clips) {
         safePayload.clips = args.clips.map((c) => validateSafePath(c, { mustExist: true }));
       }

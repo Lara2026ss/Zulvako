@@ -164,6 +164,7 @@ export async function handleLiveStreamRequest({
     res.write(`: connected\n\n`);
     let lastSeq = 0;
     let closed = false;
+    let inFlight = false;
     const stop = () => {
       if (closed) return;
       closed = true;
@@ -174,8 +175,11 @@ export async function handleLiveStreamRequest({
     const unregister = streamAuth.registerStream(stop);
     const timer = setInterval(async () => {
       if (closed || res.writableEnded || res.destroyed) return stop();
+      if (inFlight) return;
+      inFlight = true;
       try {
         const frame = await fetchFrame({ since_seq: lastSeq, return_image: false });
+        if (closed || res.writableEnded || res.destroyed) return stop();
         if (!frame || frame.ok === false || frame.unchanged) return;
         lastSeq = Number(frame.seq || lastSeq);
         const payload = {
@@ -190,6 +194,8 @@ export async function handleLiveStreamRequest({
         res.write(`event: frame\ndata: ${JSON.stringify(payload)}\n\n`);
       } catch {
         // ignore transient pulse read errors
+      } finally {
+        inFlight = false;
       }
     }, intervalMs);
     timer.unref?.();
@@ -208,6 +214,7 @@ export async function handleLiveStreamRequest({
   });
   let lastSeq = 0;
   let closed = false;
+  let inFlight = false;
   const stop = () => {
     if (closed) return;
     closed = true;
@@ -218,8 +225,11 @@ export async function handleLiveStreamRequest({
   const unregister = streamAuth.registerStream(stop);
   const timer = setInterval(async () => {
     if (closed || res.writableEnded || res.destroyed) return stop();
+    if (inFlight) return;
+    inFlight = true;
     try {
       const frame = await fetchFrame({ since_seq: lastSeq, return_image: true, format: "jpeg" });
+      if (closed || res.writableEnded || res.destroyed) return stop();
       if (!frame || frame.ok === false || frame.unchanged || !frame.image_base64) return;
       lastSeq = Number(frame.seq || lastSeq);
       const buf = Buffer.from(frame.image_base64, "base64");
@@ -228,6 +238,8 @@ export async function handleLiveStreamRequest({
       res.write("\r\n");
     } catch {
       // ignore transient pulse read errors
+    } finally {
+      inFlight = false;
     }
   }, intervalMs);
   timer.unref?.();

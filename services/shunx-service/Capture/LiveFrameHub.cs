@@ -188,6 +188,10 @@ internal static class LiveFrameHub
     private static SD.Bitmap CaptureFrameBitmap(IntPtr hwnd, int maxWidth, out int originX, out int originY, out int srcW, out int srcH)
     {
         originX = 0; originY = 0; srcW = 0; srcH = 0;
+        IntPtr privCheck = hwnd != IntPtr.Zero ? hwnd : Win32.GetForegroundWindow();
+        if (Win32.IsPrivacyExcludedWindow(privCheck, out _))
+            return null;
+
         int capX, capY, capW, capH;
         if (hwnd != IntPtr.Zero && Win32.GetWindowRect(hwnd, out var wr) && wr.Width > 0 && wr.Height > 0)
         {

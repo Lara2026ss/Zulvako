@@ -129,6 +129,11 @@ internal sealed class DIBSectionSurface : IDisposable
                 biSizeImage = (uint)(widthPx * heightPx * 4),
             };
             _hBmp = CreateDIBSection(_memDc, ref bmi, DibRgbColors, out _bits, IntPtr.Zero, 0);
+            if (_hBmp == IntPtr.Zero)
+            {
+                ReleaseSurface();
+                throw new InvalidOperationException("CreateDIBSection failed.");
+            }
             _oldBmp = SelectObject(_memDc, _hBmp);
             _graphics = Graphics.FromHdc(_memDc);
             _graphics.SmoothingMode = SmoothingMode.AntiAlias;

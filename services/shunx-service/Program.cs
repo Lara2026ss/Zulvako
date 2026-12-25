@@ -166,6 +166,7 @@ internal static class Program
             try { LiveFrameHub.DisposeGlobal(); } catch { }
             try { ActionRecorder.DisposeGlobal(); } catch { }
             try { BackgroundDispatcher.DisposeHud(); } catch { }
+            try { HudAudioMixer.Shutdown(); } catch { }
             try { TrayKillSwitch.DisposeGlobal(); } catch { }
             try { cts.Cancel(); } catch { }
             try { listener.Stop(); } catch { }

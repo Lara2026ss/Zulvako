@@ -132,7 +132,7 @@ internal sealed class FramePacer75Hz : IDisposable
             {
                 if (!_running)
                 {
-                    _wakeEvent?.WaitOne(120);
+                    _wakeEvent?.WaitOne();
                     continue;
                 }
 

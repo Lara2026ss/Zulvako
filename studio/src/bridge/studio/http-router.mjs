@@ -4,6 +4,7 @@
 import {
   MAX_CONSOLE_LOGS,
   MAX_HISTORY,
+  MAX_SESSIONS,
   POLL_TIMEOUT_MS,
   clampInt,
   isValidLocalHostHeader,
@@ -31,7 +32,12 @@ export async function handleBridgeRequest(bridge, req, res) {
     return sendJson(res, 403, { ok: false, errorCode: "INVALID_HOST", error: "Host header must be localhost/127.0.0.1" });
   }
 
-  const url = new URL(req.url || "/", `http://${bridge.host}:${bridge.port}`);
+  let url;
+  try {
+    url = new URL(req.url || "/", `http://${bridge.host}:${bridge.port}`);
+  } catch {
+    return sendJson(res, 400, { ok: false, errorCode: "INVALID_URL", error: "Malformed request URL" });
+  }
   const pathname = url.pathname;
   const method = req.method || "GET";
 
@@ -79,6 +85,9 @@ export async function handleBridgeRequest(bridge, req, res) {
 
     let session = bridge.sessions.get(sessionId);
     if (!session) {
+      if (bridge.sessions.size >= MAX_SESSIONS) {
+        return sendJson(res, 429, { ok: false, errorCode: "TOO_MANY_SESSIONS", error: "Maximum session limit reached" });
+      }
       const now = Date.now();
       session = {
         sessionId,

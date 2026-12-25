@@ -82,6 +82,32 @@ export function registerSession(bridge, body = {}) {
   if (!bridge.sessions.has(sessionId) && bridge.sessions.size >= MAX_SESSIONS) {
     const oldest = bridge.sessions.keys().next().value;
     if (oldest) {
+      const waiter = bridge.pollWaiters.get(oldest);
+      if (waiter) {
+        clearTimeout(waiter.timer);
+        bridge.pollWaiters.delete(oldest);
+        try {
+          waiter.res.writeHead(200, { "Content-Type": "application/json" });
+          waiter.res.end(JSON.stringify({ ok: true, commands: [] }));
+        } catch {}
+      }
+      for (const [cmdId, pending] of bridge.pendingCommands.entries()) {
+        if (pending.sessionId === oldest) {
+          clearTimeout(pending.timer);
+          if (pending.abortCleanup) pending.abortCleanup();
+          bridge.pendingCommands.delete(cmdId);
+          bridge.stats.commandsFailed++;
+          pending.resolve({
+            ok: false,
+            sessionId: oldest,
+            domain: pending.domain,
+            operation: pending.operation,
+            errorCode: "SESSION_DISCONNECTED",
+            retryable: true,
+            error: `Roblox Studio session '${oldest}' evicted due to session limit.`,
+          });
+        }
+      }
       bridge.sessions.delete(oldest);
       bridge.commandQueues.delete(oldest);
       bridge.consoleLogs.delete(oldest);
@@ -125,7 +151,7 @@ export function registerSession(bridge, body = {}) {
 
 export function pushConsoleLogs(bridge, body = {}) {
   const sessionId = body.sessionId || bridge.activeSessionId;
-  if (sessionId) {
+  if (sessionId && bridge.sessions.has(sessionId)) {
     if (!bridge.consoleLogs.has(sessionId)) bridge.consoleLogs.set(sessionId, []);
     const buf = bridge.consoleLogs.get(sessionId);
     const entries = Array.isArray(body.entries) ? body.entries : [body];

@@ -34,22 +34,7 @@ export function applyAndCheckFilesImpl(params = {}, deps) {
     .map((r) => r.path)
     .filter(Boolean);
   const uniqueFiles = [...new Set(changedFiles)];
-  const syntaxRes = (!dryRun && verifySyntax && uniqueFiles.length > 0)
-    ? checkFilesSyntax({ paths: uniqueFiles })
-    : { ok: true, results: [] };
-
-  if (syntaxRes && syntaxRes.ok === false && atomic && !dryRun) {
-    for (const f of uniqueFiles) {
-      try { undoLastEdit({ path: f }); } catch {}
-    }
-    return {
-      ok: false,
-      rolled_back: true,
-      changed_files: [],
-      syntax_checks: syntaxRes.results || [],
-      error: "Falló checkSyntax tras aplicar los cambios; se revirtieron todos los archivos.",
-    };
-  }
+  const syntaxRes = patchRes.syntax || { ok: true, results: [] };
 
   return {
     ok: true,

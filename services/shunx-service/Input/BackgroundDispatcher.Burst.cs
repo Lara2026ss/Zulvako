@@ -268,6 +268,7 @@ internal static partial class BackgroundDispatcher
         var elItem = candidates[0];
         targetBox = new Rectangle(elItem.X, elItem.Y, elItem.Width, elItem.Height);
 
+        object comPattern = null;
         try
         {
             Win32.GetCursorPos(out var pb);
@@ -275,6 +276,7 @@ internal static partial class BackgroundDispatcher
             if ((act == "type" || act == "fill") && elItem.Element != null &&
                 elItem.Element.TryGetCurrentPattern(SWA.ValuePattern.Pattern, out object vpObj) && vpObj is SWA.ValuePattern vp && !vp.Current.IsReadOnly)
             {
+                comPattern = vpObj;
                 vp.SetValue(b["text"]?.GetValue<string>() ?? "");
                 UiaIndexerCache.Invalidate((long)hwnd, removeSnapshot: true);
                 Win32.GetCursorPos(out var pa);
@@ -283,6 +285,7 @@ internal static partial class BackgroundDispatcher
             if (act == "click" && elItem.Element != null &&
                 elItem.Element.TryGetCurrentPattern(SWA.InvokePattern.Pattern, out object invObj) && invObj is SWA.InvokePattern inv)
             {
+                comPattern = invObj;
                 inv.Invoke();
                 UiaIndexerCache.Invalidate((long)hwnd, removeSnapshot: true);
                 Win32.GetCursorPos(out var pa);
@@ -290,6 +293,13 @@ internal static partial class BackgroundDispatcher
             }
         }
         catch { }
+        finally
+        {
+            if (comPattern != null && Marshal.IsComObject(comPattern))
+            {
+                try { Marshal.FinalReleaseComObject(comPattern); } catch { }
+            }
+        }
 
         var payload = new JsonObject
         {

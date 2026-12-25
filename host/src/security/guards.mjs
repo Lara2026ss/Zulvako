@@ -236,14 +236,14 @@ export function validateSafePath(rawPath, { allowHostsFile = false, mustExist = 
     throw new ZulvakoError(ErrorCode.INVALID_ARGUMENT, "Ruta vacía o con bytes nulos no permitidos.");
   }
 
-  if (text.startsWith("\\\\.\\") || text.startsWith("\\\\?\\")) {
+  if (/^(?:\\\\|\/\/)[.?](?:\\|\/)/.test(text)) {
     throw new ZulvakoError(
       ErrorCode.SECURITY_VIOLATION,
       "[SECURITY_VIOLATION] Espacios de nombres de dispositivo Windows (\\\\.\\ / \\\\?\\) bloqueados."
     );
   }
 
-  if (text.startsWith("\\\\")) {
+  if (/^(?:\\\\|\/\/)/.test(text)) {
     throw new ZulvakoError(
       ErrorCode.SECURITY_VIOLATION,
       "[SECURITY_VIOLATION] Rutas UNC de red remota bloqueadas por seguridad."

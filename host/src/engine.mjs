@@ -148,13 +148,15 @@ export class ExecutionEngine {
       return;
     }
     await new Promise((resolve) => this._waitQueue.push(resolve));
-    this._inFlight++;
   }
 
   _releaseSlot() {
-    this._inFlight = Math.max(0, this._inFlight - 1);
     const next = this._waitQueue.shift();
-    if (next) next();
+    if (next) {
+      next();
+      return;
+    }
+    this._inFlight = Math.max(0, this._inFlight - 1);
   }
 
   _checkRateLimit(key, limitPerMin) {

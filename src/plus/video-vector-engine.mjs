@@ -184,7 +184,17 @@ export function buildCardSvg(opts = {}) {
 </svg>`;
 }
 
+function assertSafeFilterExpr(val, label) {
+  const s = String(val ?? "");
+  if (/[;'"\r\n\\]/.test(s)) {
+    throw new Error(`Expresión FFmpeg inválida en '${label}'.`);
+  }
+  return s;
+}
+
 function buildMotionExpressions({ start, end, baseX, baseY, anim = "pop_spring", enterDur = 0.28, exitDur = 0.22 }) {
+  const safeBaseX = assertSafeFilterExpr(baseX, "x");
+  const safeBaseY = assertSafeFilterExpr(baseY, "y");
   const s = start.toFixed(4);
   const e = end.toFixed(4);
   const ed = Math.max(0.06, enterDur).toFixed(4);
@@ -194,26 +204,26 @@ function buildMotionExpressions({ start, end, baseX, baseY, anim = "pop_spring",
   // Cubic ease-out: 1 - (1-p)^3
   const easeOut = `(1-pow(1-${p},3))`;
 
-  let xExpr = String(baseX);
-  let yExpr = String(baseY);
+  let xExpr = safeBaseX;
+  let yExpr = safeBaseY;
   let alphaExpr = `if(lt(t,${(start + enterDur).toFixed(4)}),${p},if(gt(t,${(end - exitDur).toFixed(4)}),max(0,(${e}-t)/${xd}),1))`;
 
   const mode = String(anim || "pop_spring").toLowerCase();
   if (mode === "slide_up" || mode === "pop_spring") {
     const bounce = mode === "pop_spring" ? `-sin(${p}*PI)*14*(1-${p})` : "";
-    yExpr = `(${baseY})+80*(1-${easeOut})${bounce}`;
+    yExpr = `(${safeBaseY})+80*(1-${easeOut})${bounce}`;
   } else if (mode === "slide_down") {
-    yExpr = `(${baseY})-80*(1-${easeOut})`;
+    yExpr = `(${safeBaseY})-80*(1-${easeOut})`;
   } else if (mode === "slide_left") {
-    xExpr = `(${baseX})+120*(1-${easeOut})`;
+    xExpr = `(${safeBaseX})+120*(1-${easeOut})`;
   } else if (mode === "slide_right") {
-    xExpr = `(${baseX})-120*(1-${easeOut})`;
+    xExpr = `(${safeBaseX})-120*(1-${easeOut})`;
   } else if (mode === "float") {
-    yExpr = `(${baseY})+sin((t-${s})*3.2)*10`;
+    yExpr = `(${safeBaseY})+sin((t-${s})*3.2)*10`;
   } else if (mode === "impact_shake") {
     const decay = `exp(-max(0,t-${s})*9)`;
-    xExpr = `(${baseX})+sin((t-${s})*65)*18*${decay}`;
-    yExpr = `(${baseY})+cos((t-${s})*52)*12*${decay}`;
+    xExpr = `(${safeBaseX})+sin((t-${s})*65)*18*${decay}`;
+    yExpr = `(${safeBaseY})+cos((t-${s})*52)*12*${decay}`;
   }
 
   return { xExpr, yExpr, alphaExpr };
@@ -255,7 +265,13 @@ export async function animateOverlayAsset(params = {}) {
   if (info.hasAudio) ffArgs.push("-map", "0:a", "-c:a", "copy");
   ffArgs.push("-c:v", "libx264", "-preset", "fast", "-crf", "18", "-pix_fmt", "yuv420p", "-movflags", "+faststart", outPath);
 
-  await runFf(ffArgs);
+  try {
+    await runFf(ffArgs);
+  } finally {
+    for (const f of tmpPngs) {
+      try { fs.unlinkSync(f); } catch {}
+    }
+  }
   return { ok: true, output_path: outPath, range: [start, end], animation: anim, asset_path: assetPath };
 }
 
@@ -264,13 +280,17 @@ export async function composeMotionScene(params = {}) {
   const height = Math.max(240, Number(params.height || 720));
   const fps = Math.max(24, Math.min(60, Number(params.fps || 30)));
   const duration = Math.max(0.5, Number(params.duration_sec || params.duration || 4.0));
-  const bg = params.bg || "#0B0F1A";
+  const bg = String(params.bg || "#0B0F1A").trim();
+  if (!/^(?:#[0-9a-fA-F]{3,8}|[a-zA-Z0-9_@]+)$/.test(bg)) {
+    throw new Error(`Color de fondo inválido para lavfi: '${bg}'.`);
+  }
   const layers = Array.isArray(params.layers) ? params.layers : [];
   const outPath = path.resolve(params.output_path || path.join(os.tmpdir(), `zscene_${Date.now()}.mp4`));
   ensureDir(outPath);
 
   const ffArgs = ["-f", "lavfi", "-i", `color=c=${bg}:s=${width}x${height}:r=${fps}:d=${duration.toFixed(3)}`];
   const resolvedAssets = [];
+  const tmpPngs = [];
 
   for (let i = 0; i < layers.length; i++) {
     const ly = layers[i];
@@ -280,6 +300,7 @@ export async function composeMotionScene(params = {}) {
       const markup = ly.svg || (ly.card ? buildCardSvg(ly.card) : buildIconSvg(ly.icon || "spark", ly.icon_opts || {}));
       renderSvgToPng(markup, tmp, { width: ly.render_width });
       imgPath = tmp;
+      tmpPngs.push(tmp);
     }
     const start = Number(ly.start_sec ?? ly.start ?? 0);
     const end = Number(ly.end_sec ?? ly.end ?? duration);
@@ -330,7 +351,13 @@ export async function composeMotionScene(params = {}) {
   }
   ffArgs.push("-c:v", "libx264", "-preset", "fast", "-crf", "18", "-pix_fmt", "yuv420p", "-movflags", "+faststart", outPath);
 
-  await runFf(ffArgs);
+  try {
+    await runFf(ffArgs);
+  } finally {
+    for (const f of tmpPngs) {
+      try { fs.unlinkSync(f); } catch {}
+    }
+  }
   return {
     ok: true,
     output_path: outPath,

@@ -254,28 +254,38 @@ export async function pingPulseX(timeoutMs = 450) {
   }
 }
 
+let _ensurePulsePromise = null;
+
 export async function ensurePulseXService() {
   const alive = await pingPulseX(400);
   if (alive) return alive;
 
-  const exePath = resolveServiceExe();
-  if (!fs.existsSync(exePath)) {
-    throw new Error(`SakiroShunX/ZulvakoPulseX no encontrado en ${SHUNX_EXE} ni en ${LEGACY_PULSE_X_EXE}`);
-  }
+  if (_ensurePulsePromise) return _ensurePulsePromise;
 
-  const child = spawn(exePath, ["--port", String(PULSE_X_PORT), "--parent-pid", String(process.pid)], {
-    detached: true,
-    stdio: "ignore",
-    windowsHide: true,
+  _ensurePulsePromise = (async () => {
+    const exePath = resolveServiceExe();
+    if (!fs.existsSync(exePath)) {
+      throw new Error(`SakiroShunX/ZulvakoPulseX no encontrado en ${SHUNX_EXE} ni en ${LEGACY_PULSE_X_EXE}`);
+    }
+
+    const child = spawn(exePath, ["--port", String(PULSE_X_PORT), "--parent-pid", String(process.pid)], {
+      detached: true,
+      stdio: "ignore",
+      windowsHide: true,
+    });
+    child.unref();
+
+    for (let i = 0; i < 30; i++) {
+      await new Promise((r) => { const t = setTimeout(r, 80); t.unref?.(); });
+      const st = await pingPulseX(400);
+      if (st) return st;
+    }
+    throw new Error("Timeout iniciando ShunX/Pulse X en 127.0.0.1:" + PULSE_X_PORT);
+  })().finally(() => {
+    _ensurePulsePromise = null;
   });
-  child.unref();
 
-  for (let i = 0; i < 30; i++) {
-    await new Promise((r) => setTimeout(r, 80));
-    const st = await pingPulseX(400);
-    if (st) return st;
-  }
-  throw new Error("Timeout iniciando ShunX/Pulse X en 127.0.0.1:" + PULSE_X_PORT);
+  return _ensurePulsePromise;
 }
 
 export async function notifyHudStateBestEffort(

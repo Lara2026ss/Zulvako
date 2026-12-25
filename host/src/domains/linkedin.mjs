@@ -248,6 +248,7 @@ export function createLinkedInDomain() {
         ],
         { detached: true, stdio: "ignore" }
       );
+      child.on("error", () => {});
       child.unref();
       return {
         launched: true,

@@ -68,6 +68,14 @@ function escDrawtext(str) {
     .replace(/\r?\n/g, " ");
 }
 
+function assertSafeFilterExpr(val, label) {
+  const s = String(val ?? "");
+  if (/[;'"\r\n\\]/.test(s)) {
+    throw new Error(`Expresión FFmpeg inválida en '${label}'.`);
+  }
+  return s;
+}
+
 async function runFf(args, timeoutMs = 300_000) {
   const { ffmpeg } = findFfmpegBinaries();
   if (!ffmpeg) throw new Error("ffmpeg no encontrado en PATH.");
@@ -170,8 +178,8 @@ export const VIDEO_CRAFT_ACTIONS = {
         const isImg = /\.(png|jpe?g|webp|bmp)$/i.test(assetAbs);
         const pip = Boolean(params.pip);
         const pipScale = Number(params.pip_scale || 0.42);
-        const pipX = params.pip_x || `W-w-36`;
-        const pipY = params.pip_y || `36`;
+        const pipX = assertSafeFilterExpr(params.pip_x || `W-w-36`, "pip_x");
+        const pipY = assertSafeFilterExpr(params.pip_y || `36`, "pip_y");
         const fade = patchType === "replace_frame" ? 0 : Math.min(0.25, (endSec - startSec) / 4);
 
         const ffArgs = ["-i", inAbs];
@@ -213,10 +221,10 @@ export const VIDEO_CRAFT_ACTIONS = {
         const style = String(params.style || "lower_third").toLowerCase();
         const fontFile = escFilterPath(resolveFont(params.font || (style === "chapter" ? "serif_bold" : "sans_clean")));
         const fontSize = Number(params.font_size || (style === "chapter" ? Math.round(height * 0.055) : Math.round(height * 0.032)));
-        const fontColor = params.color || "white";
-        const boxColor = params.box_color || (style === "editorial" ? "0x11141C@0.82" : "black@0.65");
-        const xExpr = params.x || (style === "lower_third" ? "64" : "(w-text_w)/2");
-        const yExpr = params.y || (style === "lower_third" ? "h-text_h-88" : style === "chapter" ? "(h-text_h)/2" : "72");
+        const fontColor = assertSafeFilterExpr(params.color || "white", "color");
+        const boxColor = assertSafeFilterExpr(params.box_color || (style === "editorial" ? "0x11141C@0.82" : "black@0.65"), "box_color");
+        const xExpr = assertSafeFilterExpr(params.x || (style === "lower_third" ? "64" : "(w-text_w)/2"), "x");
+        const yExpr = assertSafeFilterExpr(params.y || (style === "lower_third" ? "h-text_h-88" : style === "chapter" ? "(h-text_h)/2" : "72"), "y");
         const fade = Math.min(0.22, (endSec - startSec) / 4);
         const alphaExpr = `if(lt(t,${(startSec + fade).toFixed(3)}),(t-${startSec.toFixed(3)})/${fade.toFixed(3)},if(gt(t,${(endSec - fade).toFixed(3)}),(${endSec.toFixed(3)}-t)/${fade.toFixed(3)},1))`;
 

@@ -130,6 +130,9 @@ export class OAuthStore {
       }
     }
     if (tokensRemoved > 0) this._writeVaultJson(TOKENS_KEY, tStore);
+    for (const [k, v] of this._refreshGrace.entries()) {
+      if (v.clientId === cid) this._refreshGrace.delete(k);
+    }
     return { ok: true, removed: existed, tokensRemoved };
   }
 

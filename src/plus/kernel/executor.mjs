@@ -66,17 +66,19 @@ export async function executeKernelTool(kernel, toolName, rawArgs = {}, ctx = {}
           if (!cmd) {
             return buildStructuredError({ domain: "Terminal", action: "bg", error_code: "INVALID_ARGUMENT", message: "Falta 'cmd' o 'command' para Terminal(action='bg')." });
           }
-          const job = kernel.jobManager.start({
-            label: `Terminal.bg: ${cmd.slice(0, 60)}`,
-            domain: "Terminal",
-            action: "bg",
-            runner: async (jobCtx) => {
+          const job = kernel.jobManager.start(
+            async (jobCtx) => {
               const r = await kernel.execute("Terminal", { action: "run", command: cmd, cwd: mergedParams.cwd, shell: mergedParams.shell, timeout_ms: mergedParams.timeout_ms }, { ...ctx, signal: jobCtx?.signal });
               if (r?.data?.stdout) jobCtx?.log?.(String(r.data.stdout));
               if (r?.data?.stderr) jobCtx?.log?.(String(r.data.stderr));
               return r;
             },
-          });
+            {
+              label: `Terminal.bg: ${cmd.slice(0, 60)}`,
+              domain: "Terminal",
+              action: "bg",
+            }
+          );
           return { ok: true, success: true, domain: "Terminal", action: "bg", data: job, error: null };
         }, ctx);
       }

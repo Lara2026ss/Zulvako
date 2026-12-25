@@ -178,6 +178,9 @@ internal static class GameVisionEngine
     {
         var sw = Stopwatch.StartNew();
         IntPtr hwnd = UiaIndexerCache.ResolveTargetHwnd(b);
+        IntPtr privCheck = hwnd != IntPtr.Zero ? hwnd : Win32.GetForegroundWindow();
+        if (Win32.IsPrivacyExcludedWindow(privCheck, out string privTitle))
+            return new { ok = false, error_code = "PRIVACY_EXCLUDED", error = $"Captura omitida por privacidad en ventana protegida ({privTitle})." };
         string reqCaptureMode = (b["capture_mode"]?.GetValue<string>() ?? "auto").Trim().ToLowerInvariant();
         using var bmp = WindowsOcrEngine.CaptureWindowBitmap(hwnd, out var rect, out string captureMode, reqCaptureMode);
         if (bmp == null)

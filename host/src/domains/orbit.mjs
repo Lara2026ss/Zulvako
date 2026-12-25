@@ -108,24 +108,43 @@ export async function cdpCall(port, method, params = {}) {
   const wsUrl = tabs[0].webSocketDebuggerUrl;
   return new Promise((resolve, reject) => {
     const ws = new WebSocket(wsUrl);
-    const timer = setTimeout(() => {
+    let settled = false;
+    const cleanup = () => {
+      clearTimeout(timer);
       try { ws.close(); } catch {}
-      reject(new ZulvakoError(ErrorCode.TIMEOUT, `Timeout CDP en ${method}.`));
+    };
+    const finishResolve = (val) => {
+      if (settled) return;
+      settled = true;
+      cleanup();
+      resolve(val);
+    };
+    const finishReject = (err) => {
+      if (settled) return;
+      settled = true;
+      cleanup();
+      reject(err);
+    };
+
+    const timer = setTimeout(() => {
+      finishReject(new ZulvakoError(ErrorCode.TIMEOUT, `Timeout CDP en ${method}.`));
     }, 10_000);
 
     ws.addEventListener("open", () => {
-      ws.send(JSON.stringify({ id: 1, method, params }));
+      try {
+        ws.send(JSON.stringify({ id: 1, method, params }));
+      } catch (err) {
+        finishReject(new ZulvakoError(ErrorCode.EXECUTION_ERROR, `Error enviando comando CDP: ${err?.message || err}`));
+      }
     });
     ws.addEventListener("message", (ev) => {
       try {
         const msg = JSON.parse(String(ev.data));
         if (msg.id === 1) {
-          clearTimeout(timer);
-          ws.close();
           if (msg.error) {
-            reject(new ZulvakoError(ErrorCode.EXECUTION_ERROR, `CDP error: ${msg.error.message}`));
+            finishReject(new ZulvakoError(ErrorCode.EXECUTION_ERROR, `CDP error: ${msg.error.message}`));
           } else {
-            resolve(msg.result || {});
+            finishResolve(msg.result || {});
           }
         }
       } catch {
@@ -133,8 +152,10 @@ export async function cdpCall(port, method, params = {}) {
       }
     });
     ws.addEventListener("error", () => {
-      clearTimeout(timer);
-      reject(new ZulvakoError(ErrorCode.EXECUTION_ERROR, "Error de conexión WebSocket CDP."));
+      finishReject(new ZulvakoError(ErrorCode.EXECUTION_ERROR, "Error de conexión WebSocket CDP."));
+    });
+    ws.addEventListener("close", () => {
+      finishReject(new ZulvakoError(ErrorCode.EXECUTION_ERROR, `Conexión WebSocket CDP cerrada antes de responder a ${method}.`));
     });
   });
 }
@@ -240,6 +261,7 @@ export function createOrbitDomain() {
         ],
         { detached: true, stdio: "ignore" }
       );
+      child.on("error", () => {});
       child.unref();
       return { launched: true, pid: child.pid, host: "127.0.0.1", port: args.port, isolated_profile: profDir };
     },

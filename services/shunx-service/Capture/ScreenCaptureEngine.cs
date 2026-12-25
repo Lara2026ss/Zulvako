@@ -323,6 +323,10 @@ internal static class ScreenCaptureEngine
         int vw = Math.Max(16, Win32.GetSystemMetrics(Win32.SM_CXVIRTUALSCREEN));
         int vh = Math.Max(16, Win32.GetSystemMetrics(Win32.SM_CYVIRTUALSCREEN));
 
+        IntPtr fgPriv = Win32.GetForegroundWindow();
+        if (Win32.IsPrivacyExcludedWindow(fgPriv, out string fgPrivTitle))
+            return new { ok = false, error_code = "PRIVACY_EXCLUDED", error = $"Captura omitida por privacidad en ventana protegida ({fgPrivTitle}).", hwnd = (long)fgPriv };
+
         int x = b["x"]?.GetValue<int>() ?? vx;
         int y = b["y"]?.GetValue<int>() ?? vy;
         int w = b["width"]?.GetValue<int>() ?? vw;

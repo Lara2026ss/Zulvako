@@ -57,7 +57,17 @@ export class VideoCache {
   }
 
   _entryDir(namespace, key) {
-    return path.join(this.cacheDir, String(namespace || "render"), String(key));
+    const safeNs = String(namespace || "render");
+    const safeKey = String(key || "");
+    if (!/^[a-zA-Z0-9_-]{1,64}$/.test(safeNs) || !/^[a-zA-Z0-9_-]{1,128}$/.test(safeKey)) {
+      throw new Error(`Identificador de caché inválido: ${safeNs}/${safeKey}`);
+    }
+    const dir = path.resolve(this.cacheDir, safeNs, safeKey);
+    const rel = path.relative(this.cacheDir, dir);
+    if (!rel || rel.startsWith("..") || path.isAbsolute(rel)) {
+      throw new Error("Ruta de caché fuera de cacheDir.");
+    }
+    return dir;
   }
 
   get(namespace, key) {
@@ -180,7 +190,17 @@ export class VideoCache {
 
 export function clearVideoCache({ cacheDir = null, namespace = null } = {}) {
   const dir = cacheDir ? path.resolve(cacheDir) : getVideoCacheDir();
-  const target = namespace ? path.join(dir, String(namespace)) : dir;
+  if (namespace !== null && namespace !== undefined && namespace !== "") {
+    const safeNs = String(namespace);
+    if (!/^[a-zA-Z0-9_-]{1,64}$/.test(safeNs)) {
+      throw new Error(`Namespace de caché inválido: ${safeNs}`);
+    }
+  }
+  const target = namespace ? path.resolve(dir, String(namespace)) : dir;
+  const rel = path.relative(dir, target);
+  if (rel && (rel.startsWith("..") || path.isAbsolute(rel))) {
+    throw new Error("Namespace de caché fuera de cacheDir.");
+  }
   if (!fs.existsSync(target)) {
     return { ok: true, cleared: false, cache_dir: target, removed_entries: 0 };
   }
